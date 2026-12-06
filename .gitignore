@@ -1,0 +1,18 @@
+# 内部工作数据 / 应用标记（非网站源码）
+.workbuddy/
+*.genie
+
+# 开发过程备份文件
+*.bak
+*.bak-*
+
+# 依赖与构建产物
+node_modules/
+dist/
+build/
+
+# 系统与编辑器临时文件
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
