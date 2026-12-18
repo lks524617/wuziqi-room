@@ -16,3 +16,18 @@ build/
 Thumbs.db
 *.log
 *.tmp
+
+# 真人数据归档（含玩家昵称/账号，禁止公开）
+_rooms_archive/
+_daily_review_archive/
+
+# 开发过程调试脚本、截图与第三方参考工程（非网站源码）
+_*/
+_*.js
+_*.png
+_*.py
+_*.txt
+_*.log
+_*.json
+_*.err
+_*.out
