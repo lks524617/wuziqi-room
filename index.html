@@ -12,8 +12,8 @@
 <link rel="canonical" href="https://wzq-room.app.workbuddy.host/">
 <!-- 内联图标：托管对静态资源做分享码校验，/favicon.ico 只会拿到 HTML 外壳或 403。 -->
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23dcb37b'/%3E%3Ccircle cx='32' cy='32' r='18' fill='%231b1b1b'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=87">
-<link rel="stylesheet" href="mobile.css?v=56">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/styles.css?v=87">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/mobile.css?v=56">
 <script>
 /* 首屏就定好端侧：app.js 要等脚本下载完才切 is-mobile，
    中间会先按桌面米色样式画一帧再跳成手机深色版（闪屏）。
@@ -800,21 +800,21 @@
   </div>
 </div>
 <!-- 异地联机：PeerJS（WebRTC P2P）+ 本地数据适配层，零云数据库、零云服务消耗 -->
-<script src="peerjs.min.js?v=1"></script>
+<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/peerjs.min.js?v=1"></script>
 <!-- CDN 兜底：本地库加载失败时从公共 CDN 补一次（两者都失败则自动降级为本机双窗口模式） -->
 <script>if (typeof window.Peer !== 'function') { document.write('<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"><\/script>'); }</script>
-<script src="peer-cloud.js?v=1"></script>
-<script src="renju-forbidden.js?v=1"></script>
-<script src="gomoku.js?v=30"></script>
-<script src="openings-data.js?v=2"></script>
+<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/peer-cloud.js?v=1"></script>
+<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/renju-forbidden.js?v=1"></script>
+<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/gomoku.js?v=30"></script>
+<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/openings-data.js?v=2"></script>
 <!-- puzzles-data.js（约 1.9MB）由 app.js 在首次进入解题页时按需加载 -->
-<script src="ai-opening.js?v=7"></script>
-<script src="engine-profiles.js?v=5"></script>
-<script src="lizzie-assets.js?v=4"></script>
-<script src="sabaki-assets.js?v=1"></script>
-<script src="renju-search.js?v=3"></script>
-<script src="renju-main-fallback.js?v=2"></script>
-<script src="app.js?v=256"></script>
+<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/ai-opening.js?v=7"></script>
+<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/engine-profiles.js?v=5"></script>
+<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/lizzie-assets.js?v=4"></script>
+<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/sabaki-assets.js?v=1"></script>
+<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/renju-search.js?v=3"></script>
+<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/renju-main-fallback.js?v=2"></script>
+<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/app.js?v=257"></script>
 <script>
 (function () {
   // 手机端顶部模式切换高亮：对局/洞察/棋谱，随 hash 路由同步（桌面端元素隐藏，无影响）。
@@ -836,7 +836,7 @@
 /* 构建号自检：页面若跑的是旧缓存（HTML/JS 未更新），自动刷新一次拿到新版本。
    三处必须一致：本脚本 BUILD、app.js 的 QJ_BUILD、version.json 的 build。 */
 (function () {
-  var BUILD = '20261218-2230';
+  var BUILD = '20261218-2250';
   var KEY = 'qj_build_reload';
   // 全局强制更新入口：任何页面都能调用。刷新前把已分析好的洞察结果落盘，
   // 结果缓存跨构建号有效（键里只有评级协议+设置+棋谱，不含 BUILD），刷新后秒开恢复。
