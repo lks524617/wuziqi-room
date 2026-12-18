@@ -8,39 +8,123 @@
 // 此时只需加载引擎脚本，其末尾的 `isPthread && Rapfi()` 会自动接管线程，
 // 绝不能继续执行下面的控制逻辑（否则 self.onmessage 会覆盖引擎的消息处理器）。
 if (self.name === 'em-pthread') {
-  importScripts(new URL('./engine/rapfi-multi-simd128.js', self.location.href).href);
+  // 子线程上下文不经过下方函数声明的初始化，必须内联构造 URL（含 sharecode）。
+  var _eu = new URL('./engine/rapfi-multi-simd128.js', self.location.href);
+  var _sc = new URLSearchParams(self.location.search).get('sharecode');
+  if (_sc) _eu.searchParams.set('sharecode', _sc);
+  importScripts(_eu.href);
 } else {
+// 顶层全局错误捕获：脚本加载后再发生的任何未捕获异常（含顶层、异步、setTimeout 回调）
+// 都带 stack 回传主线程，避免只显示「分析线程发生错误」却没有任何详情的黑箱。
+try {
+  self.addEventListener('error', function (ev) {
+    try {
+      var d = (ev && ev.message) || (ev && ev.error && (ev.error.stack || ev.error.message)) || '顶层脚本错误';
+      self.postMessage({ evt: 'workerfault', token: 0, message: String(d).slice(0, 800) });
+    } catch (e) {}
+  });
+  self.addEventListener('unhandledrejection', function (ev) {
+    try {
+      var r = ev && ev.reason;
+      var d = (r && (r.stack || r.message)) || String(r || '未处理的异步错误');
+      self.postMessage({ evt: 'workerfault', token: 0, message: String(d).slice(0, 800) });
+    } catch (e) {}
+  });
+} catch (e) {}
 var engine = null;
 var booted = false;
 var bootFail = false;
 var lines = [];
 var scanToken = 0;
+// ★ 同一轮 scan 的去重键：token|startPly。真实 Worker 里 onmessage 与
+// addEventListener 会各投递一次同一个 MessageEvent，若不去重同一条 scan 会被执行
+// 两次（两轮并发搜索共用一个引擎）——表现为「胜率出来一下就被空壳行覆盖」、
+// 每手耗时翻倍、看门狗次数虚高、完成后逐手全 —。这里在消息层兜底。
+var scanInflightKey = '';
+var qjHandledEvents = (typeof WeakSet === 'function') ? new WeakSet() : null;
 var currentRule = null;
 var currentSetupKey = '';
 var lastHashAllocKb = 0; // 引擎实际分配的哈希表大小（KiB），由输出回调实时捕获
+var lastWatchdogFired = false; // 本次搜索是否被看门狗 STOP 截断
+
+// ===== 拆棋分析会话（#/analysis）=====
+// 与逐手 scan / 人机 ai 完全独立：分析是「无限搜索 + 实时推帧」，
+// 用户可随时摆子/停手。会话状态只在 analyze 命令下激活，其余命令不受影响。
+var anSession = null; // { token, mode, active, startedAt, lastEmit, movetimeMs }
+var AN_EMIT_MS = 220; // 实时推帧节流间隔
+var anHeartbeat = 0;  // 持续分析心跳定时器：即使引擎迭代慢也定期刷新 stats，让用户看到引擎在动
+// Rapfi 在 thinking 时只认 STOP，其它命令（包括 YXBOARD/YXNBEST）会被直接吞掉。
+// 参考 Meter 实现：每次开新搜索前先 STOP，等引擎吐出被中断搜索的坐标行证明空闲。
+var anEngineDirty = false, anIdleTimer = 0, anIdleDeadline = 0, anPendingStartMsg = null;
+var anBootTail = []; // 诊断：analyzeStart 清缓冲前的引擎输出，确认 stdout 回调是否真的收到过引擎消息
 
 function engineDir() {
+  // Blob 引导 Worker 的 self.location 是 blob:，无法解析相对路径；
+  // 主线程在 eval 本脚本前注入绝对引擎目录。
+  if (self.__QJ_ENGINE_BASE__) return self.__QJ_ENGINE_BASE__;
   return new URL('./engine/', self.location.href).href;
+}
+
+// 托管平台对静态资源做分享码校验：worker/子资源请求不带 sharecode 时会拿到 HTML 外壳，
+// 表现为「脚本加载失败（无错误详情）」或引擎资产下载失败。所有引擎资源都显式透传。
+function shareCode() {
+  if (typeof self.__QJ_SHARECODE__ === 'string') return self.__QJ_SHARECODE__;
+  try { return new URLSearchParams(self.location.search).get('sharecode') || ''; }
+  catch (e) { return ''; }
+}
+function assetUrl(file) {
+  var url = engineDir() + file;
+  var sc = shareCode();
+  if (sc) url += (url.indexOf('?') >= 0 ? '&' : '?') + 'sharecode=' + encodeURIComponent(sc);
+  return url;
 }
 
 // ---- 引擎资产自动下载 + 本机缓存 + 分块续传 + SHA-256 校验 ----
 // data（完整 mix9svq 权重）与 wasm（多线程版）都在首次使用时下载到设备，
 // 按 2MB 分块存入 IndexedDB，中途中断下次从已完成块继续；收齐后做 SHA-256
 // 校验，只有与官方包一致的副本才写入缓存并交给引擎，杜绝被代理/镜像篡改。
-var ASSET_VERSION = 'mix9svq-local-20261204-2';
+// 引擎版本由主线程在 boot 消息里按「跨源隔离 + 用户线程设置」决定：
+// - 跨源隔离可用且用户选择多线程：pthread 版（40MB 权重，真并行、深度持续加深）。
+// - 否则：单线程版（10MB 权重，8 秒分段续算降级）。
+// 关键：pthread 子线程派生用的是引擎脚本闭包内的 _scriptName = self.location.href，
+// 外部赋值改不到。所以多线程必须走真实 Worker URL（带 sharecode），
+// 让 em-pthread 分支从真实 insight-worker.js 派生；Blob Worker 的 blob: 地址会失败。
+var ENGINE_MULTI = false;
+var ENGINE_SCRIPT = 'rapfi-single-simd128.js';
+var ASSET_VERSION = 'mix9svq-single-20261212-1';
 var CHUNK_BYTES = 2 * 1024 * 1024;
-var ASSETS = {
-  data: {
-    file: 'rapfi-multi-simd128.data',
-    size: 40265721,
-    sha256: '1f5eb161f324d8fa3c020e828bc6f24e20efdde8439bd1c7b34d771f946ed587'
-  },
-  wasm: {
-    file: 'rapfi-multi-simd128.wasm',
-    size: 1296650,
-    sha256: 'd25283ce1c11afa8871269c8182731dc5ddff9b95c92136aad0b3541a38f1429'
-  }
-};
+var ASSETS = null;
+function chooseEngine(multi) {
+  var isolated = (typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated) &&
+    (typeof SharedArrayBuffer !== 'undefined');
+  ENGINE_MULTI = !!multi && !!isolated;
+  ENGINE_SCRIPT = ENGINE_MULTI ? 'rapfi-multi-simd128.js' : 'rapfi-single-simd128.js';
+  ASSET_VERSION = ENGINE_MULTI ? 'mix9svq-multi-20261212-2' : 'mix9svq-single-20261212-1';
+  ASSETS = ENGINE_MULTI ? {
+    data: {
+      file: 'rapfi-multi-simd128.data',
+      size: 40265721,
+      sha256: '1f5eb161f324d8fa3c020e828bc6f24e20efdde8439bd1c7b34d771f946ed587'
+    },
+    wasm: {
+      file: 'rapfi-multi-simd128.wasm',
+      size: 1296650,
+      sha256: 'd25283ce1c11afa8871269c8182731dc5ddff9b95c92136aad0b3541a38f1429'
+    }
+  } : {
+    data: {
+      file: 'rapfi-single-simd128.data',
+      size: 10375692,
+      sha256: '65bdcb710e5dd1d8d1f924035adc7d06b8d2bf8b0f7615e62fc37033b4299f26'
+    },
+    wasm: {
+      file: 'rapfi-single-simd128.wasm',
+      size: 1187682,
+      sha256: 'd15ffd72b5bd1c49d16f9a978a15a9614462e34473be5635303f853c43ed3c25'
+    }
+  };
+}
+chooseEngine(false); // 默认单线程；boot 消息到达时按用户设置覆盖
 
 function openAssetDb() {
   return new Promise(function (resolve, reject) {
@@ -130,15 +214,27 @@ function downloadAsset(key) {
   var meta = ASSETS[key];
   var total = meta.size;
   var nchunks = Math.ceil(total / CHUNK_BYTES);
-  var url = engineDir() + meta.file;
+  var url = assetUrl(meta.file);
   var buffers = new Array(nchunks);
   var resumed = 0;
+  var fullFile = null; // 托管平台可能忽略 Range 直接回整文件，缓存一份供所有分块切用。
 
   function fetchChunk(idx) {
     var start = idx * CHUNK_BYTES;
     var end = Math.min(total - 1, start + CHUNK_BYTES - 1);
+    if (fullFile) return Promise.resolve(fullFile.slice(start, end + 1)).then(function (buf) {
+      return saveChunk(key, idx, buf).catch(function () {}).then(function () { return buf; });
+    });
     return fetch(url, { cache: 'no-store', headers: { Range: 'bytes=' + start + '-' + end } })
       .then(function (res) {
+        if (res.status === 200) {
+          // 静态托管不支持 Range：一次拿回完整文件，本地切成所需分块，避免每个分块都重下。
+          return res.arrayBuffer().then(function (buf) {
+            if (buf.byteLength !== total) throw new Error(meta.file + ' 整文件大小不符');
+            fullFile = buf;
+            return fullFile.slice(start, end + 1);
+          });
+        }
         if (!res.ok && res.status !== 206) throw new Error('HTTP ' + res.status + ' ' + meta.file);
         return res.arrayBuffer();
       })
@@ -230,69 +326,108 @@ function normalizeOptions(raw) {
   raw = raw || {};
   // HASH_SIZE 单位 KiB，直接传给引擎的 setMemoryLimit；wasm 线性内存上限 2GB，
   // 留余量给 NNUE 权重/栈/堆，哈希表最高 1792MB（约 1.75GB）。
+  var cutoff = raw.cutoff === 'hybrid' || raw.cutoff === 'movetime' ? raw.cutoff : 'nodes';
   return {
     caution: Number(raw.caution) === 3 ? 3 : 5,
-    // 多线程 pthread 版：线程数上限按设备核心数（这里放宽到 16），实际由 app 层按 hardwareConcurrency 限制。
-    threads: clampInt(raw.threads, 1, 16, Math.max(1, Math.min(16, (self.navigator && self.navigator.hardwareConcurrency) || 4))),
+    // 多线程 pthread 版：按调用端（拆棋 / 洞察设备自检）传入的线程数，上限 16。
+    // 单线程引擎仍固定 1，避免给 single build 下发 pthread 参数。
+    // 旧实现这里硬编码 threads:1，导致界面设多少线程引擎都只跑 1 线程（速度只有几十 K nps）。
+    threads: ENGINE_MULTI ? clampInt(raw.threads, 1, 16, 1) : 1,
     hashMb: clampInt(raw.hashMb, 128, 1792, 1024),
-    // 评级协议 v3：固定节点上限比固定时间更跨设备一致；0 表示不限节点（自定义复盘）。
+    // 评级档只走 nodes，绝不下发有效的 TIMEOUT_TURN；其它档按节点/时间先到为准。
+    cutoff: cutoff,
     nodesCap: clampInt(raw.nodesCap, 0, 200000000, 0),
-    strength: clampInt(raw.strength, 0, 100, 100)
+    movetimeMs: clampInt(raw.movetimeMs, 0, 600000, 0),
+    ttClear: raw.ttClear === 'move' ? 'move' : 'game',
+    watchdogMs: clampInt(raw.watchdogMs, 500, 1800000, 15000),
+    reset: !!raw.reset,
+    strength: clampInt(raw.strength, 0, 100, 100),
+    // 人机档「选择性失误」（JS 侧选点策略，不是引擎参数，不进 setupKey）：
+    // 满强度 Rapfi 给出 multiPV 候选后，以 slipRate 概率改走胜率损失 ≤ slipLoss 的次优候选。
+    // 目的：模拟职业高手在复杂局面的判断偏差，而不是整局砍深度（砍深度会连定式/基本防守都走错）。
+    slipRate: Math.max(0, Math.min(1, Number(raw.slipRate) || 0)),
+    slipLoss: Math.max(0, Math.min(0.40, Number(raw.slipLoss) || 0))
   };
 }
 
 function setupKey(ruleId, opts) {
-  return [ruleId, opts.caution, opts.threads, opts.hashMb, opts.nodesCap, opts.strength].join('|');
+  return [ruleId, opts.caution, opts.threads, opts.hashMb, opts.cutoff,
+    opts.nodesCap, opts.movetimeMs, opts.ttClear, opts.strength].join('|');
 }
 
 function cmd(s) { if (engine) engine.sendCommand(s); }
+// applySetup 改过此项后必须记住，否则扫描临时切到 CAUTION_FACTOR 3 后，
+// 下一次普通分析会继承 3（候选范围变窄），或反之扫描继承 5（候选暴涨）。
+var currentCaution = 5;
 
 // Rapfi 真正的强度开关：满强度、alphabeta、不限节点、全盘候选、关闭后台思考/数据库。
 // HASH_SIZE 单位为 KiB；THREAD_NUM 为 pthread 多线程版的实际搜索线程数。
-function applySetup(ruleId, rawOptions) {
-  if (!engine) return;
+function applySetup(ruleId, rawOptions, forceReset) {
+  if (!engine) return null;
   var opts = normalizeOptions(rawOptions);
   var key = setupKey(ruleId, opts);
+  // 同一局内配置不变时不重发 HASH_SIZE / START：START 会清空置换表，
+  // 复盘·最强与人机档都依赖相邻局面的 TT 复用换 1–2 层深度。
+  // 规则/档位变化、或主线程标记新局时才强制重置。
+  if (key === currentSetupKey && !forceReset) return opts;
 
-  // 关键：每次扫描都必须重新下发全部配置并 START 重置引擎。
-  // 旧逻辑在"规则+参数相同"时直接 return，导致再次分析时引擎内部状态
-  // （搜索树/线程/TT）沿用上一次对局，出现 EVAL 0、PV 混乱、整盘 50%。
-  // 引擎按真实规则运行：Web 数据包已包含 renju 黑白权重（mix9svqrenju_bs15_*），
-  // 因此 rule 4（RIF/连珠）会用连珠规则+连珠权重评估，禁手局面判断与无禁手不同。
-  // 旧版 freestyle-only 权重包在 rule 4 下无兼容权重，会退化成 EVAL 0 / 整盘 50%。
-  // 只有连珠规则(4)用连珠权重；其余规则（含 swap2=1）用 freestyle 权重，
-  // 因为数据包里没有 standard 专用权重，rule 1 下评估器会被禁用。
   var rid = Number(ruleId);
-  // 0=无禁手(freestyle 权重) 1=标准(Swap2，standard 权重) 4=连珠(黑白 renju 权重)
-  // 权重包已包含三套权重，规则必须按真实映射下发，不能用无禁手伪装连珠。
   var engineRule = rid === 4 ? 4 : (rid === 1 ? 1 : 0);
-  if (engineRule !== currentRule) {
-    currentRule = engineRule;
-    cmd('INFO RULE ' + engineRule);
-  } else {
-    // 规则未变也要重发一次，确保引擎处于确定的规则状态。
-    cmd('INFO RULE ' + engineRule);
-  }
+  currentRule = engineRule;
+  cmd('INFO RULE ' + engineRule);
   cmd('INFO SHOW_DETAIL 2');
   cmd('INFO SEARCH_TYPE alphabeta');
   cmd('INFO STRENGTH ' + opts.strength);
   cmd('INFO PONDERING 0');
   cmd('INFO USEDATABASE 0');
   cmd('INFO CAUTION_FACTOR ' + opts.caution);
+  currentCaution = opts.caution;
   cmd('INFO MAX_NODE ' + opts.nodesCap);
+  // 纯节点档把时间上限放到 1 小时，实际截止完全由 MAX_NODE 决定；
+  // 时间档在 applyLimits() 里按每手 movetime 覆盖。
+  cmd('INFO TIMEOUT_TURN 3600000');
+  cmd('INFO TIME_LEFT 2147483647');
   cmd('INFO HASH_SIZE ' + (opts.hashMb * 1024));
   cmd('INFO THREAD_NUM ' + opts.threads);
   cmd('INFO SHOW_DETAIL 2');
-  // START 会终止当前搜索并重置棋盘/线程状态，确保每次扫描从干净状态开始。
   cmd('START 15');
+  if (opts.ttClear === 'move') cmd('YXHASHCLEAR');
+  lastHashAllocKb = 0;
   currentSetupKey = key;
+  return opts;
 }
 
-async function boot() {
+// 每手截止条件。纯节点档不在这里下发时间，只依赖 MAX_NODE；
+// 混合档同时下发 MAX_NODE 与 TIMEOUT_TURN，先到者为准。
+function applyLimits(opts) {
+  cmd('INFO MAX_NODE ' + opts.nodesCap);
+  if (opts.cutoff !== 'nodes' && opts.movetimeMs > 0) {
+    // 照抄 Meter Gomoku 复盘器：TIME_LEFT 给一个远超单手预算的极大值，
+    // 让 Rapfi 的 timectl 不去按"全局剩余时间"拆分/提前收手，
+    // 每手的实际截止完全由 TIMEOUT_TURN 决定。
+    // 旧实现下发 TIME_LEFT=预算*4（如 10 秒档只给 40 秒全局），引擎据此在
+    // 预算到达前提前结束（advanced_stop_ratio=0.9），用户设的秒数因此"无效"。
+    // 探针实测：同样 TIMEOUT_TURN=1000，TIME_LEFT=6000000 比 *4 多跑 40% 时间、深 4 层。
+    cmd('INFO TIMEOUT_TURN ' + Math.round(opts.movetimeMs));
+    cmd('INFO TIME_LEFT 6000000');
+  } else {
+    cmd('INFO TIMEOUT_TURN 3600000');
+    cmd('INFO TIME_LEFT 2147483647');
+  }
+}
+
+async function boot(bootOpts) {
   if (booted || bootFail) return;
+  bootOpts = bootOpts || {};
+  // 按主线程传入的设备自检结果选择引擎：multi 需要跨源隔离，否则强制 single。
+  chooseEngine(!!bootOpts.multi);
   var dir = engineDir();
   try {
-    importScripts(dir + 'rapfi-multi-simd128.js');
+    // 真实 Worker URL 下 self.location.href 就是 insight-worker.js?sharecode=...，
+    // 引擎脚本闭包内 _scriptName=self.location.href 会派生 em-pthread 子线程，
+    // 子线程加载 insight-worker.js 并走文件顶部的 em-pthread 分支 importScripts 引擎 JS。
+    // 外部改 _scriptName 改不到闭包变量（旧实现无效），故不再手动设置。
+    importScripts(assetUrl(ENGINE_SCRIPT));
   } catch (e) {
     bootFail = true;
     self.postMessage({ evt: 'bootfail', message: '引擎脚本加载失败：' + (e && e.message || e) });
@@ -308,28 +443,40 @@ async function boot() {
     return;
   }
   self.Rapfi({
-    locateFile: function (p) { return dir + p; },
+    locateFile: function (p) { return assetUrl(p); },
     // data 走 getPreloadedPackage：把设备上缓存的完整权重直接交给引擎。
     getPreloadedPackage: function (name, size) {
       return /\.data$/.test(name) ? dataBuf : null;
     },
-    // pthread 版必须用 instantiateWasm 把 instance + module 一起交回引擎，
-    // 子线程要共享同一个已编译 module；传 wasmBinary 会导致子线程无法复用。
-    instantiateWasm: function (imports, done) {
-      WebAssembly.instantiate(wasmBuf, imports).then(function (r) {
-        done(r.instance, r.module);
-      }).catch(function (err) {
-        bootFail = true;
-        self.postMessage({ evt: 'bootfail', message: 'WASM 编译失败：' + (err && err.message || err) });
-      });
-      return {};
-    },
+    // data/wasm 都来自本机缓存；pthread 子线程由引擎脚本自己派生。
+    wasmBinary: new Uint8Array(wasmBuf).buffer,
     onReceiveStdout: function (line) {
       lines.push(line);
-      if (lines.length > 400) lines.splice(0, lines.length - 400);
+      // 扫描（YXSEARCHDEFEND）每轮输出 60+ 条 PV、每秒上万行，必须能装下完整一轮；
+      // 平时 400 行足够。批量裁剪避免每行 splice 移位拖慢引擎输出线程。
+      var _lim = scanJob ? 6000 : 400;
+      if (lines.length > _lim * 1.5) lines.splice(0, lines.length - _lim);
       // 捕获引擎实际分配的 TT 大小；分配失败时引擎会打印 "Allocated X KB" 的回退值。
       var am = /Allocated (\d+) KB for transposition table/.exec(line);
       if (am) lastHashAllocKb = parseInt(am[1], 10);
+      var _isCoord = /^\d{1,2},\d{1,2}$/.test(String(line).trim());
+      // 拆棋分析：一轮 PV 输出完成时推一帧给主线程（含完整变化图）。
+      if (anSession && anSession.active && line.indexOf('INFO PV DONE') === 0) anEmitFrame(false);
+      // 空棋盘/定式局面：引擎直接吐坐标后结束，根本没有 PV DONE。
+      // 旧实现只盯 PV DONE，一帧都不推 → 界面永远 50%、候选空白，
+      // 表现为「点了计算分析引擎根本不动」。坐标行必须同样触发兜底帧。
+      if (anSession && anSession.active && _isCoord) anEmitFrame(!anSession.infinite, true);
+      // 扫描：引擎吐最终坐标行即本次 YXSEARCHDEFEND 结束（单线程超时/多线程 STOP 后），
+      // 延后一拍收尾，避免在引擎同步回调内重入解析与 postMessage。
+      if (scanJob && !scanJob.done && _isCoord) {
+        scanJob.sawCoord = true;
+        var _stok = scanJob.token;
+        setTimeout(function () {
+          if (scanJob && scanJob.token === _stok && !scanJob.done) finishScan(false);
+        }, 0);
+      }
+      // 被 STOP 中断的搜索最终一定会吐坐标行；这就是 Rapfi 已空闲的确认信号。
+      if (anEngineDirty && _isCoord) anReleaseEngineIdle();
     },
     onReceiveStderr: function () {},
     onExit: function () {},
@@ -337,9 +484,14 @@ async function boot() {
   }).then(function (mod) {
     engine = mod;
     booted = true;
-    // 启动时用小表快速就绪，真正分析时按用户设置在 scan 里重新分配。
-    applySetup(1, { caution: 5, threads: 1, hashMb: 128, strength: 100 });
-    self.postMessage({ evt: 'booted' });
+    // 启动时按用户设置初始化：分析会话有意不重发 START，必须在这里把 THREAD_NUM/HASH_SIZE 设对。
+    // 单线程引擎下 threads>1 无意义，钳到 1；多线程引擎按用户选择。
+    var bootThreads = ENGINE_MULTI
+      ? clampInt(bootOpts.threads, 1, 16, 2)
+      : 1;
+    var bootHash = clampInt(bootOpts.hashMb, 128, 1536, 256);
+    applySetup(1, { caution: 5, threads: bootThreads, hashMb: bootHash, cutoff: 'nodes', nodesCap: 0, ttClear: 'game', strength: 100 }, true);
+    self.postMessage({ evt: 'booted', multi: !!ENGINE_MULTI, threads: bootThreads, hashMb: bootHash });
   }).catch(function (e) {
     bootFail = true;
     self.postMessage({ evt: 'bootfail', message: '引擎初始化失败：' + (e && e.message || e) });
@@ -423,16 +575,456 @@ function hasCompleteSearch() {
   return false;
 }
 
-function waitForMove(timeoutMs, needEval) {
+// 引擎在 STOP / 时间截止时偶尔只输出 INFO PV DONE + BESTLINE，不输出独立坐标行。
+// 过去这会让 best=null、L 值全空、逐手一览显示「…」，用户看到「只落子不分析」。
+// 这里把同一完整搜索块里的 BESTLINE 首点当作一选，保证每手都有可读结论。
+function completeSearchBest() {
+  var block = currentBlock();
+  var done = false;
+  for (var i = block.from; i < block.to; i++) {
+    if (lines[i].indexOf('INFO PV DONE') === 0) { done = true; break; }
+  }
+  if (!done) return null;
+  var txt = blockInfo('BESTLINE', block) || '';
+  var mm = /(?:^|\s)(\d{1,2}),(\d{1,2})/.exec(txt);
+  return mm ? { x: parseInt(mm[1], 10), y: parseInt(mm[2], 10) } : null;
+}
+
+/* ===== 拆棋分析：多候选 + 完整变化图解析 ===== */
+// Rapfi 每轮把每个 PV 依次输出：INFO PV i / INFO DEPTH i / INFO WINRATE i /
+// INFO BESTLINE i ... / INFO PV DONE。同一 PV idx 在迭代中多次输出，取最深的即可。
+// 与 parseMultiPV 不同，这里保留完整 BESTLINE（变化图），并带出 depth/nodes/speed。
+function anParseCandidates() {
+  var byIdx = {}, cur = null;
+  for (var i = 0; i < lines.length; i++) {
+    var l = lines[i];
+    if (/^INFO PV \d+$/.test(l)) {
+      var idx = parseInt(l.slice(8), 10);
+      cur = byIdx[idx] || { idx: idx, win: null, eval: '', depth: 0, seldepth: 0, nodes: 0, nps: 0, pv: [] };
+      byIdx[idx] = cur;
+    } else if (l.indexOf('INFO PV DONE') === 0) {
+      cur = null;
+    } else if (cur) {
+      if (l.indexOf('INFO WINRATE ') === 0) {
+        var w = parseFloat(l.slice(13));
+        if (isFinite(w)) cur.win = Math.max(0, Math.min(1, w));
+      } else if (l.indexOf('INFO EVAL ') === 0) {
+        cur.eval = l.slice(10).trim();
+      } else if (l.indexOf('INFO DEPTH ') === 0) {
+        cur.depth = parseInt(l.slice(11), 10) || 0;
+      } else if (l.indexOf('INFO SELDEPTH ') === 0) {
+        cur.seldepth = parseInt(l.slice(13), 10) || 0;
+      } else if (l.indexOf('INFO NODES ') === 0) {
+        cur.nodes = parseInt(l.slice(11), 10) || 0;
+      } else if (l.indexOf('INFO SPEED ') === 0) {
+        cur.nps = parseInt(l.slice(11), 10) || 0;
+      } else if (l.indexOf('INFO BESTLINE ') === 0) {
+        var pv = [], re = /(\d+),(\d+)/g, mm;
+        var txt = l.slice(13);
+        while ((mm = re.exec(txt)) !== null) pv.push({ x: parseInt(mm[1], 10), y: parseInt(mm[2], 10) });
+        cur.pv = pv;
+      }
+    }
+  }
+  var out = [];
+  for (var k in byIdx) {
+    var c = byIdx[k];
+    if (c.pv.length) out.push(c);
+  }
+  out.sort(function (a, b) {
+    var wa = a.win == null ? -1 : a.win, wb = b.win == null ? -1 : b.win;
+    if (wb !== wa) return wb - wa;
+    return a.idx - b.idx;
+  });
+  return out;
+}
+
+// 引擎直接给坐标（空盘天元、定式、胜势秒杀）时没有 INFO PV / PV DONE。
+// 这里从同一输出块里拼出一个可读候选，保证空棋盘也能立刻看到引擎落点与胜率。
+function anFallbackCandidates() {
+  var cands = anParseCandidates();
+  if (cands.length) return cands;
+  var best = parseLine();
+  if (!best) return [];
+  var block = currentBlock();
+  var wTxt = blockInfo('WINRATE', block);
+  var w = wTxt == null ? null : parseFloat(wTxt);
+  if (w != null && isFinite(w)) w = Math.max(0, Math.min(1, w)); else w = null;
+  var pv = [], bl = blockInfo('BESTLINE', block) || '', re = /(\d+),(\d+)/g, mm;
+  while ((mm = re.exec(bl)) !== null) pv.push({ x: parseInt(mm[1], 10), y: parseInt(mm[2], 10) });
+  if (!pv.length) pv = [best];
+  return [{
+    idx: 0, win: w, eval: blockInfo('EVAL', block) || '',
+    depth: parseInt(blockInfo('DEPTH', block), 10) || 0,
+    seldepth: 0,
+    nodes: parseInt(blockInfo('NODES', block), 10) || 0,
+    nps: parseInt(blockInfo('SPEED', block), 10) || 0,
+    pv: pv, book: true
+  }];
+}
+
+function anStats(cands) {
+  var depth = 0, nodes = 0, nps = 0, time = 0, sel = 0, evalTxt = '', win = 0.5, pv = [];
+  for (var i = 0; i < cands.length; i++) {
+    var c = cands[i];
+    if (c.depth > depth) depth = c.depth;
+    if (c.seldepth > sel) sel = c.seldepth;
+    if ((c.nodes || 0) > nodes) nodes = c.nodes; // 取各 PV 中最大，不相加
+    if ((c.nps || 0) > nps) nps = c.nps;         // NPS 取最大，不相加
+  }
+  // 全局累计值优先（引擎的 TOTALTIME/TOTALNODES/SPEED 才是真实总吞吐）
+  var tl = lastInfo('TOTALTIME'); if (tl != null) time = parseInt(tl, 10) || 0;
+  var tn = lastInfo('TOTALNODES'); if (tn != null && (+tn) > nodes) nodes = +tn;
+  var sp = lastInfo('SPEED'); if (sp != null && (+sp) > nps) nps = +sp;
+  if (cands.length) {
+    var top = cands[0];
+    evalTxt = top.eval || ''; win = top.win == null ? 0.5 : top.win; pv = top.pv || [];
+  }
+  return { depth: depth, seldepth: sel, eval: evalTxt, win: win, nodes: nodes, nps: nps, time: time, pv: pv };
+}
+
+function anEmitFrame(final, heartbeat) {
+  if (!anSession || !anSession.active) return;
+  var now = Date.now();
+  if (!final && !heartbeat && now - anSession.lastEmit < AN_EMIT_MS) return;
+  anSession.lastEmit = now;
+  var cands = anFallbackCandidates();
+  // 还没收到任何 PV：普通帧不发空内容；但心跳帧要发（带 stats 让面板显示引擎在算），
+  // final 帧也要发（STOP 时哪怕没候选也要收尾）。
+  if (!cands.length && !final && !heartbeat) return;
+  var stats = anStats(cands);
+  // 分段搜索每一段都会从浅层快速迭代（虽然 TT 命中很快），
+  // 显示深度取历史最高值，避免数字回落造成「自动重算」的观感；
+  // 引擎真实深度仍在累积，超过历史最高值后继续递增。
+  if (anSession) {
+    if (!(anSession.bestDepth > 0) || stats.depth > anSession.bestDepth) anSession.bestDepth = stats.depth;
+    if (stats.depth < anSession.bestDepth) stats.depth = anSession.bestDepth;
+  }
+  stats.book = !!(cands.length && cands[0].book);
+  self.postMessage({
+    evt: final ? 'analyze-done' : 'analyze-frame', token: anSession.token,
+    mode: anSession.mode, stats: stats, candidates: cands, final: !!final,
+    heartbeat: !!heartbeat,
+    // ?diag=1 诊断用：把引擎原始输出尾部带回主线程，定位「引擎不动」时到底卡在哪一步。
+    linesLen: lines.length, tail: lines.slice(-3), bootTail: anBootTail, multi: !!ENGINE_MULTI
+  });
+}
+// 持续分析心跳：每 600ms 推一帧 stats（深度/节点/用时/NPS 随引擎迭代更新）。
+// 引擎每轮 PV DONE 也会推帧（含完整候选），心跳只是保证「看得到引擎在动」。
+function anStartHeartbeat() {
+  anStopHeartbeat();
+  anHeartbeat = setInterval(function () {
+    if (!anSession || !anSession.active) { anStopHeartbeat(); return; }
+    anEmitFrame(false, true);
+  }, 600);
+}
+function anStopHeartbeat() {
+  if (anHeartbeat) { clearInterval(anHeartbeat); anHeartbeat = 0; }
+}
+
+// ---- 引擎空闲握手 ----
+function anReleaseEngineIdle() {
+  if (!anEngineDirty) return;
+  anEngineDirty = false;
+  clearTimeout(anIdleTimer); anIdleTimer = 0;
+  self.postMessage({ evt: 'analyze-idle', waiting: false });
+  var pendingScan = anPendingScanMsg; anPendingScanMsg = null;
+  if (pendingScan) {
+    setTimeout(function () {
+      try { analyzeScan(pendingScan); } catch (e) { reportFault('scanboardfault', pendingScan.token, e); }
+    }, 30);
+    return;
+  }
+  var pending = anPendingStartMsg; anPendingStartMsg = null;
+  if (pending) {
+    // 等一个事件循环再下发，避免 STOP 的收尾输出与新搜索交错。
+    setTimeout(function () { try { analyzeStartCore(pending); } catch (e) { reportFault('analyzefault', pending && pending.token, e); } }, 30);
+  }
+}
+function anWaitEngineIdle(ms) {
+  anEngineDirty = true;
+  clearTimeout(anIdleTimer);
+  anIdleDeadline = Date.now() + Math.max(1000, ms || 4000);
+  self.postMessage({ evt: 'analyze-idle', waiting: true });
+  try { cmd('STOP'); } catch (e) {}
+  (function tick() {
+    if (!anEngineDirty) return;
+    if (Date.now() >= anIdleDeadline) {
+      // 超时兜底：不能把队列永久卡死，放行后由下一次命令尽量接管引擎。
+      anReleaseEngineIdle();
+      return;
+    }
+    try { cmd('STOP'); } catch (e) {}
+    anIdleTimer = setTimeout(tick, 400);
+  })();
+}
+// 启动/停止分析。moves 为 [{x,y,color}]，下一手行棋方由调用端在 UI 显示。
+function analyzeStart(msg) {
+  anPendingScanMsg = null; // 最新指令优先：排队的扫描作废
+  // 扫描进行中切回普通分析：先发 STOP 让扫描收手，等坐标行确认空闲再开分析。
+  if (scanJob && !scanJob.done) {
+    cancelScanJob();
+    anPendingStartMsg = msg;
+    anWaitEngineIdle(4000);
+    return;
+  }
+  // 只有引擎确实处于「刚 STOP、尚未确认空闲」状态时才排队握手；
+  // 单线程引擎首次启动直接下发命令，避免STOP后等不到坐标行而卡住队列。
+  if (anEngineDirty) { anPendingStartMsg = msg; anWaitEngineIdle(4000); return; }
+  analyzeStartCore(msg);
+}
+function analyzeStartCore(msg) {
+  var token = msg.token || ++scanToken;
+  scanToken = token;
+  if (!booted) { self.postMessage({ evt: 'analyze-fail', token: token, message: '引擎尚未就绪' }); return; }
+  var mode = msg.mode === 'scan' ? 'scan' : 'analysis';
+  var rule = msg.ruleId == null ? 0 : Number(msg.ruleId);
+  // 单线程引擎在 boot 时已经完成 START/哈希表分配。这里只切规则和截止条件，
+  // 绝不重发 HASH_SIZE + START：那会让浏览器端重新初始化，YXNBEST 长时间无输出。
+  var opts = normalizeOptions(msg.options);
+  var engineRule = rule === 4 ? 4 : (rule === 1 ? 1 : 0);
+  if (currentRule !== engineRule) {
+    currentRule = engineRule;
+    cmd('INFO RULE ' + engineRule);
+    cmd('INFO SHOW_DETAIL 2');
+  }
+  // 扫描（YXSEARCHDEFEND）会把候选范围临时切到 3；回到普通分析必须恢复用户口径。
+  if (currentCaution !== opts.caution) {
+    currentCaution = opts.caution;
+    cmd('INFO CAUTION_FACTOR ' + opts.caution);
+  }
+  anBootTail = lines.slice(-6);
+  clearLines();
+  // 分析用 NBEST 多候选；扫描用更大的候选集逐点评估。
+  var n = clampInt(msg.count, 1, 20, mode === 'scan' ? 12 : 5);
+  var board = 'YXBOARD';
+  var moves = msg.moves || [];
+  for (var j = 0; j < moves.length; j++) {
+    var m = moves[j];
+    board += ' ' + m.x + ',' + m.y + ',' + (m.color === 2 ? 2 : 1);
+  }
+  board += ' DONE';
+  // 持续分析（Meter Gomoku 同款）：movetimeMs===0 表示无限——TIMEOUT_TURN 给 3600000，
+  // 引擎持续迭代、每轮 PV DONE 推一帧，只有用户点「停止」发 STOP 才结束。
+  // 限时分析：按调用端给的 movetimeMs 由引擎截止。
+  // 注意：不能用 clampInt(msg.movetimeMs, 200, ...) —— 会把 0（无限）夹成 200ms，
+  // 引擎算 200ms 就停，表现为「点了分析引擎根本不动」。0 必须原样保留为无限。
+  // 单线程 YXNBEST 会同步阻塞，不能给 TIMEOUT_TURN 1 小时，否则 STOP/摆子/心跳都进不来。
+  // 无限分析改为 8 秒一段连续续算：段内正常推 PV 帧，段间让出事件循环，用户不点停止就一直算。
+  // 将来若把 pthread 引擎迁到独立真实 Worker，可切回无限 TIMEOUT_TURN。
+  var infinite = !(Number(msg.movetimeMs) > 0);
+  var chunked = infinite && !ENGINE_MULTI;
+  var movetimeMs = infinite ? (chunked ? 8000 : 0) : clampInt(msg.movetimeMs, 200, 3600000, 5000);
+  applyLimits({ cutoff: (infinite && !chunked) ? 'nodes' : 'movetime', movetimeMs: movetimeMs, nodesCap: opts.nodesCap });
+  // 必须先置 anSession：YXBOARD/YXNBEST 会在 sendCommand 内同步吐出 PV 行。
+  anSession = { token: token, mode: mode, active: true, infinite: infinite, startedAt: Date.now(), lastEmit: 0, movetimeMs: movetimeMs, board: board, n: n, bestDepth: 0 };
+  anStartHeartbeat();
+  cmd('YXBLOCKRESET');
+  cmd(board);
+  cmd('YXNBEST ' + n);
+  if (chunked) anContinueChunk(token);
+  self.postMessage({ evt: 'analyze-start', token: token, mode: mode });
+}
+
+// 无限分析分段续算：只重发 YXNBEST，绝不清块/重发 YXBOARD。
+// 实测（qj-depth-probe）：清块重发整局面时第二段深度从 2 重新爬到 15，
+// 用户看到的就是「七八秒自动重算」；只重发 YXNBEST 时 TT 保留，
+// 第二段从 2 快速复用后继续爬到 18，算力真正累积。
+function anContinueChunk(token) {
+  setTimeout(function () {
+    if (!anSession || !anSession.active || anSession.token !== token) return;
+    cmd('YXNBEST ' + anSession.n);
+    anContinueChunk(token);
+  }, 40);
+}
+function analyzeStop(msg) {
+  var tok = msg && msg.token != null ? msg.token : null;
+  // 停止请求同时作废「还在等引擎空闲」的排队任务，否则用户点了停止它又自己开算。
+  if (anPendingStartMsg && (tok == null || anPendingStartMsg.token === tok)) anPendingStartMsg = null;
+  if (anPendingScanMsg && (tok == null || anPendingScanMsg.token === tok)) anPendingScanMsg = null;
+  if (scanJob && !scanJob.done && (tok == null || scanJob.token === tok)) {
+    finishScan(true);
+    return;
+  }
+  if (!anSession || !anSession.active) return;
+  anStopHeartbeat();
+  anEmitFrame(true); // 先推最后一帧，保留当前最深结果
+  anSession.active = false;
+  scanToken++;
+  // 不能只发一次 STOP 就把引擎当空闲；下一次 analyze 必须等坐标行确认。
+  anWaitEngineIdle(4000);
+}
+
+/* ---------------- 拆棋·全盘扫描（YXSEARCHDEFEND） ----------------
+ * 旧实现逐点串行 aiSearch：每个空点各搜 1.5 秒，40+ 个点要一两分钟，
+ * 进度每 4 点才推一次、且整轮结束前棋盘不画任何结果 → 又慢又像卡死。
+ * 新实现用 Rapfi 原生 YXSEARCHDEFEND：一次搜索给引擎候选范围内的每个空点
+ * 分配根 PV，每秒可迭代多轮；worker 每 ~220ms 解析最新完整一轮并推帧，
+ * 前端扫描圈实时出现、胜率随深度刷新，默认 1.5 秒内整体收敛。
+ */
+var scanJob = null;        // { token, done, sawCoord, budget, stopTimer, emitTimer, lastPost }
+var anPendingScanMsg = null;
+
+function scanPointsFromLines() {
+  var cands = parseMultiPV() || [];
+  var pts = [], maxDepth = 0;
+  for (var i = 0; i < cands.length; i++) {
+    var c = cands[i];
+    if (!c || !c.best || c.win === null || c.win === undefined || !isFinite(c.win)) continue;
+    if ((c.depth || 0) > maxDepth) maxDepth = c.depth || 0;
+    pts.push({ x: c.best.x, y: c.best.y, win: c.win, depth: c.depth || 0 });
+  }
+  // 稳定排序：胜率高在前，前端 top8 列表与棋盘绘制顺序一致，帧间不抖动。
+  pts.sort(function (a, b) { return b.win - a.win || a.y - b.y || a.x - b.x; });
+  return { points: pts, depth: maxDepth };
+}
+
+function emitScanProgress(job) {
+  if (!job || job.done) return;
+  var r = scanPointsFromLines();
+  if (!r.points.length) return;
+  self.postMessage({
+    evt: 'scanboard-progress', token: job.token,
+    done: r.points.length, total: r.points.length, points: r.points, depth: r.depth
+  });
+}
+
+function finishScan(stopped) {
+  var job = scanJob;
+  if (!job || job.done) return;
+  job.done = true;
+  clearTimeout(job.stopTimer);
+  clearInterval(job.emitTimer);
+  scanJob = null;
+  var r = scanPointsFromLines();
+  self.postMessage({
+    evt: 'scanboard-done', token: job.token, points: r.points, depth: r.depth, stopped: !!stopped
+  });
+  // 多线程 STOP 后要等最后一行坐标确认引擎空闲，后续 analyze/扫描才不会被吞；
+  // 单线程同步到期已吐过坐标（sawCoord），无需再等。
+  if (!job.sawCoord) {
+    anWaitEngineIdle(3000);
+  }
+}
+
+function cancelScanJob() {
+  var job = scanJob;
+  if (!job || job.done) return;
+  job.done = true;
+  clearTimeout(job.stopTimer);
+  clearInterval(job.emitTimer);
+  scanJob = null;
+  if (!job.sawCoord) { try { cmd('STOP'); } catch (e) {} }
+}
+
+function analyzeScan(msg) {
+  var token = msg.token || ++scanToken;
+  scanToken = token;
+  if (!booted) { self.postMessage({ evt: 'scanboard-fail', token: token, message: '引擎尚未就绪' }); return; }
+  anPendingStartMsg = null; // 最新指令优先：排队的分析作废
+  var wasBusy = false;
+  if (scanJob && !scanJob.done) { cancelScanJob(); wasBusy = true; }
+  if (anSession && anSession.active) {
+    anStopHeartbeat();
+    anSession.active = false;
+    try { cmd('STOP'); } catch (e) {}
+    wasBusy = true;
+  }
+  if (wasBusy || anEngineDirty) {
+    // 引擎还在思考/收尾：排队等它吐坐标确认空闲后再真正下发扫描，避免命令被吞造成「点了没反应」。
+    anPendingScanMsg = msg;
+    anWaitEngineIdle(4000);
+    return;
+  }
+  scanStartCore(msg);
+}
+
+function scanStartCore(msg) {
+  var token = msg.token || ++scanToken;
+  scanToken = token;
+  var rule = msg.ruleId == null ? 0 : Number(msg.ruleId);
+  var opts = normalizeOptions(msg.options);
+  var engineRule = rule === 4 ? 4 : (rule === 1 ? 1 : 0);
+  if (currentRule !== engineRule) {
+    currentRule = engineRule;
+    cmd('INFO RULE ' + engineRule);
+    cmd('INFO SHOW_DETAIL 2');
+  }
+  // 扫描固定用 CAUTION_FACTOR 3（square3_line4）：每颗棋子 7x7 加四向延伸 4 格，
+  // 与 Meter/Banbu 的 YXSEARCHDEFEND 扫描候选集一致；下次普通分析会恢复用户口径。
+  if (currentCaution !== 3) {
+    currentCaution = 3;
+    cmd('INFO CAUTION_FACTOR 3');
+  }
+  var budget = clampInt(msg.movetimeMs, 100, 10000, 1200);
+  applyLimits({ cutoff: 'movetime', movetimeMs: budget, nodesCap: 0 });
+  var moves = msg.moves || [];
+  var board = 'YXBOARD';
+  for (var j = 0; j < moves.length; j++) {
+    var m = moves[j];
+    board += ' ' + m.x + ',' + m.y + ',' + (m.color === 2 ? 2 : 1);
+  }
+  board += ' DONE';
+  anBootTail = lines.slice(-6);
+  clearLines();
+  scanJob = { token: token, done: false, sawCoord: false, budget: budget, stopTimer: 0, emitTimer: 0 };
+  cmd('YXBLOCKRESET');
+  cmd(board);
+  cmd('YXSEARCHDEFEND');
+  // 单线程：上面 cmd 同步阻塞到 TIMEOUT_TURN，期间坐标行已回调（sawCoord=true 且已排定收尾），
+  // 这里只需兜住计时器；多线程：命令异步返回，由定时器推帧并在预算到点 STOP 收尾。
+  if (!scanJob || scanJob.done) return;
+  scanJob.emitTimer = setInterval(function () {
+    if (!scanJob || scanJob.done) return;
+    emitScanProgress(scanJob);
+  }, 220);
+  scanJob.stopTimer = setTimeout(function () {
+    if (scanJob && !scanJob.done) finishScan(false);
+  }, budget + (ENGINE_MULTI ? 30 : 200));
+  self.postMessage({ evt: 'scanboard-progress', token: token, done: 0, total: 0, points: [], depth: 0 });
+}
+
+// v19 审计修复：把三个时间概念彻底分开——
+//   ① 正常 movetime 到期：按设定预算做完整结算，绝不记成 watchdog；
+//   ② grace 等待：到期后再给引擎一个很短的窗口吐出最后一块结果；
+//   ③ 真正卡死的安全看门狗：只有 safety 计时器（wd）触发才置 lastWatchdogFired。
+// 旧实现 `if (expired) lastWatchdogFired = true` 把每一次正常截止都算成看门狗，
+// 于是固定 1 秒档 8 手全被记成「看门狗触发 8 次」，纯属误报。
+function waitForMove(timeoutMs, needEval, watchdogMs, waitFullBudget) {
+  lastWatchdogFired = false;
   return new Promise(function (resolve) {
     var started = Date.now();
+    var wd = null;
+    if (watchdogMs > 0) {
+      wd = setTimeout(function () {
+        // 只有安全计时器触发才是真看门狗：STOP 让引擎吐最后一块结果。
+        lastWatchdogFired = true;
+        cmd('STOP');
+      }, watchdogMs);
+    }
     var timer = setInterval(function () {
       var mv = parseLine();
-      // 必须等完整搜索块落地；不再用 hasEval() 提前放行。
+      // ★ 必须等「INFO PV DONE + 独立坐标行」完整落地才结算。
+      // Rapfi 在一次搜索里每个迭代都会输出一组 EVAL/WINRATE/BESTLINE/PV DONE，
+      // 曾把 BESTLINE 当成提前完成信号，结果 0.5 秒就出一手（一秒十多手），
+      // 评分取的是浅层迭代值，整盘乱评。BESTLINE 兜底只允许在超时后使用。
+      var elapsed = Date.now() - started;
       var ready = !!mv && (!needEval || hasCompleteSearch());
-      if (ready || Date.now() - started > timeoutMs) {
+      var expired = elapsed > timeoutMs;
+      // STOP 之后引擎若仍不吐结果，必须有硬上限，否则 worker 永久卡在这手。
+      // 硬上限只在 watchdog 触发后才生效，远大于正常预算，不影响正常结算。
+      var hardStop = lastWatchdogFired && elapsed > timeoutMs + 3000;
+      // 时间档必须跑满用户设定的每手预算：第一个 PV DONE 只是浅层迭代，
+      // 旧实现一看到它立刻结算，短思考时间下胜率会在相邻手之间剧烈跳。
+      // 看门狗触发后引擎会因 STOP 吐出最后结果，ready 时收尾；正常到期则直接结算。
+      var settle = hardStop || (lastWatchdogFired ? ready : (waitFullBudget ? expired : (ready || expired)));
+      if (settle) {
         clearInterval(timer);
-        resolve(mv);
+        if (wd) clearTimeout(wd);
+        if (!ready && (expired || lastWatchdogFired)) cmd('STOP');
+        // 只有超时/看门狗且引擎没给独立坐标行时，才从最后一个完整块的 BESTLINE 取一选，
+        // 避免「只落子不分析」，但绝不提前结算。
+        resolve(mv || ((expired || lastWatchdogFired) ? completeSearchBest() : null));
       }
     }, 25);
   });
@@ -440,17 +1032,640 @@ function waitForMove(timeoutMs, needEval) {
 
 function colorOfPly(ply) { return (ply % 2 === 1) ? 1 : 2; } // 第1手黑、第2手白
 
-async function scan(token, moves, budgetMs, ruleId, skipOpening, rawOptions) {
+/* ---------------- 人机对弈（Rapfi 本地引擎） ----------------
+ * 与逐手洞察不同：这里只搜索当前局面一步，再对若干候选点各做一次
+ * 「对手应手」小预算搜索，用得到的胜率 + 棋形攻防特征做风格化选点。
+ * 风格只在引擎胜率接近（tolerance 内）的候选间起作用，不会走出明显弱手。
+ */
+// 风格只在「引擎自己用同一深度算出的 multiPV 候选」之间做轻微取舍。
+// 权重/容差刻意压得很小：风格是微调，绝不允许盖过引擎的真实胜率。
+var AI_STYLES = {
+  defensive:  { weight: -0.02, tolerance: 0.020, label: '保守' },
+  balanced:   { weight: 0,      tolerance: 0,     label: '均衡' },
+  aggressive: { weight: 0.02,   tolerance: 0.030, label: '激进' }
+};
+var AI_DIRS = [[1, 0], [0, 1], [1, 1], [1, -1]];
+var AI_N = 15;
+
+function aiAt(b, x, y) {
+  return (x < 0 || y < 0 || x >= AI_N || y >= AI_N) ? -1 : b[y * AI_N + x];
+}
+function aiPut(b, x, y, c) { b[y * AI_N + x] = c; }
+function aiBoardFromMoves(moves) {
+  var b = new Int8Array(AI_N * AI_N);
+  for (var i = 0; i < moves.length; i++) {
+    var m = moves[i] || {};
+    aiPut(b, m.x | 0, m.y | 0, m.color === 2 ? 2 : 1);
+  }
+  return b;
+}
+function aiFive(b, x, y, c) {
+  for (var d = 0; d < AI_DIRS.length; d++) {
+    var n = 1, dx = AI_DIRS[d][0], dy = AI_DIRS[d][1], k;
+    for (k = 1; k < AI_N; k++) { if (aiAt(b, x + dx * k, y + dy * k) !== c) break; n++; }
+    for (k = 1; k < AI_N; k++) { if (aiAt(b, x - dx * k, y - dy * k) !== c) break; n++; }
+    if (n >= 5) return true;
+  }
+  return false;
+}
+// 落子棋形分：活四/冲四/活三/眠三/活二权重，供保守/激进风格在等效点间取舍。
+function aiPatternScore(b, x, y, c) {
+  var total = 0, best = 0;
+  aiPut(b, x, y, c);
+  for (var d = 0; d < AI_DIRS.length; d++) {
+    var dx = AI_DIRS[d][0], dy = AI_DIRS[d][1], n = 1, k;
+    for (k = 1; k < AI_N; k++) { if (aiAt(b, x + dx * k, y + dy * k) !== c) break; n++; }
+    for (k = 1; k < AI_N; k++) { if (aiAt(b, x - dx * k, y - dy * k) !== c) break; n++; }
+    var open = (aiAt(b, x + dx * n, y + dy * n) === 0 ? 1 : 0) +
+               (aiAt(b, x - dx * n, y - dy * n) === 0 ? 1 : 0);
+    var s;
+    if (n >= 5) s = 100000;
+    else if (n === 4) s = open >= 2 ? 20000 : 8000;
+    else if (n === 3) s = open >= 2 ? 3000 : 900;
+    else if (n === 2) s = open >= 2 ? 300 : 90;
+    else s = 20;
+    total += s;
+    if (s > best) best = s;
+  }
+  aiPut(b, x, y, 0);
+  return total + best * 0.5;
+}
+function aiNearCount(b, x, y) {
+  var n = 0;
+  for (var dy = -2; dy <= 2; dy++) for (var dx = -2; dx <= 2; dx++) {
+    if (!dx && !dy) continue;
+    if (aiAt(b, x + dx, y + dy) > 0) n++;
+  }
+  return n;
+}
+function aiCandidates(b, moves, aiColor, primary, banned, limit) {
+  var seen = Object.create(null), list = [], ban = Object.create(null);
+  for (var i = 0; i < banned.length; i++) ban[banned[i].x + ',' + banned[i].y] = 1;
+  function add(x, y) {
+    if (x < 0 || y < 0 || x >= AI_N || y >= AI_N) return;
+    var key = x + ',' + y;
+    if (seen[key] || ban[key] || aiAt(b, x, y) !== 0) return;
+    seen[key] = 1;
+    var near = aiNearCount(b, x, y);
+    // 开局首手只在天元附近选；之后只考虑已有棋子周围两点内的空位。
+    if (!near) {
+      if (moves.length === 0) { if (Math.abs(x - 7) > 1 || Math.abs(y - 7) > 1) return; }
+      else return;
+    }
+    var attack = aiPatternScore(b, x, y, aiColor);
+    var defense = aiPatternScore(b, x, y, 3 - aiColor);
+    var center = 15 - (Math.abs(x - 7) + Math.abs(y - 7));
+    list.push({
+      x: x, y: y, attack: attack, defense: defense,
+      rank: Math.max(attack, defense) + (attack + defense) * 0.25 + near * 30 + center,
+      primary: !!(primary && primary.x === x && primary.y === y)
+    });
+  }
+  if (primary) add(primary.x, primary.y);
+  // 引擎首选周围 + 全盘高分点，保证风格有足够的可选空间。
+  if (primary) {
+    for (var dy = -2; dy <= 2; dy++) for (var dx = -2; dx <= 2; dx++) add(primary.x + dx, primary.y + dy);
+  }
+  var scored = [];
+  for (var yy = 0; yy < AI_N; yy++) for (var xx = 0; xx < AI_N; xx++) {
+    if (aiAt(b, xx, yy) !== 0) continue;
+    var n = aiNearCount(b, xx, yy);
+    if (n) scored.push({ x: xx, y: yy, n: n });
+  }
+  scored.sort(function (a, c) {
+    var sa = Math.max(aiPatternScore(b, a.x, a.y, aiColor), aiPatternScore(b, a.x, a.y, 3 - aiColor)) + a.n * 30;
+    var sc = Math.max(aiPatternScore(b, c.x, c.y, aiColor), aiPatternScore(b, c.x, c.y, 3 - aiColor)) + c.n * 30;
+    return sc - sa;
+  });
+  for (var s = 0; s < scored.length && list.length < limit + 8; s++) add(scored[s].x, scored[s].y);
+  list.sort(function (p, q) {
+    if (p.primary !== q.primary) return p.primary ? -1 : 1;
+    return q.rank - p.rank;
+  });
+  return list.slice(0, Math.min(limit, list.length));
+}
+
+function aiSearch(moves, budgetMs, opts, watchdogMs) {
+  clearLines();
+  var board = 'BOARD';
+  for (var j = 0; j < moves.length; j++) {
+    var m = moves[j];
+    board += ' ' + m.x + ',' + m.y + ',' + (m.color === 2 ? 2 : 1);
+  }
+  board += ' DONE';
+  applyLimits(opts);
+  cmd(board);
+  return waitForMove((watchdogMs || budgetMs) + 1200, true, watchdogMs).then(function (best) {
+    var block = currentBlock();
+    var wt = blockInfo('WINRATE', block);
+    var win = wt === null ? 0.5 : parseFloat(wt);
+    if (!isFinite(win)) win = 0.5;
+    var ev = blockInfo('EVAL', block) || '';
+    var node = parseInt(blockInfo('NODES', block), 10) || 0;
+    var dep = parseInt(blockInfo('DEPTH', block), 10) || 0;
+    var sel = parseInt(blockInfo('SELDEPTH', block), 10) || 0;
+    var nps = parseInt(blockInfo('SPEED', block), 10) || 0;
+    var pvText = blockInfo('BESTLINE', block) || '';
+    var pv = [], re = /(\d+),(\d+)/g, mm;
+    while ((mm = re.exec(pvText)) !== null) pv.push({ x: parseInt(mm[1], 10), y: parseInt(mm[2], 10) });
+    return { best: best, win: Math.max(0, Math.min(1, win)), eval: ev, nodes: node,
+      depth: dep, seldepth: sel, nps: nps, pv: pv, watchdog: lastWatchdogFired };
+  });
+}
+
+// 解析引擎原生 multiPV 的全部候选块。
+// 关键（v19 审计修复）：Rapfi 每个迭代会输出一整组 PV 0..N-1，同一 PV idx
+// 在多个迭代里重复出现。旧实现「按 idx 保留最后一次」会把不同迭代的候选混在
+// 一起；更严重的是 WINRATE/EVAL/DEPTH/NODES 都从 currentBlock()（最后一个
+// PV 块）取，而 best 来自独立坐标行、pv 从 idx=0 取——三者可能来自不同候选，
+// 于是出现「最佳点 H7、PV 却从 I7 起、胜率对不上」。
+// 新实现：按「轮次」分组，只取最后一个完整轮次；每个候选自带
+// win/eval/score/mate/depth/seldepth/nodes/nps/pv，全部同源。
+function parseMultiPV() {
+  var groups = [], group = [], cur = null;
+  function closeCandidate() {
+    if (cur && cur.win !== null && cur.best) group.push(cur);
+    cur = null;
+  }
+  function closeGroup() {
+    closeCandidate();
+    if (group.length) { groups.push(group); group = []; }
+  }
+  for (var i = 0; i < lines.length; i++) {
+    var l = lines[i];
+    var pvHead = /^INFO PV (\d+)$/.exec(l);
+    if (pvHead) {
+      var idx = parseInt(pvHead[1], 10);
+      // PV 编号回到 0 意味着新一轮迭代开始（上一轮完整结束）。
+      if (idx === 0 && group.length) closeGroup();
+      cur = { idx: idx, win: null, best: null, pv: [], eval: '', score: null, mate: null,
+        depth: 0, seldepth: 0, nodes: 0, nps: 0 };
+      continue;
+    }
+    if (l.indexOf('INFO PV DONE') === 0) { closeCandidate(); continue; }
+    if (!cur) continue;
+    if (l.indexOf('INFO WINRATE ') === 0) {
+      var v = parseFloat(l.slice(13));
+      if (isFinite(v)) cur.win = Math.max(0, Math.min(1, v));
+    } else if (l.indexOf('INFO BESTLINE ') === 0) {
+      var pv = [], re = /(\d+),(\d+)/g, mm;
+      while ((mm = re.exec(l.slice(13))) !== null) pv.push({ x: parseInt(mm[1], 10), y: parseInt(mm[2], 10) });
+      cur.pv = pv;
+      cur.best = pv[0] || null;
+    } else if (l.indexOf('INFO EVAL ') === 0) {
+      cur.eval = l.slice(10).trim();
+      var em = /^([+-]?)M(\d+)$/.exec(cur.eval.replace(/\s/g, ''));
+      if (em) cur.mate = (em[1] === '-' ? -1 : 1) * parseInt(em[2], 10);
+      else { var evn = parseFloat(cur.eval); if (isFinite(evn)) cur.score = evn; }
+    } else if (l.indexOf('INFO DEPTH ') === 0) cur.depth = parseInt(l.slice(11), 10) || 0;
+    else if (l.indexOf('INFO SELDEPTH ') === 0) cur.seldepth = parseInt(l.slice(13), 10) || 0;
+    else if (l.indexOf('INFO NODES ') === 0) cur.nodes = parseInt(l.slice(11), 10) || 0;
+    else if (l.indexOf('INFO SPEED ') === 0) cur.nps = parseInt(l.slice(11), 10) || 0;
+  }
+  closeGroup();
+  if (!groups.length) return [];
+  // WINRATE 是行棋方视角，这里正是 AI 视角，无需换算。
+  // 取候选数最多的一组（最深、最完整的最终迭代）；候选数相同时取更晚的一组——
+  // 越晚的迭代越深，若一轮被 STOP 截断，其候选数必然少于之前的完整轮次。
+  var final = groups[0];
+  for (var g = 1; g < groups.length; g++) {
+    if (groups[g].length >= final.length) final = groups[g];
+  }
+  final.sort(function (a, b) { return a.idx - b.idx; });
+  return final;
+}
+
+// 唯一的「主候选」选择器：best / win / eval / depth / nodes / pv 必须同源于此。
+// 1) 优先用独立坐标行 best 精确匹配候选；2) 匹配不到时取最终迭代胜率最高者，
+// 绝不默认取 PV 编号 0（编号按引擎内部顺序，与胜率无关）。
+function pickPrimaryCandidate(cands, best) {
+  var pool = (cands || []).filter(function (c) {
+    return c && c.best && c.win !== null && isFinite(c.win);
+  });
+  if (!pool.length) return null;
+  var primary = null;
+  if (best) {
+    for (var i = 0; i < pool.length; i++) {
+      if (pool[i].best.x === best.x && pool[i].best.y === best.y) { primary = pool[i]; break; }
+    }
+  }
+  if (!primary) {
+    var byWin = pool.slice().sort(function (a, b) { return b.win - a.win || a.idx - b.idx; });
+    primary = byWin[0];
+  }
+  return primary;
+}
+
+// 用引擎原生 nbest 一次给出多个候选，全部由同一深度的真实搜索评估。
+async function aiSearchMulti(moves, budgetMs, n, opts, watchdogMs) {
+  clearLines();
+  var board = 'YXBOARD';
+  for (var j = 0; j < moves.length; j++) {
+    var m = moves[j];
+    board += ' ' + m.x + ',' + m.y + ',' + (m.color === 2 ? 2 : 1);
+  }
+  board += ' DONE';
+  applyLimits(opts);
+  cmd(board);
+  cmd('YXNBEST ' + Math.max(2, n));
+  return waitForMove((watchdogMs || budgetMs) + 1200, true, watchdogMs).then(function (best) {
+    var cands = parseMultiPV();
+    var block = currentBlock();
+    return {
+      best: best, cands: cands,
+      eval: blockInfo('EVAL', block) || '',
+      nodes: parseInt(blockInfo('NODES', block), 10) || 0,
+      depth: parseInt(blockInfo('DEPTH', block), 10) || 0,
+      seldepth: parseInt(blockInfo('SELDEPTH', block), 10) || 0,
+      nps: parseInt(blockInfo('SPEED', block), 10) || 0,
+      watchdog: lastWatchdogFired
+    };
+  });
+}
+
+// ===== 动态用时（参考 KataGo obviousMovesTimeFactor）=====
+// 先用很短的预算让引擎自己给出多候选胜率，据此判断局面"明显度"：
+//   - 强制手 / 胜率极端悬殊 → 着法明显 → 少算
+//   - 头名与次名胜率接近 → 复杂难判 → 多算
+// 注意：probe 只决定"该想多久"，绝不参与选点；落子始终来自后面的正式搜索。
+function aiObviousFactor(cands, best) {
+  if (!cands || cands.length < 2) return { factor: 1, label: 'standard' };
+  var w1 = cands[0].win === null || cands[0].win === undefined ? 0.5 : cands[0].win;
+  var w2 = cands[1].win === null || cands[1].win === undefined ? 0.5 : cands[1].win;
+  var dev = Math.abs(w1 - 0.5);              // 首选偏离均势的程度
+  var sep = Math.abs(w1 - w2);               // 头两名胜率分离度
+  if (dev > 0.44 || sep > 0.22) return { factor: 0.45, label: 'obvious' }; // 明显手/一边倒
+  if (dev < 0.035 && sep < 0.03) return { factor: 1.5, label: 'complex' }; // 多方均势、难分高下
+  // 线性：分离度越小、局面越接近均势，分配越多时间
+  var t = Math.max(0, Math.min(1, sep / 0.22));
+  var factor = 1.5 - t * 1.0;                 // 1.5（复杂） → 0.5（明显）
+  return { factor: factor, label: factor >= 1.18 ? 'complex' : (factor <= 0.72 ? 'obvious' : 'standard') };
+}
+
+// 短 probe：用引擎自己的 nbest 输出评估局面明显度；预算很小，不计入选点。
+async function aiProbe(moves, probeMs, aiColor, n) {
+  // probe 只判断局面明显度，绝不能消耗正式档的节点预算。
+  var probeOpts = { cutoff: 'movetime', nodesCap: 0, movetimeMs: probeMs, ttClear: 'game' };
+  var res = await aiSearchMulti(moves, probeMs, Math.max(3, n), probeOpts, probeMs + 800);
+  var cands = (res.cands || []).slice().sort(function (a, b) {
+    var wa = a.win === null || a.win === undefined ? -1 : a.win;
+    var wb = b.win === null || b.win === undefined ? -1 : b.win;
+    return wb - wa;
+  });
+  return aiObviousFactor(cands, res.best);
+}
+
+/* 解题专用对手/提示：不走洞察式 probe→multiPV→风格微调长流水线。
+ * 那套流程在解题页会出现「收到 ai 请求、只有 ai-progress、永远没有 ai-done」，
+ * 用户表现就是引擎不应手。这里改为固定 1.2 秒搜索 + 2.2 秒看门狗，
+ * 超时或未返回坐标立刻用棋形候选兜底落子，保证每一手都有回应。 */
+function puzzleReply(token, moves, aiColor, banned) {
+  if (!booted) {
+    self.postMessage({ evt: 'ai-fail', token: token, message: '引擎尚未就绪' });
+    return;
+  }
+  scanToken = token;
+  var board = aiBoardFromMoves(moves);
+  var ban = Object.create(null);
+  for (var bi = 0; bi < (banned || []).length; bi++) ban[banned[bi].x + ',' + banned[bi].y] = 1;
+  var opts = {
+    cutoff: 'movetime', nodesCap: 0, movetimeMs: 1200, ttClear: 'game',
+    strength: 100, threads: 2, hashMb: 128, watchdogMs: 2200
+  };
+  applySetup(1, opts, false);
+  clearLines();
+  var boardCmd = 'BOARD';
+  for (var j = 0; j < moves.length; j++) {
+    var m = moves[j] || {};
+    boardCmd += ' ' + (m.x | 0) + ',' + (m.y | 0) + ',' + (m.color === 2 ? 2 : 1);
+  }
+  boardCmd += ' DONE';
+  cmd(boardCmd);
+  return waitForMove(2600, false, 2200).then(function (best) {
+    if (!best || best.x < 0 || best.y < 0 || best.x >= AI_N || best.y >= AI_N ||
+        aiAt(board, best.x, best.y) !== 0 || ban[best.x + ',' + best.y]) {
+      var alt = aiCandidates(board, moves, aiColor, null, banned || [], 1);
+      best = alt.length ? { x: alt[0].x, y: alt[0].y } : null;
+    }
+    if (!best) {
+      self.postMessage({ evt: 'ai-fail', token: token, message: '解题引擎无可用落点' });
+      return;
+    }
+    self.postMessage({
+      evt: 'ai-done', token: token, move: best, win: 0.5, score: 0.5,
+      style: 'balanced', primary: best, complexity: 'puzzle',
+      budgetMs: 1200, candidates: [{ x: best.x, y: best.y, win: 0.5, primary: true }],
+      eval: '', nodes: 0, depth: 0, seldepth: 0, nps: 0, watchdog: false, elapsed: 0
+    });
+  });
+}
+
+async function aiMove(token, moves, budgetMs, ruleId, rawOptions, styleKey, aiColor, banned, candCount, watchdogMs) {
+  if (!booted) { self.postMessage({ evt: 'ai-fail', token: token, message: '引擎尚未就绪' }); return; }
+  if (token !== scanToken) return;
+  var started = Date.now();
+  var opts = applySetup(ruleId, rawOptions, rawOptions && rawOptions.reset) || normalizeOptions(rawOptions);
+  // ★ 自定义局时真正生效：把动态预算转成引擎的纯时间截止条件，
+  // 覆盖档位写死的 movetimeMs（3000 档 = 3 秒）和固定节点上限。
+  // 棋力档位差异保留在 threads / hashMb / strength 上，不再靠"固定思考时间"卡。
+  // 具体 movetimeMs 在下方 probe 算出 obvious.factor 后写入，让复杂度系数也生效。
+  opts.cutoff = 'movetime';
+  opts.nodesCap = 0;
+  // 照抄复盘器：匹配总超时给极大值，避免引擎按总时长提前收手；
+  // 真正的单手截止由 applyLimits 的 TIMEOUT_TURN 决定，卡死兜底交给主线程 watchdog。
+  cmd('INFO TIMEOUT_MATCH 6000000');
+  var style = AI_STYLES[styleKey] || AI_STYLES.balanced;
+  var board = aiBoardFromMoves(moves);
+  var ban = Object.create(null);
+  for (var bi = 0; bi < (banned || []).length; bi++) ban[banned[bi].x + ',' + banned[bi].y] = 1;
+  function legal(c) {
+    return c && c.best && !ban[c.best.x + ',' + c.best.y] && aiAt(board, c.best.x, c.best.y) === 0;
+  }
+  // 兜底：引擎超时/异常没回着法时，也必须落一个合法子，绝不让用户「等半天一个子都不下」。
+  // 用几何棋形选点（与风格微调同源），不是随机点。
+  function sendFallback(reason) {
+    var alt = aiCandidates(board, moves, aiColor, null, banned || [], 1);
+    if (!alt.length) {
+      self.postMessage({ evt: 'ai-fail', token: token, message: reason || '引擎超时且无可用落点' });
+      return;
+    }
+    self.postMessage({
+      evt: 'ai-done', token: token, move: { x: alt[0].x, y: alt[0].y },
+      win: 0.5, score: 0.5, style: styleKey, primary: null,
+      complexity: 'fallback', budgetMs: formalBudget, candidates: [],
+      eval: '', nodes: 0, depth: 0, seldepth: 0, nps: 0, watchdog: true,
+      elapsed: Date.now() - started, warning: reason || '引擎超时，已按棋形应急落子'
+    });
+  }
+
+  // 动态用时：短 probe 只判断局面明显度，决定正式搜索该花多少时间。
+  // 着法本身完全由下面的正式搜索给出，probe 绝不参与选点（避免削棋力）。
+  var probeMs = Math.max(220, Math.min(600, Math.round(budgetMs * 0.12)));
+  var obvious = { factor: 1, label: 'standard' };
+  try {
+    obvious = await aiProbe(moves, probeMs, aiColor, candCount);
+  } catch (e) { obvious = { factor: 1, label: 'standard' }; }
+  if (token !== scanToken) return;
+  var formalBudget = Math.max(450, Math.round(budgetMs * obvious.factor));
+  // ★ 把本手正式预算真正下发给引擎（纯时间截止，无节点上限）。
+  // 这一步是自定义局时生效的关键：旧版引擎仍按档位写死的 3000ms / 固定节点搜索。
+  opts.movetimeMs = Math.max(200, formalBudget);
+  self.postMessage({
+    evt: 'ai-progress', token: token, stage: 'probe',
+    message: (obvious.label === 'complex' ? '局面复杂，增加思考…' : (obvious.label === 'obvious' ? '着法明显，快速应对…' : '正在推演…')) +
+      ' [' + (formalBudget / 1000).toFixed(1) + 's]'
+  });
+
+  // 【均衡】完全服从引擎原生最佳手：这是 Rapfi 的真实棋力，不做任何二次重评。
+  // 旧版用 320ms 短搜索去推翻 4500ms 主搜索，等于把引擎削成弱手，已废弃。
+  // 唯一例外：带 slipRate 的人机降档（2500 / 2800）走下面的 multiPV 分支——
+  // 引擎本身仍是满强度，只是在「候选胜率损失 ≤ slipLoss」的范围内按 slipRate 概率改走次优。
+  if (!style.weight && !(opts.slipRate > 0)) {
+    self.postMessage({ evt: 'ai-progress', token: token, stage: 'primary', message: '引擎正在推演…' });
+    var primary = await aiSearch(moves, formalBudget, opts, watchdogMs);
+    if (token !== scanToken) return;
+    if (!primary.best) { sendFallback('引擎未返回着法，已应急落子'); return; }
+    var mv = primary.best;
+    if (ban[mv.x + ',' + mv.y] || aiAt(board, mv.x, mv.y) !== 0) {
+      var alt = aiCandidates(board, moves, aiColor, mv, banned || [], 1);
+      if (!alt.length) { self.postMessage({ evt: 'ai-fail', token: token, message: '首选被禁，无可用落点' }); return; }
+      mv = { x: alt[0].x, y: alt[0].y };
+    }
+    var cplx = obvious.label === 'obvious' && primary.win > 0.9 ? 'forced' : obvious.label;
+    self.postMessage({
+      evt: 'ai-done', token: token, move: mv, win: primary.win, score: primary.win,
+      style: styleKey, primary: primary.best, complexity: cplx, budgetMs: formalBudget,
+      candidates: [{ x: mv.x, y: mv.y, win: primary.win, score: primary.win, primary: true }],
+      eval: primary.eval, nodes: primary.nodes, depth: primary.depth,
+      seldepth: primary.seldepth, nps: primary.nps, watchdog: primary.watchdog,
+      elapsed: Date.now() - started
+    });
+    return;
+  }
+
+  // 【保守 / 激进】用引擎原生 multiPV 给出的一组同等深度候选，
+  // 只在这组真实候选里、且胜率差落在极小容差内时按棋形偏好微调；
+  // 引擎候选不可用时直接退回引擎最佳手，绝不自己造候选、绝不短搜索重评。
+  self.postMessage({ evt: 'ai-progress', token: token, stage: 'primary', message: '引擎正在推演多候选…' });
+  var multi = await aiSearchMulti(moves, formalBudget, candCount || 5, opts, watchdogMs);
+  if (token !== scanToken) return;
+  if (!multi.best) { sendFallback('引擎未返回着法，已应急落子'); return; }
+
+  var usable = multi.cands.filter(legal);
+  var results = usable.map(function (c, i) {
+    var x = c.best.x, y = c.best.y;
+    var tmp = board.slice();
+    aiPut(tmp, x, y, aiColor);
+    var pair = aiFive(tmp, x, y, aiColor)
+      ? { attack: 1, defense: 0 }
+      : {
+          attack: Math.min(1, aiPatternScore(board, x, y, aiColor) / 20000),
+          defense: Math.min(1, aiPatternScore(board, x, y, 3 - aiColor) / 20000)
+        };
+    var bias = style.weight * (pair.attack - pair.defense);
+    return {
+      x: x, y: y, win: +c.win.toFixed(4),
+      attack: +pair.attack.toFixed(3), defense: +pair.defense.toFixed(3),
+      score: +(c.win + bias).toFixed(4), primary: i === 0 || (multi.best && x === multi.best.x && y === multi.best.y)
+    };
+  });
+  if (!results.length) {
+    var fb = multi.best;
+    results = [{ x: fb.x, y: fb.y, win: 0.5, score: 0.5, attack: 0, defense: 0, primary: true }];
+  }
+  var maxWin = -1;
+  for (var r0 = 0; r0 < results.length; r0++) maxWin = Math.max(maxWin, results[r0].win);
+  var eligible = results.filter(function (r) { return maxWin - r.win <= style.tolerance; });
+  if (!eligible.length) eligible = results;
+  eligible.sort(function (a, b) {
+    if (a.primary !== b.primary) return a.primary ? -1 : 1;
+    if (b.win !== a.win) return b.win - a.win;
+    return b.score - a.score;
+  });
+  var chosen = eligible[0];
+  // 【人机降档 2500 / 2800】引擎仍是满强度 Rapfi，只在 multiPV 真实候选里做「有限损失」取舍：
+  // 以 slipRate 概率改走胜率损失 ≤ slipLoss 的次优候选；损失超过 slipLoss 的候选一律不选。
+  // 这样基本防守/定式/简单杀与 3000+ 同源（不会变弱智），差距只落在本来就有多个可下点、
+  // 或唯一解只有微弱差距（≤ slipLoss）的复杂局面上。风格（保守/激进）先选完，再叠加 slip。
+  if (opts.slipRate > 0 && Math.random() < opts.slipRate) {
+    var byWin = results.slice().sort(function (a, b) { return b.win - a.win; });
+    var bestRes = byWin[0];
+    var slipAlts = byWin.slice(1).filter(function (r) { return bestRes.win - r.win <= opts.slipLoss; });
+    if (slipAlts.length) chosen = slipAlts[Math.floor(Math.random() * slipAlts.length)];
+  }
+  self.postMessage({
+    evt: 'ai-done', token: token, move: { x: chosen.x, y: chosen.y },
+    win: chosen.win, score: chosen.score, style: styleKey,
+    primary: multi.best, candidates: results, complexity: obvious.label, budgetMs: formalBudget,
+    eval: multi.eval, nodes: multi.nodes, depth: multi.depth,
+    seldepth: multi.seldepth, nps: multi.nps, watchdog: multi.watchdog,
+    elapsed: Date.now() - started
+  });
+}
+
+// 开局指南没有记载这一分支的 a 打点时，用引擎自己在同一搜索深度上
+// 给出真正的候选点；绝不拿天元周围的随机空点冒充定式候选。
+var AI_TRANSFORMS = [
+  function (x, y) { return [x, y]; },
+  function (x, y) { return [y, 14 - x]; },
+  function (x, y) { return [14 - x, 14 - y]; },
+  function (x, y) { return [14 - y, x]; },
+  function (x, y) { return [14 - x, y]; },
+  function (x, y) { return [x, 14 - y]; },
+  function (x, y) { return [y, x]; },
+  function (x, y) { return [14 - y, 14 - x]; }
+];
+function aiPointSignature(board, x, y, color) {
+  var b = board.slice();
+  b[y * AI_N + x] = color;
+  var best = '';
+  for (var t = 0; t < AI_TRANSFORMS.length; t++) {
+    var s = '';
+    for (var yy = 0; yy < AI_N; yy++) for (var xx = 0; xx < AI_N; xx++) {
+      var p = AI_TRANSFORMS[t](xx, yy), v = b[p[1] * AI_N + p[0]];
+      s += v === 1 ? '1' : (v === 2 ? '2' : '.');
+    }
+    if (!best || s < best) best = s;
+  }
+  return best;
+}
+async function aiCandidateSearch(token, moves, budgetMs, ruleId, rawOptions, count, aiColor, banned, watchdogMs) {
+  if (!booted) { self.postMessage({ evt: 'ai-candidates-fail', token: token, message: '引擎尚未就绪' }); return; }
+  if (token !== scanToken) return;
+  var opts = applySetup(ruleId, rawOptions, rawOptions && rawOptions.reset) || normalizeOptions(rawOptions);
+  cmd('INFO TIMEOUT_MATCH 6000000');
+  var board = aiBoardFromMoves(moves);
+  var ban = Object.create(null);
+  for (var i = 0; i < (banned || []).length; i++) ban[banned[i].x + ',' + banned[i].y] = 1;
+  var res;
+  try {
+    res = await aiSearchMulti(moves, budgetMs, Math.max(count * 2, 8), opts, watchdogMs);
+  } catch (e) {
+    self.postMessage({ evt: 'ai-candidates-fail', token: token, message: '候选搜索失败' });
+    return;
+  }
+  if (token !== scanToken) return;
+  var seen = Object.create(null), out = [];
+  var raw = (res.cands || []).slice().sort(function (a, b) {
+    var wa = a.win === null || a.win === undefined ? -1 : a.win;
+    var wb = b.win === null || b.win === undefined ? -1 : b.win;
+    return wb - wa;
+  });
+  if (res.best && !raw.some(function (c) { return c.best && c.best.x === res.best.x && c.best.y === res.best.y; })) {
+    raw.unshift({ best: res.best, win: res.win });
+  }
+  for (var k = 0; k < raw.length && out.length < count; k++) {
+    var c = raw[k];
+    if (!c || !c.best) continue;
+    var x = c.best.x, y = c.best.y, key = x + ',' + y;
+    if (ban[key] || seen[key] || aiAt(board, x, y) !== 0) continue;
+    // 引擎在连珠规则下不会输出黑方禁手点；这里再做一次对称去重。
+    var sig = aiPointSignature(board, x, y, aiColor === 2 ? 2 : 1);
+    if (seen['sig' + sig]) continue;
+    seen[key] = 1; seen['sig' + sig] = 1;
+    out.push({ x: x, y: y, win: c.win === null || c.win === undefined ? null : +c.win.toFixed(4) });
+  }
+  if (out.length < count) {
+    var extra = aiCandidates(board, moves, aiColor, res.best, banned || [], count);
+    for (var j = 0; j < extra.length && out.length < count; j++) {
+      var e = extra[j], ek = e.x + ',' + e.y;
+      if (ban[ek] || seen[ek] || aiAt(board, e.x, e.y) !== 0) continue;
+      var es = aiPointSignature(board, e.x, e.y, aiColor === 2 ? 2 : 1);
+      if (seen['sig' + es]) continue;
+      seen[ek] = 1; seen['sig' + es] = 1;
+      out.push({ x: e.x, y: e.y, win: null });
+    }
+  }
+  if (!out.length) { self.postMessage({ evt: 'ai-candidates-fail', token: token, message: '引擎未返回可用候选' }); return; }
+  self.postMessage({ evt: 'ai-candidates-done', token: token, points: out, eval: res.eval, nodes: res.nodes, depth: res.depth });
+}
+
+// 规则终局：统计落子方向的连续同色子数；连珠黑方长连不算胜（由主线程按禁手判负）。
+function countDirection(board, x, y, color, dx, dy) {
+  var n = 1, k = 1;
+  while (true) {
+    var nx = x + dx * k, ny = y + dy * k;
+    if (nx < 0 || ny < 0 || nx >= 15 || ny >= 15 || board[ny * 15 + nx] !== color) break;
+    n++; k++;
+  }
+  k = 1;
+  while (true) {
+    var px = x - dx * k, py = y - dy * k;
+    if (px < 0 || py < 0 || px >= 15 || py >= 15 || board[py * 15 + px] !== color) break;
+    n++; k++;
+  }
+  return n;
+}
+// v19 审计修复：与主线程 gomoku.js winResult 完全同一口径，杜绝 Swap2/标准规则
+// 「长连不胜」被误判成胜利。Rapfi 规则号：0 自由 / 1 Swap2 长连不胜 / 4 连珠黑禁手 / 5 自由一手交换。
+//   - freestyle(0) / oneswap(5)：黑白长连都算胜；
+//   - swap2(1)：黑白都必须恰好五；
+//   - renju(4)：黑恰好五（长连是禁手，由主线程判负），白长连可胜。
+// 注意：这只是 worker 提前停搜的近似；最终权威仍是主线程 G.winResult + forbiddenMove，
+// 由主线程通过 options.authoritativeTerminal 下发，worker 一旦收到就以其为准。
+function makesFive(board, x, y, color, ruleId) {
+  var rid = Number(ruleId);
+  var exactOnly = (rid === 1) || (rid !== 0 && rid !== 5 && color === 1);
+  var dirs = [[1, 0], [0, 1], [1, 1], [1, -1]];
+  for (var d = 0; d < dirs.length; d++) {
+    var n = countDirection(board, x, y, color, dirs[d][0], dirs[d][1]);
+    if (exactOnly ? n === 5 : n >= 5) return true;
+  }
+  return false;
+}
+
+async function scan(token, moves, budgetMs, ruleId, skipOpening, rawOptions, startPly, watchdogMs) {
   if (!booted) { self.postMessage({ evt: 'scanfail', token: token, message: '引擎尚未就绪' }); return; }
   if (token !== scanToken) return;
   lastHashAllocKb = 0;
-  applySetup(ruleId, rawOptions);
+  var requested = normalizeOptions(rawOptions);
+  // 节点预算来自档位配置；只有纯节点档的 0 才回退到按局时换算。
+  // 复盘·最强的自定义秒数走纯时间截止，节点必须保持 0（不限），否则强机会在
+  // 2M 节点处约 2 秒提前结束，用户设定的 30 秒根本跑不满。
+  var fixedNodes = requested.nodesCap > 0
+    ? requested.nodesCap
+    : (requested.cutoff === 'nodes' ? Math.max(20000, Math.round(budgetMs * 50)) : 0);
+  var safetyMs = clampInt(watchdogMs, 500, 1800000, Math.max(1200, Math.round(budgetMs * 1.5)));
+  var fullBudgetMs = requested.cutoff === 'nodes' ? 0 : (requested.movetimeMs || budgetMs || 0);
+  var waitFullBudget = fullBudgetMs > 0;
+  var scanOptions = {
+    caution: requested.caution, threads: requested.threads, hashMb: requested.hashMb,
+    cutoff: requested.cutoff, nodesCap: fixedNodes, movetimeMs: requested.movetimeMs,
+    ttClear: requested.ttClear, watchdogMs: safetyMs, strength: requested.strength
+  };
+  var deterministic = requested.cutoff === 'nodes' && requested.threads === 1
+    && requested.ttClear === 'move' && fixedNodes > 0;
+  var watchdogHits = 0;
+  applySetup(ruleId, scanOptions, clampInt(startPly, 1, moves.length, 1) <= 1);
   // 只有连珠规则（Rapfi ruleId=4）才跳过开局前 5 手的胜率统计
   var skip = !!skipOpening && Number(ruleId) === 4;
   var rows = [];
   var total = moves.length;
-  cmd('INFO TIMEOUT_MATCH ' + Math.max(budgetMs * Math.max(total, 1) * 2, 300000));
-  for (var i = 1; i <= total; i++) {
+  var boardArr = new Array(225).fill(0);
+  var terminalPly = 0, terminalWinner = null;
+  // ★ v19：权威终局由主线程用 G.winResult + forbiddenMove 判定后下发（options.authoritativeTerminal）。
+  // worker 自带的 makesFive 只是近似，无法识别禁手/长连不胜；一旦主线程给了权威终局，
+  // 就完全以其为准并从该手起停止搜索，杜绝「三三禁手后继续搜索、胜率曲线混入非法局面」。
+  var authTerminal = rawOptions && rawOptions.authoritativeTerminal;
+  if (authTerminal && Number(authTerminal.ply) > 0 && Number(authTerminal.ply) <= total) {
+    terminalPly = Number(authTerminal.ply);
+    terminalWinner = authTerminal.winner || '规则终局';
+  }
+  // 断点续算：主线程保留已完成的手，只把未完成区间交给 worker。
+  // 这里先把已完成的手摆回内部棋盘；没有权威终局时才用 makesFive 兜底检测。
+  var begin = clampInt(startPly, 1, total, 1);
+  for (var p = 1; p < begin; p++) {
+    var pm = moves[p - 1], pc = colorOfPly(p);
+    boardArr[pm.y * 15 + pm.x] = pc;
+    if (!authTerminal && !terminalPly && makesFive(boardArr, pm.x, pm.y, pc, Number(ruleId))) {
+      terminalPly = p;
+      terminalWinner = pc === 1 ? '黑胜' : '白胜';
+    }
+  }
+  // 照抄复盘器：整局扫描时匹配总超时给极大值，让每手 TIMEOUT_TURN 真正跑满；
+  // 单手卡死由主线程 watchdog（safetyMs）兜底，不再用总时长约束引擎。
+  cmd('INFO TIMEOUT_MATCH 6000000');
+  for (var i = begin; i <= total; i++) {
     if (token !== scanToken) return;
     // 连珠定式前 5 手不进入胜率统计，也不浪费引擎时间逐手搜索。
     // 直接生成占位行让主线程立即摆出棋盘，并从第 6 手开始真正的洞察。
@@ -477,18 +1692,70 @@ async function scan(token, moves, budgetMs, ruleId, skipOpening, rawOptions) {
       self.postMessage({ evt: 'scan-progress', token: token, done: i, total: total, row: openingRow, opening: true });
       continue;
     }
+    var mvNow = moves[i - 1], colorNow = colorOfPly(i);
+    boardArr[mvNow.y * 15 + mvNow.x] = colorNow;
+    if (!authTerminal && !terminalPly && makesFive(boardArr, mvNow.x, mvNow.y, colorNow, Number(ruleId))) {
+      terminalPly = i;
+      terminalWinner = colorNow === 1 ? '黑胜' : '白胜';
+    }
+    // 注意：terminalPly 表示「终局发生在第几手」，只要它还没到，本手仍要正常搜索。
+    // 旧实现写成 if (terminalPly)，从第 1 手起就被当成终局后手，整局 0 次引擎计算。
+    if (terminalPly && i >= terminalPly) {
+      var terminalRow = {
+        ply: i,
+        color: colorOfPly(i),
+        side: (i % 2 === 0) ? 1 : 2,
+        opening: false,
+        counted: false,
+        terminal: terminalPly === i,
+        postTerminal: terminalPly < i,
+        winner: terminalPly === i ? terminalWinner : null,
+        blackWin: null,
+        sideWin: null,
+        eval: '',
+        score: null,
+        mate: null,
+        depth: 0,
+        nodes: 0,
+        pv: [],
+        best: null,
+        protocolVersion: 4,
+        diag: { board: '规则终局' + (terminalPly === i ? '（' + terminalWinner + '）' : '后手数'), raw: [] }
+      };
+      rows.push(terminalRow);
+      self.postMessage({ evt: 'scan-progress', token: token, done: i, total: total, row: terminalRow, terminal: terminalPly === i });
+      continue;
+    }
     clearLines();
-    var board = 'BOARD';
+    // 可复现档每手清哈希；复盘最强/快速预览整局保留置换表以多换 1–2 层深度。
+    if (scanOptions.ttClear === 'move') cmd('YXHASHCLEAR');
+    applyLimits(scanOptions);
+    // 评级必须用「落子前同一轮搜索」的候选胜率。旧实现只取单 best，
+    // 再把上一手行胜率当一选、下一手行胜率当实战，跨局面重新搜索会把
+    // 引擎推荐手自己判成 100% 损失（报告里第 28/29/32/38/39 手）。
+    var board = 'YXBOARD';
     for (var j = 0; j < i; j++) {
       var mv = moves[j];
       board += ' ' + mv.x + ',' + mv.y + ',' + colorOfPly(j + 1);
     }
     board += ' DONE';
-    cmd('INFO TIMEOUT_TURN ' + budgetMs);
-    cmd('INFO TIME_LEFT ' + Math.max(budgetMs * (total - i + 1) * 2, 60000));
     cmd(board);
-    var best = await waitForMove(budgetMs + 1200, true);
+    cmd('YXNBEST 8');
+    var best = await waitForMove(waitFullBudget ? fullBudgetMs + 800 : safetyMs + 1200,
+      true, safetyMs, waitFullBudget);
     if (token !== scanToken) return;
+    // ★ v19：正常的时间档到期、看门狗安全截断是两件事。waitForMove 现在只在
+    // 真正的安全计时器触发时才置 lastWatchdogFired；这里保留计数用于状态欄说明。
+    if (lastWatchdogFired) watchdogHits++;
+    // 每个候选的 win 都是本局面行棋方视角、同一轮同一深度，可直接互相比。
+    // 候选对象整份携带自己的 eval/score/mate/depth/seldepth/nodes/nps/pv。
+    var parsedCands = parseMultiPV();
+    var scanCands = parsedCands.filter(function (c) { return c && c.best && c.win !== null; })
+      .map(function (c) {
+        return { idx: c.idx, x: c.best.x, y: c.best.y, win: c.win, pv: c.pv || [],
+          eval: c.eval || '', score: c.score, mate: c.mate,
+          depth: c.depth || 0, seldepth: c.seldepth || 0, nodes: c.nodes || 0, nps: c.nps || 0 };
+      });
 
     // 诊断：收集本手 BOARD 命令与原始评估输出，供页面排查"引擎看到的局面"。
     var diagBlock = currentBlock();
@@ -499,27 +1766,57 @@ async function scan(token, moves, budgetMs, ruleId, skipOpening, rawOptions) {
         .slice(-4)
     };
 
-    // 只在最后一个完整搜索块内取值，避免相邻手残留输出污染。
+    // ★★ v19 核心：best / win / eval / depth / nodes / pv 全部来自同一主候选。
+    // 旧实现把「独立 best 坐标 + 最后 PV 块的 WINRATE + idx0 的 pv」拼在一起，
+    // 三者可能属于不同候选，导致「H7 一选却配 I7 的 PV、胜率还对不上」。
+    // 兜底：引擎没给 multiPV（如某些定式局面）时，才回退到 currentBlock 聚合值。
+    var primary = pickPrimaryCandidate(parsedCands, best);
     var block = currentBlock();
-    var winText = blockInfo('WINRATE', block);
-    var rawWin = parseFloat(winText);
-    var hasWin = winText !== null && isFinite(rawWin);
-    var evalTextRaw = blockInfo('EVAL', block) || '';
-    var hasEvalData = hasWin && (evalTextRaw !== '');
+    var rawWin, evalText, evalScore, evalMate, depth, seldepth, nodes, nps, pv, primarySource;
+    if (primary) {
+      rawWin = primary.win;
+      evalText = primary.eval || '';
+      evalScore = primary.score;
+      evalMate = primary.mate;
+      depth = primary.depth || 0;
+      seldepth = primary.seldepth || 0;
+      nodes = primary.nodes || 0;
+      nps = primary.nps || 0;
+      pv = (primary.pv || []).slice();
+      best = primary.best; // 独立坐标行与候选一致，显式收敛到主候选，确保 row.best === row.pv[0]
+      primarySource = 'multipv';
+    } else {
+      var winText = blockInfo('WINRATE', block);
+      rawWin = parseFloat(winText);
+      evalText = blockInfo('EVAL', block) || '';
+      evalScore = null; evalMate = null;
+      var em = /^([+-]?)M(\d+)$/.exec(evalText.replace(/\s/g, ''));
+      if (em) evalMate = (em[1] === '-' ? -1 : 1) * parseInt(em[2], 10);
+      else { var evNum = parseFloat(evalText); if (isFinite(evNum)) evalScore = evNum; }
+      depth = parseInt(blockInfo('DEPTH', block), 10) || 0;
+      seldepth = parseInt(blockInfo('SELDEPTH', block), 10) || 0;
+      nodes = parseInt(blockInfo('NODES', block), 10) || 0;
+      nps = parseInt(blockInfo('SPEED', block), 10) || 0;
+      pv = [];
+      var pvText = blockInfo('BESTLINE', block) || '';
+      var re0 = /(\d+),(\d+)/g, mm0;
+      while ((mm0 = re0.exec(pvText)) !== null) pv.push({ x: parseInt(mm0[1], 10), y: parseInt(mm0[2], 10) });
+      if (!best && pv.length) best = pv[0];
+      primarySource = 'block';
+    }
+    var hasWin = isFinite(rawWin);
+    // ★ v22：胜率的唯一来源是本轮 WINRATE（hasWin），EVAL 只是给人看的分数文本。
+    // 旧写法 hasEvalData = hasWin && (evalText !== '') 会在引擎给出 WINRATE、
+    // 但 EVAL 行缺失或被 parseMultiPV 分到别的迭代块时，把 blackWin/sideWin 全置 null，
+    // 用户看到的就是「胜率一出来又没了 / 逐手全 —」。waitForMove 已用 hasCompleteSearch
+    // 保证结算时搜索完整，无需再用 EVAL 文本当有效性门槛；拿不到 WINRATE 仍保持 null，
+    // 绝不伪造 50%。
+    var hasEvalData = hasWin;
     if (!hasWin) rawWin = 0.5;
-    var depth = parseInt(blockInfo('DEPTH', block), 10) || 0;
-    var evalText = evalTextRaw;
-    // 解析 EVAL：+M12/-M3 为杀棋（黑方视角，数字=步数），普通数值为原始分。
-    // 供棋力评估的 V(胜/败/未知) 与 D(步数) 判定使用，避免硬编码分数阈值。
-    var evalScore = null, evalMate = null;
-    var em = /^([+-]?)M(\d+)$/.exec(evalText.replace(/\s/g, ''));
-    if (em) evalMate = (em[1] === '-' ? -1 : 1) * parseInt(em[2], 10);
-    else { var evNum = parseFloat(evalText); if (isFinite(evNum)) evalScore = evNum; }
-    var nodes = parseInt(blockInfo('NODES', block), 10) || 0;
-    var pvText = blockInfo('BESTLINE', block) || '';
-    var pv = [];
-    var re = /(\d+),(\d+)/g, mm;
-    while ((mm = re.exec(pvText)) !== null) pv.push({ x: parseInt(mm[1], 10), y: parseInt(mm[2], 10) });
+    var hashMb = lastHashAllocKb ? Math.round(lastHashAllocKb / 1024) : scanOptions.hashMb;
+    // 主候选一致性硬约束（审计要求）：primary.pv[0] 必须等于 best；
+    // 若候选给了 PV 但首点与 best 冲突，以主候选为准覆盖 best，绝不各取一份。
+    if (primary && pv.length) best = pv[0];
 
     // ★ 视角换算（实测确认）：Rapfi 的 INFO WINRATE 是「当前行棋方视角」。
     //   证据：黑先手交替落子的均势局面，走完奇数手(轮白)时 WINRATE≈0.05、
@@ -544,27 +1841,108 @@ async function scan(token, moves, budgetMs, ruleId, skipOpening, rawOptions) {
       score: evalScore,
       mate: evalMate,
       depth: depth,
+      seldepth: seldepth,
       nodes: nodes,
+      nps: nps,
+      hashMb: hashMb,
+      watchdog: lastWatchdogFired,
+      primarySource: primarySource,
       pv: pv,
+      cands: scanCands,
       best: best,
       protocolVersion: 4,
       diag: diag
     });
     self.postMessage({ evt: 'scan-progress', token: token, done: i, total: total, row: rows[rows.length - 1] });
   }
-  self.postMessage({ evt: 'scan-done', token: token, rows: rows, skipOpening: skip, protocolVersion: 4, hashAllocMb: lastHashAllocKb ? Math.round(lastHashAllocKb / 1024) : 0 });
+  self.postMessage({ evt: 'scan-done', token: token, rows: rows, skipOpening: skip, protocolVersion: 4,
+    startPly: begin, deterministic: deterministic, threads: scanOptions.threads,
+    cutoff: scanOptions.cutoff, movetimeMs: scanOptions.movetimeMs,
+    nodesCap: fixedNodes, watchdogHits: watchdogHits,
+    terminalPly: terminalPly, terminalWinner: terminalWinner,
+    hashAllocMb: lastHashAllocKb ? Math.round(lastHashAllocKb / 1024) : 0 });
 }
 
-self.onmessage = function (e) {
+// 把 worker 内部异常转成消息发回主线程：过去任何未捕获异常都会让 worker 静默死掉，
+// 主线程只看到「进度 0/N 卡住」或「分析线程发生错误」，完全定位不到根因。
+function reportFault(evt, token, err) {
+  var detail = '';
+  try { detail = String((err && (err.stack || err.message)) || err || '未知错误'); }
+  catch (e) { detail = '未知错误'; }
+  self.postMessage({ evt: evt, token: token, message: detail.slice(0, 800) });
+}
+function qjWorkerMessage(e) {
   var msg = e.data || {};
-  if (msg.cmd === 'boot') { boot(); return; }
+  // ★ 根因修复：真实 Worker 中 self.onmessage 与 addEventListener('message') 是
+  // 同一目标上的两个监听器，同一条消息会分别触发一次（同一个 MessageEvent 实例）。
+  // 不去重就会把每条命令执行两遍：scan 变成两轮并发搜索，第二轮拿不到 WINRATE，
+  // 于是每手「先出胜率 1 秒内又被空壳行覆盖」，最后 scan-done 也可能用空 rows 覆盖全部结果。
+  if (qjHandledEvents && e && typeof e === 'object') {
+    if (qjHandledEvents.has(e)) return;
+    qjHandledEvents.add(e);
+  }
+  // pthread 引擎会接管 self.onmessage 处理 zb:* 消息；我们的业务命令走
+  // addEventListener 注册的独立监听器，两者互不覆盖。
+  try { handleMessage(msg); }
+  catch (err) { reportFault('workerfault', msg && msg.token, err); }
+}
+if (typeof self.addEventListener === 'function') self.addEventListener('message', qjWorkerMessage);
+// 测试与旧环境仍直接调用 self.onmessage；引擎导入后它会换成 pthread 处理器。
+self.onmessage = qjWorkerMessage;
+function handleMessage(msg) {
+  if (msg.cmd === 'boot') { boot(msg); return; }
   if (msg.cmd === 'scan') {
+    // 同一 token + 同一起始手已经有一轮在跑：重复投递直接丢弃，绝不并发两轮搜索。
+    var scanKey = String(msg.token || 0) + '|' + clampInt(msg.startPly, 1, (msg.moves || []).length, 1);
+    if (scanInflightKey === scanKey) return;
+    scanInflightKey = scanKey;
     scanToken = msg.token || ++scanToken;
     var budget = clampInt(msg.budgetMs, 100, 600000, 5000);
     var rule = msg.ruleId === undefined || msg.ruleId === null ? 0 : Number(msg.ruleId);
-    scan(scanToken, msg.moves || [], budget, rule, !!msg.skipOpening, msg.options);
+    Promise.resolve(scan(scanToken, msg.moves || [], budget, rule, !!msg.skipOpening, msg.options,
+      clampInt(msg.startPly, 1, (msg.moves || []).length, 1), clampInt(msg.watchdogMs, 500, 1800000, 15000)))
+      .catch(function (err) { reportFault('scanfault', msg.token, err); })
+      .then(function () { if (scanInflightKey === scanKey) scanInflightKey = ''; });
     return;
   }
-  if (msg.cmd === 'halt') { scanToken++; return; }
-};
+  if (msg.cmd === 'ai' && (msg.purpose === 'puzzle-opponent' || msg.purpose === 'puzzle-hint')) {
+    puzzleReply(msg.token, msg.moves || [], msg.aiColor, msg.banned || []);
+    return;
+  }
+  if (msg.cmd === 'ai') {
+    scanToken = msg.token || ++scanToken;
+    // 单手预算硬上限 20s：局时再长也不允许一步吞掉几分钟，否则观感就是「一直不下子」。
+    // app 侧上限 12s，这里留余量给局面复杂度系数（最高 1.5×）。
+    var AIbudget = clampInt(msg.budgetMs, 200, 20000, 1500);
+    var AIrule = msg.ruleId === undefined || msg.ruleId === null ? 0 : Number(msg.ruleId);
+    Promise.resolve(aiMove(scanToken, msg.moves || [], AIbudget, AIrule, msg.options, msg.style, msg.aiColor,
+      msg.banned || [], clampInt(msg.candCount, 1, 10, 5), clampInt(msg.watchdogMs, 500, 1800000, 15000)))
+      .catch(function (err) { reportFault('aifault', msg.token, err); });
+    return;
+  }
+  if (msg.cmd === 'ai-candidates') {
+    scanToken = msg.token || ++scanToken;
+    var Cbudget = clampInt(msg.budgetMs, 400, 20000, 1600);
+    var Crule = msg.ruleId === undefined || msg.ruleId === null ? 0 : Number(msg.ruleId);
+    Promise.resolve(aiCandidateSearch(scanToken, msg.moves || [], Cbudget, Crule, msg.options,
+      clampInt(msg.count, 1, 30, 2), msg.aiColor, msg.banned || [],
+      clampInt(msg.watchdogMs, 500, 1800000, 15000)))
+      .catch(function (err) { reportFault('candidatesfault', msg.token, err); });
+    return;
+  }
+  if (msg.cmd === 'analyze') { analyzeStart(msg); return; }
+  if (msg.cmd === 'analyze-stop') { analyzeStop(msg); return; }
+  if (msg.cmd === 'analyze-scan') { analyzeScan(msg); return; }
+  if (msg.cmd === 'halt') {
+    if (scanJob && !scanJob.done) cancelScanJob();
+    anPendingScanMsg = null;
+    anPendingStartMsg = null;
+    if (anSession) anSession.active = false;
+    anStopHeartbeat(); // 离开页面/全局停止时一并清掉持续分析心跳
+    scanToken++;
+    scanInflightKey = ''; // 允许之后用新 token 从断点续算
+    cmd('STOP'); anWaitEngineIdle(4000); // STOP 后必须等空闲确认，否则下一次 analyze 会被吞
+    return;
+  }
+}
 } // end of non-pthread controller branch
