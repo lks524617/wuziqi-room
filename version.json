@@ -1,7 +1,9 @@
 {
-  "build": "20261217-2100",
+  "build": "20261218-2230",
   "resources": {
-    "app.js": "254",
+    "app.js": "256",
+    "peer-cloud.js": "1",
+    "peerjs.min.js": "1",
     "local-cloud.js": "1",
     "engine-profiles.js": "5",
     "gomoku.js": "30",
@@ -17,5 +19,5 @@
     "renju-main-fallback.js": "2",
     "note": "人机分档方案修正（v252）：2500/2800 不再用 Rapfi INFO STRENGTH 砍搜索深度（depth 9 连定式/基本防守都错，被业余打爆），改为「引擎全程满强度 100 + 有限损失取舍 slip」——worker 走 multiPV 真实候选，按 slipRate 概率改走胜率损失 ≤ slipLoss 的次优，损失超限（必防/必杀/唯一强手）一律照引擎一选；前 15 手三档仍统一满血开局。标定（第一份复盘白方 17 个局面候选蒙特卡洛）：无 slip 命中 100%/≈3100（报告 2924）→ 2500 档 0.60/0.18 命中约 52%/≈2690（等比≈2500–2550）→ 2800 档 0.30/0.12 命中约 78%/≈2890（等比≈2700–2750）→ 3000+ 无 slip。另含 ①②③（拆棋页去手数按钮、空盘不自动落天元、候选圈改颜色表次序）。"
   },
-  "note": "彻底去云化（v254）：云 SDK 换成本地适配层 local-cloud.js，登录/注册/战绩/房间全部落同源 localStorage，同源多窗口靠现有轮询联机，零云服务消耗、额度归零也能用；异地联机取消。UI 文案同步改本机语义。此前含资源点治理轮询降频（等对方 350→800ms、等自己 900→1200ms、房间 1200→2000ms、后台 4000→6000ms；心跳 5→8s）。版本 app.js v254 / build 20261217-2100。"
+  "note": "异地联机恢复（v255）：接入 PeerJS（WebRTC P2P）+ peer-cloud.js 适配层，创房者当权威节点（peer id=wzq-<房间码>）、加入者走 DataChannel 读写，把 cloudFetch/cloudEnsure/cloudSave 原样伪装，app.js 上层不改；账号/战绩仍落本机 localStorage。信令用 0.peerjs.com（公共免费 STUN），本地 peerjs.min.js + CDN 兜底，两者都失败自动降级本机双窗口。创房时写 qj_p2p_created_code 秒开 host，离开房间释放 peer。此前 v254 彻底去云化登录/战绩/房间落 localStorage、零云服务消耗。版本 app.js v255 / build 20261218-2230。 房间/战绩文案同步改为异地联机语义。"
 }
