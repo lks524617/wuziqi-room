@@ -143,7 +143,7 @@
       </a>
       <a class="hf-card" href="#/records">
         <span class="hf-icon">绩</span><b>战绩记录</b>
-        <p>用户名 + 密码轻量登录，战绩保存在本设备；无需联网、不依赖云服务。回看每局的走子过程与坐标，一键导入复盘。</p>
+        <p>用户名 + 密码轻量登录，战绩保存在本设备、不上传云端。回看每局的走子过程与坐标，一键导入复盘。</p>
         <span class="hf-go">查看战绩 →</span>
       </a>
       <a class="hf-card" href="#/insight">
@@ -195,7 +195,7 @@
         <strong id="room-code-display">------</strong>
         <button class="mini-btn" id="room-copy">复制邀请链接</button>
       </div>
-      <div class="room-online"><span class="live-dot"></span> <span id="room-member-count">1</span> 人在线 · 本机同步</div>
+      <div class="room-online"><span class="live-dot"></span> <span id="room-member-count">1</span> 人在线 · 实时联机</div>
     </div>
 
     <div class="room-layout">
@@ -241,7 +241,7 @@
           <button class="btn btn-secondary" id="room-continue" hidden>观战 / 继续对局</button>
           <button class="ghost-btn" id="room-leave" hidden>离开座位</button>
         </div>
-        <div class="room-note">本机房间已开启：在<b>同一台设备</b>另开一个窗口打开邀请链接，即可两人轮流对弈。房间状态保存在本设备，刷新页面后仍可继续对局（去云化后不支持跨设备联机）。</div>
+        <div class="room-note">房间已开启：把「复制邀请链接」发给好友，<b>不同设备也能实时对弈</b>（点对点直连，不经过任何服务器存档）。房主需保持页面打开；双方都在线时棋局实时同步。</div>
       </div>
 
       <aside class="room-settings">
@@ -799,8 +799,11 @@
     <div class="theme-grid" id="theme-grid"></div>
   </div>
 </div>
-<!-- 去云化：本地数据适配层替代云 SDK，零云服务消耗（接口与云 SDK 完全一致） -->
-<script src="local-cloud.js?v=1"></script>
+<!-- 异地联机：PeerJS（WebRTC P2P）+ 本地数据适配层，零云数据库、零云服务消耗 -->
+<script src="peerjs.min.js?v=1"></script>
+<!-- CDN 兜底：本地库加载失败时从公共 CDN 补一次（两者都失败则自动降级为本机双窗口模式） -->
+<script>if (typeof window.Peer !== 'function') { document.write('<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"><\/script>'); }</script>
+<script src="peer-cloud.js?v=1"></script>
 <script src="renju-forbidden.js?v=1"></script>
 <script src="gomoku.js?v=30"></script>
 <script src="openings-data.js?v=2"></script>
@@ -811,7 +814,7 @@
 <script src="sabaki-assets.js?v=1"></script>
 <script src="renju-search.js?v=3"></script>
 <script src="renju-main-fallback.js?v=2"></script>
-<script src="app.js?v=254"></script>
+<script src="app.js?v=256"></script>
 <script>
 (function () {
   // 手机端顶部模式切换高亮：对局/洞察/棋谱，随 hash 路由同步（桌面端元素隐藏，无影响）。
@@ -833,7 +836,7 @@
 /* 构建号自检：页面若跑的是旧缓存（HTML/JS 未更新），自动刷新一次拿到新版本。
    三处必须一致：本脚本 BUILD、app.js 的 QJ_BUILD、version.json 的 build。 */
 (function () {
-  var BUILD = '20261217-2100';
+  var BUILD = '20261218-2230';
   var KEY = 'qj_build_reload';
   // 全局强制更新入口：任何页面都能调用。刷新前把已分析好的洞察结果落盘，
   // 结果缓存跨构建号有效（键里只有评级协议+设置+棋谱，不含 BUILD），刷新后秒开恢复。
