@@ -7,7 +7,7 @@
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261218-2250';
+  const QJ_BUILD = '20261218-2300';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
