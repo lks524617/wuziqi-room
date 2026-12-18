@@ -1,0 +1,1227 @@
+/* =====================================================================
+   棋间 · 手机端独立设计系统  (mobile.css)
+   ---------------------------------------------------------------------
+   设计思路参考「半步五子棋」的端侧区别化：
+   - 桌面端 = 浅色木质学术风（styles.css 原样保留）
+   - 手机端 = 深色沉浸对弈风（本文件），不是简单缩放，而是换一整套
+     布局骨架 + 视觉语言：深色主题、底部标签栏、卡片化信息层、
+     safe-area / dvh 适配、横竖屏两套网格。
+   仅在 <html class="is-mobile"> 时生效，功能 DOM / 逻辑零改动。
+   ===================================================================== */
+
+html.is-mobile{
+  /* App 内嵌浏览器底部工具栏占用高度，由 app.js 用 visualViewport 实时写入 */
+  --chrome-b:0px;
+  /* 重映射原有变量：让所有继承原变量的元素自动跟随深色主题 */
+  --ink:#e8eef1; --ink-2:#c8d4da; --muted:#9aabb4; --line:#2c3a42;
+  --paper:#0f1418; --paper-2:#141b20; --card:#1a2329;
+  --amber:#e3b26a; --amber-dark:#e3b26a; --amber-soft:rgba(227,178,106,.14);
+  --green:#6fc0a4; --red:#ec7a6c; --shadow:0 12px 30px rgba(0,0,0,.34);
+  /* 深墨色对弈主题 */
+  --m-bg:#0f1418;
+  --m-bg-2:#141b20;
+  --m-surface:#1a2329;
+  --m-surface-2:#202b32;
+  --m-surface-3:#28343c;
+  --m-line:#2c3a42;
+  --m-line-soft:#243038;
+  --m-ink:#e8eef1;
+  --m-ink-2:#c8d4da;
+  --m-muted:#9aabb4;
+  --m-gold:#e3b26a;          /* 琥珀金，替代桌面 amber，深色下更亮 */
+  --m-gold-deep:#c98f3e;
+  --m-gold-soft:rgba(227,178,106,.14);
+  --m-jade:#6fc0a4;
+  --m-red:#ec7a6c;
+  --m-shadow:0 12px 30px rgba(0,0,0,.34);
+  --m-radius:16px;
+  --m-nav-h:calc(52px + env(safe-area-inset-bottom,0px));
+  color-scheme:dark;
+}
+
+/* ---------- 全局画布 ---------- */
+html.is-mobile,html.is-mobile body{margin:0;padding:0;min-height:100%;background:var(--m-bg)}
+html.is-mobile body{
+  color:var(--m-ink);
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;
+  overscroll-behavior-y:none;
+}
+html.is-mobile body::before{
+  content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
+  background:radial-gradient(120% 60% at 50% -10%,rgba(227,178,106,.08),transparent 60%),
+             radial-gradient(90% 50% at 100% 100%,rgba(111,192,164,.05),transparent 60%);
+}
+html.is-mobile .paper-grain{display:none}
+html.is-mobile .site-header,html.is-mobile main,html.is-mobile .site-footer{position:relative;z-index:1}
+html.is-mobile ::selection{background:var(--m-gold);color:#1a1206}
+html.is-mobile input,html.is-mobile select,html.is-mobile textarea{font-size:16px!important}
+/* 昵称副本：桌面仍用 turn-pill 展示，手机端改由此元素显示 */
+.player-nick{display:none}
+
+/* ---------- 顶部栏 ---------- */
+html.is-mobile .site-header{
+  height:calc(56px + env(safe-area-inset-top,0px));
+  padding:calc(env(safe-area-inset-top,0px)) 16px 0;
+  gap:10px;background:rgba(20,27,32,.86);backdrop-filter:blur(18px);
+  -webkit-backdrop-filter:blur(18px);border-bottom:1px solid var(--m-line-soft);
+}
+html.is-mobile .site-nav{display:none}
+html.is-mobile .brand{font-size:16px;gap:8px}
+html.is-mobile .brand em{font-size:8px;color:var(--m-muted)}
+html.is-mobile .brand-mark{width:26px;height:26px;border-radius:8px;background:linear-gradient(145deg,#3a4149,#0e1216)}
+html.is-mobile .brand-stone{width:11px;height:11px}
+html.is-mobile .header-actions{margin-left:auto;gap:8px}
+html.is-mobile .icon-btn{
+  width:38px;height:38px;border-radius:11px;border:1px solid var(--m-line);
+  background:var(--m-surface);color:var(--m-ink-2)
+}
+html.is-mobile .icon-btn svg{width:19px;height:19px}
+html.is-mobile .login-btn{
+  padding:0 15px;height:38px;border-radius:11px;border:1px solid var(--m-gold-deep);
+  background:var(--m-gold-soft);color:var(--m-gold);font-size:13px;font-weight:700
+}
+html.is-mobile #header-copy{display:none}
+
+/* ---------- 视图容器 ---------- */
+html.is-mobile main{padding:0;max-width:100%}
+html.is-mobile .view{padding:18px 16px 30px;max-width:100%}
+html.is-mobile .site-footer{
+  display:flex;flex-wrap:wrap;gap:6px;justify-content:center;text-align:center;
+  padding:20px 16px calc(var(--m-nav-h) + var(--chrome-b) + 18px);
+  color:var(--m-muted);font-size:10px;line-height:1.7;background:var(--m-bg-2);border-top:1px solid var(--m-line-soft)
+}
+html.is-mobile .site-footer a{color:var(--m-gold)}
+html.is-mobile .footer-dot{color:var(--m-line)}
+
+/* ---------- 底部标签栏（核心：桌面没有） ---------- */
+html.is-mobile .mobile-nav{
+  display:grid;grid-template-columns:repeat(7,minmax(0,1fr));
+  position:fixed;left:0;right:0;bottom:var(--chrome-b);z-index:60;
+  height:var(--m-nav-h);
+  padding:2px 4px env(safe-area-inset-bottom,0px);
+  background:rgba(20,27,32,.94);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
+  border-top:1px solid var(--m-line);
+}
+html.is-mobile .mobile-nav a{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+  color:var(--m-muted);font-size:10px;font-weight:600;border-radius:10px;min-height:44px;
+  transition:color .15s,background .15s;-webkit-tap-highlight-color:transparent
+}
+html.is-mobile .mobile-nav a svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+html.is-mobile .mobile-nav a.active{color:var(--m-gold)}
+html.is-mobile .mobile-nav a.active svg{filter:drop-shadow(0 0 6px rgba(227,178,106,.45))}
+html.is-mobile .mobile-nav a:active{background:var(--m-gold-soft)}
+
+/* ---------- 通用按钮 / 卡片 / 标题 ---------- */
+html.is-mobile .btn{
+  border-radius:12px;padding:12px 18px;font-size:14px;font-weight:700;
+  min-height:46px;-webkit-tap-highlight-color:transparent
+}
+html.is-mobile .btn-primary{
+  background:linear-gradient(135deg,#e8bd74,#c68b3a);color:#201502;
+  box-shadow:0 6px 16px rgba(198,139,58,.28)
+}
+html.is-mobile .btn-secondary{background:var(--m-surface-2);border:1px solid var(--m-line);color:var(--m-ink)}
+html.is-mobile .btn-dark{background:var(--m-surface-3);color:var(--m-ink)}
+html.is-mobile .btn:disabled{background:var(--m-surface-2);color:var(--m-muted);border-color:var(--m-line);box-shadow:none}
+html.is-mobile .ghost-btn{
+  background:var(--m-surface);border:1px solid var(--m-line);color:var(--m-ink-2);
+  border-radius:8px;padding:7px 13px;font-size:12px;min-height:38px
+}
+html.is-mobile .ghost-btn:hover{border-color:var(--m-gold-deep);color:var(--m-gold)}
+html.is-mobile .mini-btn{background:var(--m-surface-2);border:1px solid var(--m-line);color:var(--m-ink-2);border-radius:8px;min-height:32px}
+html.is-mobile .text-link{color:var(--m-gold)}
+
+html.is-mobile .section-kicker{color:var(--m-gold)}
+html.is-mobile .section-head{flex-direction:column;align-items:flex-start;gap:10px;padding:26px 0 16px;border-top:1px solid var(--m-line-soft)}
+html.is-mobile .section-head h2{font-size:21px;color:var(--m-ink)}
+html.is-mobile .section-sub{color:var(--m-muted);font-size:12px;line-height:1.7}
+html.is-mobile .page-head{flex-direction:column;align-items:stretch;gap:14px;padding:20px 0 18px;border-bottom:1px solid var(--m-line-soft)}
+html.is-mobile .page-head h1{font-size:26px;color:var(--m-ink);margin:6px 0}
+html.is-mobile .page-head p{color:var(--m-muted);font-size:12px;line-height:1.7}
+html.is-mobile .page-head>div{min-width:0;width:100%}
+html.is-mobile .page-head>.ghost-btn,html.is-mobile .page-head>button{align-self:flex-start}
+html.is-mobile .lib-source{white-space:normal;color:var(--m-muted);font-size:11px}
+
+/* ---------- 首页 ---------- */
+html.is-mobile .hero{
+  display:flex;flex-direction:column;gap:26px;padding:26px 0 30px;
+}
+html.is-mobile .hero-copy{order:1}
+html.is-mobile .hero-art{order:0;width:100%}
+html.is-mobile .hero-board{
+  width:min(74vw,300px);margin:0 auto;padding:12px;border-radius:20px;transform:none;
+  background:linear-gradient(145deg,#c68f4d,#8a5624);
+  box-shadow:0 20px 44px rgba(0,0,0,.4),inset 0 1px 2px rgba(255,255,255,.4)
+}
+html.is-mobile .hero-board canvas{border-radius:8px}
+html.is-mobile .hero-float{background:rgba(26,35,41,.94);color:var(--m-gold);border:1px solid var(--m-line);font-size:10px;padding:7px 10px}
+html.is-mobile .hero-float-1{left:2px;top:14%}
+html.is-mobile .hero-float-2{right:2px;bottom:14%}
+html.is-mobile .eyebrow{color:var(--m-gold);font-size:11px;margin-bottom:14px}
+html.is-mobile .eyebrow-line{background:var(--m-gold)}
+html.is-mobile .hero h1{font-size:34px;line-height:1.28;margin:0 0 14px;color:var(--m-ink)}
+html.is-mobile .hero h1 span{color:var(--m-gold)}
+html.is-mobile .hero-copy>p{color:var(--m-ink-2);font-size:13px;line-height:1.85;margin:0 0 22px}
+html.is-mobile .hero-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+html.is-mobile .hero-actions .btn{min-width:0;padding:13px 8px}
+html.is-mobile .hero-actions .btn svg{width:16px;height:16px}
+html.is-mobile .room-join{display:flex;gap:8px;max-width:none}
+html.is-mobile .room-join input{
+  flex:1;min-width:0;padding:12px 14px;border-radius:12px;
+  background:var(--m-surface);border:1px solid var(--m-line);color:var(--m-ink)
+}
+html.is-mobile .room-join input::placeholder{color:var(--m-muted)}
+html.is-mobile .room-join input:focus{border-color:var(--m-gold-deep);box-shadow:0 0 0 3px var(--m-gold-soft)}
+html.is-mobile .room-join .btn{white-space:nowrap;padding:12px 16px}
+html.is-mobile .hero-tags{gap:7px;margin-top:18px}
+html.is-mobile .hero-tags span{background:var(--m-surface);border:1px solid var(--m-line);color:var(--m-muted);font-size:10px;padding:5px 10px}
+
+html.is-mobile .rule-grid{grid-template-columns:repeat(2,1fr);gap:10px}
+html.is-mobile .rule-card{background:var(--m-surface);border:1px solid var(--m-line);border-radius:14px;padding:14px}
+html.is-mobile .rule-card .rc-icon{background:var(--m-gold-soft);color:var(--m-gold)}
+html.is-mobile .rule-card .rc-tag{background:var(--m-surface-2);color:var(--m-muted)}
+html.is-mobile .rule-card h3{color:var(--m-ink);font-size:14px}
+html.is-mobile .rule-card p{color:var(--m-muted);font-size:11px;line-height:1.65}
+html.is-mobile .home-features{grid-template-columns:repeat(2,1fr);gap:10px}
+html.is-mobile .hf-card{
+  background:var(--m-surface);border:1px solid var(--m-line);border-radius:14px;padding:14px;
+  display:flex;flex-direction:column
+}
+html.is-mobile .hf-icon{background:var(--m-gold-soft);color:var(--m-gold)}
+html.is-mobile .hf-card b{color:var(--m-ink);font-size:13px}
+html.is-mobile .hf-card p{color:var(--m-muted);font-size:10px;line-height:1.6}
+html.is-mobile .hf-go{color:var(--m-gold);font-size:10px;margin-top:auto;padding-top:10px}
+@media(max-width:360px){html.is-mobile .hf-card p{font-size:9.5px}}
+
+/* ---------- 对局页（棋盘为绝对主角） ---------- */
+/* 一屏方案：压紧非棋盘 chrome，棋盘按可用高度自适应，操作键留在首屏 */
+html.is-mobile #view-game.view{padding:8px 14px 30px}
+html.is-mobile .game-topline{
+  flex-wrap:wrap;gap:6px 8px;padding:6px 0;align-items:center
+}
+html.is-mobile .game-topline .back-link{
+  order:0;white-space:nowrap;color:var(--m-gold);font-size:12px;background:var(--m-surface);
+  padding:6px 10px;border-radius:8px;border:1px solid var(--m-line);
+  min-height:32px;display:inline-flex;align-items:center
+}
+html.is-mobile .game-topline .game-meta{
+  order:1;flex:1;min-width:0;font-size:12px;display:flex;align-items:center;flex-wrap:wrap;gap:6px;color:var(--m-ink-2)
+}
+html.is-mobile .game-topline .game-meta .meta-sep{display:none}
+html.is-mobile .rule-badge{
+  white-space:nowrap;background:var(--m-gold-soft);color:var(--m-gold);
+  border:1px solid rgba(227,178,106,.28);padding:3px 8px;border-radius:7px;font-size:11px;font-weight:700
+}
+html.is-mobile .local-rule-select{
+  background:var(--m-surface);border:1px solid var(--m-line);color:var(--m-ink);
+  border-radius:8px;padding:5px 8px;max-width:none;min-width:120px;flex:1;min-height:32px
+}
+html.is-mobile .game-topline .game-tools{order:2;width:100%;justify-content:flex-start;flex-wrap:wrap;gap:6px}
+html.is-mobile .tool-chip{
+  background:var(--m-surface);border:1px solid var(--m-line);color:var(--m-muted);
+  border-radius:8px;padding:5px 11px;font-size:11px;min-height:32px
+}
+html.is-mobile .tool-chip.active{color:var(--m-gold);border-color:var(--m-gold-deep);background:var(--m-gold-soft)}
+html.is-mobile .chip-dot{background:var(--m-line)}
+html.is-mobile .tool-chip.active .chip-dot{background:var(--m-gold)}
+
+/* 双方并列置顶：拆掉卡片外壳与侧栏盒子，让黑/白卡同处第一行 */
+html.is-mobile .players-bar{display:contents}
+html.is-mobile .game-layout{
+  display:grid;grid-template-columns:1fr 1fr;gap:6px;align-items:start;padding:0 0 6px
+}
+html.is-mobile #player-top{grid-column:1;grid-row:1;margin:0;width:100%}
+html.is-mobile .side-column{
+  display:contents!important;width:auto!important;max-width:none!important;
+  padding:0!important;border:0!important;background:none!important
+}
+html.is-mobile #player-white{grid-column:2;grid-row:1;margin:0}
+html.is-mobile .board-column{grid-column:1/-1;grid-row:2;min-width:0}
+html.is-mobile .side-column>.action-card{grid-column:1/-1;grid-row:3}
+html.is-mobile .side-column>.move-card{grid-column:1/-1;grid-row:4}
+
+html.is-mobile .board-status{
+  background:var(--m-surface);border:1px solid var(--m-line);color:var(--m-gold);
+  border-radius:8px;padding:6px 12px;font-size:12px;font-weight:700;text-align:center;margin-bottom:6px
+}
+html.is-mobile .board-frame{
+  background:linear-gradient(145deg,#c68f4d,#8a5624);
+  padding:clamp(6px,2vw,10px);border-radius:14px;
+  box-shadow:0 18px 40px rgba(0,0,0,.42),inset 0 1px 2px rgba(255,255,255,.35);
+  width:max(220px,min(calc(100vw - 28px),calc(100vh - 380px)));
+  width:max(220px,min(calc(100vw - 28px),calc(100dvh - 380px)));
+  max-width:none;margin-inline:auto;position:relative;aspect-ratio:1
+}
+html.is-mobile .board-frame canvas{width:100%;height:100%;display:block;border-radius:8px;touch-action:manipulation}
+html.is-mobile .board-controls{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:6px}
+html.is-mobile .ctrl-btn{
+  background:var(--m-surface);border:1px solid var(--m-line);color:var(--m-ink-2);
+  border-radius:8px;padding:6px 2px;font-size:11px;min-height:42px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px
+}
+html.is-mobile .ctrl-btn svg{width:15px;height:15px}
+html.is-mobile .ctrl-btn:active{background:var(--m-gold-soft);color:var(--m-gold)}
+
+/* 玩家卡：半宽并列，昵称优先，回合态靠金色描边，不开计时不显示时钟 */
+html.is-mobile .player-card{
+  background:var(--m-surface);border:1px solid var(--m-line);border-radius:12px;
+  padding:7px 9px;display:flex;align-items:center;gap:7px;min-width:0;min-height:0
+}
+html.is-mobile .player-avatar{width:26px;height:26px;min-width:26px;flex:0 0 auto;border-radius:50%;font-size:12px}
+html.is-mobile .player-avatar.black{background:linear-gradient(145deg,#3a4149,#0e1216)}
+html.is-mobile .player-avatar.white{background:linear-gradient(145deg,#f5f5f5,#cfd4d6)}
+html.is-mobile .player-main{flex:1;min-width:0}
+html.is-mobile .player-name{font-size:12px;color:var(--m-ink);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html.is-mobile .player-nick{display:inline;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html.is-mobile .player-sub{font-size:9px;line-height:1.15;color:var(--m-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html.is-mobile .player-card .turn-pill{display:none}
+html.is-mobile .player-clock{display:none;align-items:center;gap:6px;flex:0 0 auto}
+html.is-mobile .player-card.is-timed .player-clock{display:flex}
+html.is-mobile .clock-time{font-size:13px;font-variant-numeric:tabular-nums;color:var(--m-ink);font-weight:700}
+html.is-mobile .clock-move{font-size:9px;color:var(--m-muted)}
+html.is-mobile .clock-ring{display:none}
+
+/* 侧栏剩余内容落到棋盘下方 */
+html.is-mobile .action-card,html.is-mobile .move-card{
+  background:var(--m-surface);border:1px solid var(--m-line);border-radius:12px;padding:11px
+}
+html.is-mobile .action-head{color:var(--m-gold)}
+html.is-mobile .action-head b{color:var(--m-ink);font-size:14px}
+html.is-mobile .action-card p{color:var(--m-muted);font-size:12px;line-height:1.6}
+html.is-mobile .action-body button{background:var(--m-surface-2);border:1px solid var(--m-line);color:var(--m-ink);border-radius:10px}
+html.is-mobile .move-head b{color:var(--m-ink);font-size:13px}
+html.is-mobile .move-head span{color:var(--m-muted);font-size:11px}
+html.is-mobile .move-list{background:var(--m-bg-2);border-radius:10px}
+html.is-mobile .move-item{color:var(--m-ink-2);border-bottom-color:var(--m-line-soft)}
+html.is-mobile .move-legend{color:var(--m-muted);font-size:10px}
+html.is-mobile .dot.black{background:#12171b;border-color:var(--m-line)}
+html.is-mobile .dot.white{background:#e8ecef}
+
+/* 终局结果改成底部抽屉：只占一条横带，不遮住棋盘上的五连 */
+html.is-mobile .board-overlay{
+  position:fixed;inset:auto 0 calc(var(--m-nav-h) + var(--chrome-b)) 0;z-index:55;
+  display:block;background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;border-radius:0;
+  padding:0 10px;pointer-events:none
+}
+html.is-mobile .overlay-card{
+  pointer-events:auto;width:100%;max-width:none;min-width:0;
+  display:grid;grid-template-columns:38px minmax(0,1fr);gap:2px 10px;text-align:left;
+  background:rgba(26,35,41,.96);border:1px solid var(--m-line);border-radius:16px;
+  color:var(--m-ink);padding:12px 14px calc(12px + env(safe-area-inset-bottom,0px));box-shadow:0 -8px 28px rgba(0,0,0,.45)
+}
+html.is-mobile .overlay-mark{grid-column:1;grid-row:1/3;width:38px;height:38px;display:grid;place-items:center;background:var(--m-surface-2);border-radius:10px;font-size:22px}
+html.is-mobile .overlay-card h2{grid-column:2;grid-row:1;color:var(--m-gold);font-size:18px;margin:0;line-height:1.3}
+html.is-mobile .overlay-card p{grid-column:2;grid-row:2;color:var(--m-ink-2);font-size:11px;margin:0;line-height:1.5}
+html.is-mobile .overlay-actions{grid-column:1/3;display:flex;gap:6px;margin-top:10px}
+html.is-mobile .overlay-actions .btn{flex:1;min-width:0;padding:8px 4px;min-height:42px;font-size:12px}
+
+/* ---------- 联机房间 ---------- */
+html.is-mobile .room-head{flex-wrap:wrap;gap:12px;padding:14px 0;align-items:center}
+html.is-mobile .room-head .back-link{
+  white-space:nowrap;order:1;color:var(--m-gold);background:var(--m-surface);
+  padding:8px 12px;border-radius:10px;border:1px solid var(--m-line)
+}
+html.is-mobile .room-head .room-online{order:2;margin-left:auto;white-space:nowrap;color:var(--m-jade);font-size:11px}
+html.is-mobile .room-head .live-dot{background:var(--m-jade);box-shadow:0 0 0 4px rgba(111,192,164,.16)}
+html.is-mobile .room-head .room-code-block{
+  flex:1 1 100%;order:3;justify-content:space-between;
+  background:var(--m-surface);border:1px solid var(--m-line);border-radius:13px;padding:12px 14px
+}
+html.is-mobile .room-code-block>span{color:var(--m-muted);font-size:12px;white-space:nowrap}
+html.is-mobile .room-code-block strong{color:var(--m-gold);font-size:24px;letter-spacing:.14em}
+html.is-mobile .room-code-block .mini-btn{white-space:nowrap;flex:0 0 auto;min-height:38px}
+html.is-mobile .room-layout{display:flex;flex-direction:column;gap:14px;padding:16px 0 20px}
+html.is-mobile .room-main,html.is-mobile .room-settings{background:var(--m-surface);border:1px solid var(--m-line);border-radius:15px;padding:16px}
+html.is-mobile .seat-row{gap:10px}
+html.is-mobile .team-block{gap:6px;min-width:0}
+html.is-mobile .team-label{font-size:10px;line-height:1.2}
+html.is-mobile .room-mode-row{gap:6px;margin-bottom:2px}
+html.is-mobile .room-mode-badge{font-size:10px;padding:3px 10px}
+html.is-mobile .room-mode-tip{font-size:10px}
+html.is-mobile .seat-card{border-color:var(--m-line);background:var(--m-bg-2);padding:16px 8px;min-width:0}
+html.is-mobile .seat-card.occupied{border-color:var(--m-gold);background:var(--m-gold-soft)}
+html.is-mobile .seat-card.mine{box-shadow:0 0 0 2px var(--m-gold-deep)}
+html.is-mobile .seat-avatar{background:var(--m-surface-3);color:var(--m-gold)}
+html.is-mobile .seat-info b{color:var(--m-ink);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+html.is-mobile .seat-info span{color:var(--m-muted);font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+html.is-mobile .seat-btn{background:var(--m-surface-2);border:1px solid var(--m-line);color:var(--m-gold);border-radius:9px}
+html.is-mobile .seat-vs{color:var(--m-muted);font-weight:700}
+html.is-mobile .room-status{color:var(--m-ink-2);font-size:12px;background:var(--m-bg-2);border-radius:10px;padding:10px 12px}
+html.is-mobile .room-start-row{display:flex;flex-wrap:wrap;gap:8px}
+html.is-mobile .room-start-row .btn{flex:1;min-width:130px;white-space:nowrap;padding:12px 10px;min-height:46px}
+html.is-mobile .room-note{color:var(--m-muted);font-size:11px;line-height:1.7}
+html.is-mobile .room-note b{color:var(--m-gold)}
+html.is-mobile .room-settings h3{color:var(--m-ink);font-size:15px}
+html.is-mobile .room-settings h3 span{color:var(--m-muted);font-size:10px;font-weight:400}
+html.is-mobile .room-config-hint{background:var(--m-bg-2);border-color:var(--m-line);color:var(--m-muted)}
+html.is-mobile .setting-label,html.is-mobile .setting-row label{color:var(--m-ink-2)}
+html.is-mobile .setting-divider{border-color:var(--m-line-soft)}
+html.is-mobile .rule-options button{background:var(--m-surface-2);border:1px solid var(--m-line);color:var(--m-ink-2);border-radius:9px}
+html.is-mobile .rule-options button.active{background:var(--m-gold-soft);border-color:var(--m-gold-deep);color:var(--m-gold)}
+html.is-mobile .switch{background:var(--m-surface-3);border-color:var(--m-line)}
+html.is-mobile .switch[aria-checked="true"]{background:var(--m-gold-deep)}
+html.is-mobile .time-row label{color:var(--m-ink-2)}
+html.is-mobile .time-row label span{color:var(--m-muted)}
+html.is-mobile .time-input input{background:var(--m-bg-2);border:1px solid var(--m-line);color:var(--m-ink);border-radius:9px}
+html.is-mobile .time-quick button{background:var(--m-surface-2);border:1px solid var(--m-line);color:var(--m-muted);border-radius:8px}
+html.is-mobile .time-quick button.active{background:var(--m-gold-soft);border-color:var(--m-gold-deep);color:var(--m-gold)}
+html.is-mobile .mode-switch button{background:var(--m-surface-2);border:1px solid var(--m-line);color:var(--m-muted)}
+html.is-mobile .mode-switch button.active{background:var(--m-gold-soft);color:var(--m-gold);border-color:var(--m-gold-deep)}
+html.is-mobile .time-hint{color:var(--m-muted);font-size:11px;background:var(--m-bg-2);border-radius:9px;padding:10px}
+
+/* ---------- 战绩 ---------- */
+html.is-mobile .records-tabs{display:flex;gap:8px;background:var(--m-surface);border:1px solid var(--m-line);border-radius:12px;padding:4px;margin-bottom:14px}
+html.is-mobile .records-tab{flex:1;background:transparent;border:none;color:var(--m-muted);border-radius:9px;padding:10px;font-size:13px;font-weight:600;min-height:40px}
+html.is-mobile .records-tab.active{background:var(--m-gold-soft);color:var(--m-gold)}
+html.is-mobile .records-summary{grid-template-columns:repeat(2,1fr);gap:10px}
+html.is-mobile .record-stat{background:var(--m-surface);border:1px solid var(--m-line);border-radius:13px;padding:14px}
+html.is-mobile .record-stat b{color:var(--m-gold);font-size:22px}
+html.is-mobile .record-stat span{color:var(--m-muted);font-size:11px}
+html.is-mobile .record-item{background:var(--m-surface);border:1px solid var(--m-line);border-radius:13px;padding:14px}
+html.is-mobile .record-item h4{color:var(--m-ink)}
+html.is-mobile .record-item p,html.is-mobile .record-item small{color:var(--m-muted)}
+html.is-mobile .rec-win{color:var(--m-jade)}
+html.is-mobile .rec-lose{color:var(--m-red)}
+
+/* ---------- 规则 ---------- */
+html.is-mobile .rules-detail{grid-template-columns:1fr;gap:12px;padding:16px 0 30px}
+html.is-mobile .rule-detail-card{background:var(--m-surface);border:1px solid var(--m-line);border-radius:14px;padding:16px}
+html.is-mobile .rule-detail-card h3{color:var(--m-ink);font-size:16px}
+html.is-mobile .rule-detail-card .detail-tag{background:var(--m-gold-soft);color:var(--m-gold)}
+html.is-mobile .rule-detail-card ol{color:var(--m-ink-2);font-size:12px;line-height:1.85}
+html.is-mobile .rule-detail-card .note{background:var(--m-bg-2);color:var(--m-muted)}
+
+/* ---------- 棋谱库 ---------- */
+html.is-mobile .lib-filters{grid-template-columns:1fr 1fr;gap:10px}
+html.is-mobile .lib-filters label:first-child{grid-column:1/-1}
+html.is-mobile .lib-filters label{color:var(--m-muted);font-size:11px}
+html.is-mobile .lib-filters input,html.is-mobile .lib-filters select{
+  background:var(--m-surface);border:1px solid var(--m-line);color:var(--m-ink);border-radius:10px;padding:10px;margin-top:5px
+}
+html.is-mobile .lib-filters input::placeholder{color:var(--m-muted)}
+html.is-mobile .lib-filters .btn{grid-column:1;min-height:44px}
+html.is-mobile .lib-filters .ghost-btn{grid-column:2;min-height:44px}
+html.is-mobile .lib-stat{color:var(--m-muted);font-size:11px}
+html.is-mobile .lib-item{background:var(--m-surface);border:1px solid var(--m-line);border-radius:13px;padding:14px;margin-bottom:10px}
+html.is-mobile .lib-vs{color:var(--m-ink);font-size:14px}
+html.is-mobile .lib-vs .lib-black{color:var(--m-ink)}
+html.is-mobile .lib-vs .lib-white{color:var(--m-ink-2)}
+html.is-mobile .lib-meta{color:var(--m-muted);font-size:11px}
+html.is-mobile .lib-view{background:var(--m-gold-soft);border:1px solid var(--m-gold-deep);color:var(--m-gold);border-radius:9px;padding:8px 12px}
+html.is-mobile .lib-more{margin:14px 0}
+html.is-mobile #lib-more{width:100%}
+
+/* ---------- 棋局洞察 / 录入 ---------- */
+html.is-mobile .insight-head{flex-direction:column;align-items:stretch;gap:12px;padding:18px 0}
+html.is-mobile .insight-head h1{color:var(--m-ink);font-size:26px;margin:6px 0}
+html.is-mobile .insight-head p{color:var(--m-muted);font-size:12px;line-height:1.7}
+html.is-mobile .insight-head-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+html.is-mobile .insight-entry-card{
+  background:var(--m-surface);border:1px solid var(--m-line);border-radius:15px;padding:16px
+}
+html.is-mobile .ie-title{color:var(--m-gold);font-size:15px;font-weight:700}
+html.is-mobile .ie-sub{color:var(--m-muted);font-size:11px;line-height:1.8}
+html.is-mobile .ie-sub b{color:var(--m-ink-2)}
+html.is-mobile .ie-sub code{background:var(--m-bg-2);color:var(--m-gold);padding:2px 6px;border-radius:5px}
+html.is-mobile #insight-input{
+  background:var(--m-bg-2);border:1px solid var(--m-line);color:var(--m-ink);border-radius:11px;padding:12px
+}
+html.is-mobile #insight-input::placeholder{color:var(--m-muted)}
+html.is-mobile #insight-input:focus{border-color:var(--m-gold-deep);box-shadow:0 0 0 3px var(--m-gold-soft)}
+html.is-mobile .ie-input-msg{color:var(--m-gold);border-left-color:var(--m-gold);background:rgba(214,168,90,.08)}
+html.is-mobile .ie-input-msg.is-error{color:#ff8a80;border-left-color:#ff8a80;background:rgba(255,138,128,.08)}
+html.is-mobile .ies-head b{color:var(--m-ink)}
+html.is-mobile .ies-head span{color:var(--m-muted);font-size:11px}
+html.is-mobile .ies-board-frame{background:linear-gradient(145deg,#c68f4d,#8a5624);padding:10px;border-radius:14px}
+html.is-mobile .ies-board-frame canvas{border-radius:7px;touch-action:manipulation}
+html.is-mobile .ies-status{color:var(--m-gold);font-size:12px}
+html.is-mobile .ies-moves{background:var(--m-bg-2);border-radius:9px;color:var(--m-muted);font-size:11px}
+html.is-mobile .ies-buttons{display:flex;gap:8px}
+html.is-mobile .ies-buttons>*{flex:1}
+html.is-mobile .ie-row label{color:var(--m-ink-2);font-size:12px}
+html.is-mobile .ie-row select,html.is-mobile .ie-row input{
+  background:var(--m-surface-2);border:1px solid var(--m-line);color:var(--m-ink);border-radius:9px;padding:9px
+}
+html.is-mobile .ie-row .ie-buttons{display:flex;gap:8px;width:100%}
+html.is-mobile .ie-row .ie-buttons>*{flex:1}
+html.is-mobile .ie-rule-hint{color:var(--m-muted);font-size:11px;line-height:1.7}
+html.is-mobile .ip-head b{color:var(--m-ink)}
+html.is-mobile .ip-head span{color:var(--m-jade);font-size:11px}
+html.is-mobile .ip-grid{grid-template-columns:1fr;gap:12px}
+html.is-mobile .ip-grid label{color:var(--m-ink-2);font-size:12px;width:100%}
+html.is-mobile .ip-grid select,html.is-mobile .ip-grid input{background:var(--m-surface-2);border:1px solid var(--m-line);color:var(--m-ink);border-radius:9px;padding:9px}
+html.is-mobile .ip-note{color:var(--m-muted);font-size:11px;line-height:1.7}
+html.is-mobile .ie-status{color:var(--m-muted);font-size:11px;background:var(--m-bg-2);border-radius:9px;padding:10px}
+html.is-mobile .ie-budget-presets{max-width:100%;gap:5px}
+html.is-mobile .ie-budget-presets button{padding:7px 8px;font-size:11px}
+html.is-mobile .ie-last-move{color:var(--m-jade);font-size:11px;line-height:1.6;padding:0 2px}
+html.is-mobile .work-last-move{margin:10px 0;padding:9px 11px;background:var(--m-bg-2);border-left-color:var(--m-jade)}
+
+/* ---------- 洞察工作页 ---------- */
+html.is-mobile .insight-game-meta{
+  background:var(--m-surface);border:1px solid var(--m-line);border-radius:13px;padding:14px;margin-bottom:12px
+}
+html.is-mobile .insight-toolbar{flex-wrap:wrap;gap:10px;margin-bottom:12px}
+html.is-mobile .it-progress{flex:1 1 100%;min-width:0}
+html.is-mobile .it-progress span{color:var(--m-ink-2);font-size:12px}
+html.is-mobile .it-bar{background:var(--m-surface-3);border-radius:6px;overflow:hidden;height:6px}
+html.is-mobile .it-bar i{background:linear-gradient(90deg,var(--m-gold-deep),var(--m-gold))}
+html.is-mobile .it-nav{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;width:100%}
+html.is-mobile .it-pos{grid-column:1/-1;order:-1;text-align:center;color:var(--m-gold);font-size:12px;font-weight:700}
+html.is-mobile .it-nav .ctrl-btn{min-width:0;font-size:11px;padding:8px 4px}
+html.is-mobile .insight-toolbar>#insight-export-pdf,html.is-mobile .insight-toolbar>#insight-reedit{flex:1;min-height:44px}
+html.is-mobile .insight-layout{display:flex;flex-direction:column;gap:14px}
+html.is-mobile .insight-board-col{min-width:0}
+html.is-mobile .insight-board-frame{
+  background:linear-gradient(145deg,#c68f4d,#8a5624);padding:clamp(8px,2.5vw,14px);border-radius:18px;
+  box-shadow:0 18px 40px rgba(0,0,0,.42)
+}
+html.is-mobile .insight-board-frame canvas{border-radius:8px;touch-action:manipulation}
+html.is-mobile .insight-pv{color:var(--m-jade);font-size:12px;background:transparent;border:0;border-radius:10px;padding:0;margin-top:0}
+html.is-mobile .insight-side{display:flex;flex-direction:column;gap:12px}
+html.is-mobile .ins-card{background:var(--m-surface);border:1px solid var(--m-line);border-radius:14px;padding:15px}
+html.is-mobile .ins-card-title{color:var(--m-ink);font-size:13px}
+html.is-mobile .ins-card-title span{color:var(--m-muted);font-size:10px}
+/* 局面评估：JS 会按胜率写内联墨色，这里用 !important 强制回深色主题的可读色 */
+html.is-mobile .eval-big{color:var(--m-gold)!important;font-size:42px}
+html.is-mobile .eval-sub,html.is-mobile .eval-legend,html.is-mobile .eval-meta{color:var(--m-muted);font-size:11px}
+html.is-mobile .eval-bar{background:var(--m-surface-3);border-radius:8px}
+html.is-mobile .eval-bar i{background:linear-gradient(90deg,var(--m-jade),var(--m-gold))!important}
+html.is-mobile #insight-curve{width:100%;height:200px;min-height:200px;border-radius:9px}
+html.is-mobile .insight-layout{display:flex;flex-direction:column;gap:12px}
+html.is-mobile .insight-col{display:flex;flex-direction:column;gap:12px;width:100%}
+html.is-mobile .insight-col-board .ins-card{width:100%;flex:none}
+html.is-mobile .insight-move-list{max-height:320px;background:var(--m-bg-2);border-radius:10px}
+html.is-mobile .im-row{grid-template-columns:26px 10px 1fr 22px 26px 46px;gap:3px;padding:8px 6px;font-size:11px;color:var(--m-ink-2);border-bottom-color:var(--m-line-soft)}
+html.is-mobile .im-grade{font-size:10px;border-radius:5px}
+html.is-mobile .grade-summary,html.is-mobile .rating-summary{color:var(--m-ink-2);font-size:12px;line-height:1.7}
+html.is-mobile .rating-toolbar label{color:var(--m-muted);font-size:11px}
+html.is-mobile .rating-toolbar select{background:var(--m-surface-2);border:1px solid var(--m-line);color:var(--m-ink);border-radius:9px;padding:8px}
+html.is-mobile #rating-source{color:var(--m-muted);font-size:11px}
+/* 深度分析库（手机端深色面板） */
+html.is-mobile .deep-lib-bar{border-bottom-color:var(--m-line)}
+html.is-mobile .deep-lib-bar label{color:var(--m-muted)}
+html.is-mobile .deep-lib-bar select{background:var(--m-surface-2);border-color:var(--m-line);color:var(--m-ink)}
+html.is-mobile .deep-lib-bar .ghost-btn{background:var(--m-surface-2);border-color:var(--m-line);color:var(--m-ink)}
+html.is-mobile .deep-game-remove{color:var(--m-muted)}
+html.is-mobile .deep-game-remove:hover{color:var(--m-gold)}
+html.is-mobile .deep-summary{color:var(--m-ink-2);font-size:12px;line-height:1.7}
+html.is-mobile .deep-head b{color:var(--m-ink)}
+html.is-mobile .deep-head span,html.is-mobile .deep-sample,html.is-mobile .deep-score span,html.is-mobile .deep-side-row>span,html.is-mobile .deep-game,html.is-mobile .deep-note{color:var(--m-muted)}
+html.is-mobile .deep-sample b{color:var(--amber)}
+html.is-mobile .deep-empty,html.is-mobile .deep-result,html.is-mobile .deep-precision,html.is-mobile .deep-game{background:var(--m-surface-2);border-color:var(--m-line)}
+html.is-mobile .deep-result{background:var(--m-surface-2)}
+html.is-mobile .deep-level,html.is-mobile .deep-side-row b{color:var(--amber)}
+html.is-mobile .deep-score b{color:var(--m-ink)}
+html.is-mobile .deep-side-row>span:first-child{color:var(--m-ink-2)}
+html.is-mobile .deep-note{border-top-color:var(--m-line)}
+html.is-mobile .deep-actions .btn{background:var(--m-surface-2);border-color:var(--m-line);color:var(--m-ink)}
+
+/* ---------- 弹窗（登录 / 复盘） ---------- */
+html.is-mobile .modal-card{
+  background:var(--m-surface);border:1px solid var(--m-line);border-radius:18px;
+  color:var(--m-ink);box-shadow:var(--m-shadow)
+}
+html.is-mobile .modal-card h3{color:var(--m-gold)}
+html.is-mobile .modal-card p,html.is-mobile .modal-card label{color:var(--m-ink-2)}
+html.is-mobile .modal-card input{background:var(--m-bg-2);border:1px solid var(--m-line);color:var(--m-ink);border-radius:10px;padding:11px}
+html.is-mobile .modal-close{color:var(--m-muted)}
+html.is-mobile #replay-modal{background:rgba(6,10,13,.9);backdrop-filter:blur(8px)}
+html.is-mobile .replay-card{
+  background:var(--m-surface);border:1px solid var(--m-line);border-radius:20px 20px 0 0;
+  color:var(--m-ink);box-shadow:0 -10px 40px rgba(0,0,0,.5)
+}
+html.is-mobile .replay-head h3{color:var(--m-gold)}
+html.is-mobile .replay-close{background:var(--m-surface-2);border:1px solid var(--m-line);color:var(--m-muted);border-radius:10px}
+html.is-mobile .replay-meta,html.is-mobile #replay-meta{color:var(--m-muted)}
+html.is-mobile .replay-info,html.is-mobile .replay-players{color:var(--m-ink-2)}
+html.is-mobile .ri-rating{color:var(--m-gold)}
+html.is-mobile .replay-board-frame{background:linear-gradient(145deg,#c68f4d,#8a5624);padding:10px;border-radius:14px}
+html.is-mobile .replay-board-frame canvas{border-radius:7px;touch-action:manipulation}
+html.is-mobile .replay-nav{gap:5px}
+html.is-mobile .replay-nav .ctrl-btn{flex-direction:row;background:var(--m-surface-2);border:1px solid var(--m-line);color:var(--m-ink-2);min-height:38px;font-size:11px}
+html.is-mobile .replay-nav span{color:var(--m-gold)}
+html.is-mobile .replay-move-list{background:var(--m-bg-2);border-radius:10px}
+html.is-mobile .replay-move{color:var(--m-ink-2);border-bottom-color:var(--m-line-soft)}
+html.is-mobile .replay-move.active{background:var(--m-gold-soft);color:var(--m-gold)}
+html.is-mobile .replay-actions #replay-tip{color:var(--m-muted);font-size:11px}
+html.is-mobile #theme-modal{background:rgba(6,10,13,.9);backdrop-filter:blur(8px)}
+html.is-mobile .theme-card{
+  background:var(--m-surface);border:1px solid var(--m-line);border-radius:20px 20px 0 0;
+  color:var(--m-ink);box-shadow:0 -10px 40px rgba(0,0,0,.5);
+  max-height:calc(100dvh - env(safe-area-inset-top,0px));padding:18px 14px calc(18px + env(safe-area-inset-bottom,0px))
+}
+html.is-mobile .theme-head h3{color:var(--m-gold)}
+html.is-mobile .theme-head p{color:var(--m-muted)}
+html.is-mobile .theme-head .replay-close{background:var(--m-surface-2);border:1px solid var(--m-line);color:var(--m-muted)}
+html.is-mobile .theme-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+html.is-mobile .theme-item{background:var(--m-surface-2);border-color:var(--m-line);padding:8px;border-radius:12px}
+html.is-mobile .theme-item.selected{border-color:var(--m-gold);background:var(--m-gold-soft);box-shadow:0 0 0 2px rgba(214,170,92,.2)}
+html.is-mobile .theme-preview-wrap{border-color:var(--m-line);border-radius:8px}
+html.is-mobile .theme-name{color:var(--m-ink);font-size:12px}
+html.is-mobile .theme-name i{color:var(--m-gold);background:rgba(214,170,92,.16)}
+html.is-mobile .theme-desc{color:var(--m-muted);font-size:10px}
+
+/* ---------- toast ---------- */
+html.is-mobile .toast{
+  background:var(--m-surface-3);border:1px solid var(--m-line);color:var(--m-ink);
+  border-radius:12px;box-shadow:var(--m-shadow);bottom:calc(var(--m-nav-h) + var(--chrome-b) + 16px)
+}
+
+/* ---------- 横屏：棋盘与侧栏左右分栏（不同于竖屏） ---------- */
+@media(max-width:900px) and (orientation:landscape) and (max-height:520px){
+  html.is-mobile .site-header{height:calc(44px + env(safe-area-inset-top,0px))}
+  html.is-mobile .mobile-nav{height:calc(46px + env(safe-area-inset-bottom,0px));grid-template-columns:repeat(7,minmax(0,1fr));padding:2px 3px env(safe-area-inset-bottom,0px)}
+  html.is-mobile .mobile-nav a{min-height:40px;flex-direction:row;gap:4px;font-size:10px}
+  html.is-mobile .mobile-nav a svg{width:15px;height:15px}
+  html.is-mobile .view{padding:8px 12px 12px}
+  html.is-mobile .hero{flex-direction:row;gap:16px;padding:10px 0;align-items:center}
+  html.is-mobile .hero-art{order:1;width:40%;flex:0 0 40%}
+  html.is-mobile .hero-board{width:100%}
+  html.is-mobile .hero-copy{order:0;flex:1}
+  html.is-mobile .hero h1{font-size:21px;margin-bottom:8px}
+  html.is-mobile .hero-copy>p{font-size:10px;line-height:1.6;margin-bottom:10px}
+  html.is-mobile .hero-actions{margin-bottom:8px}
+  html.is-mobile .hero-tags{display:none}
+  /* 对局：棋盘在左，双方卡/操作信息在右，避免 display:none 把白方卡一起藏掉 */
+  html.is-mobile #view-game.view{padding:6px 10px 10px}
+  html.is-mobile .game-topline{padding:4px 0;gap:4px 8px}
+  html.is-mobile .game-topline .game-tools{width:auto;margin-left:auto}
+  html.is-mobile .game-layout{
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(0,190px);
+    grid-template-rows:auto auto auto auto;gap:6px;align-items:start
+  }
+  html.is-mobile .board-column{grid-column:1;grid-row:1/5;display:flex;flex-direction:column;align-items:center}
+  html.is-mobile .board-status{display:none}
+  html.is-mobile .board-frame{
+    width:min(calc(100vh - 190px),calc(100vw - 230px));
+    width:min(calc(100dvh - 190px),calc(100vw - 230px));
+    max-width:none;padding:6px;margin:0;aspect-ratio:1
+  }
+  html.is-mobile .board-controls{
+    width:100%;max-width:min(calc(100dvh - 190px),calc(100vw - 230px));margin-top:6px;gap:4px
+  }
+  html.is-mobile .ctrl-btn{min-height:38px;padding:4px 2px}
+  html.is-mobile .player-card{padding:5px 8px;gap:6px}
+  html.is-mobile #player-top{grid-column:2;grid-row:1;width:100%}
+  html.is-mobile #player-white{grid-column:2;grid-row:2}
+  html.is-mobile .side-column{display:contents!important}
+  html.is-mobile .side-column>.action-card{grid-column:2;grid-row:3;padding:8px}
+  html.is-mobile .side-column>.move-card{grid-column:2;grid-row:4;padding:8px}
+  html.is-mobile .move-list{max-height:64px;overflow:auto}
+  html.is-mobile .insight-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,210px);gap:10px}
+  html.is-mobile .insight-board-frame{max-width:calc(100vh - 140px);margin:0 auto}
+}
+
+/* ---------- 人机对弈面板（手机端深色独立设计） ---------- */
+html.is-mobile .ai-panel{
+  background:var(--m-surface);border-color:var(--m-line);border-radius:12px;padding:10px 11px;
+  display:flex;flex-direction:column;gap:7px
+}
+html.is-mobile .ai-head{font-size:12px}
+html.is-mobile .ai-head b{font-size:12px}
+html.is-mobile .ai-ico{width:19px;height:19px;font-size:10px;border-radius:6px}
+html.is-mobile .ai-tag{font-size:9px;padding:1px 6px;border-color:rgba(227,178,106,.3)}
+html.is-mobile .ai-desc-wrap{display:none}
+html.is-mobile .ai-group{margin:0}
+html.is-mobile .ai-group>label{font-size:10px;margin-bottom:4px}
+html.is-mobile .ai-seg{gap:4px}
+html.is-mobile .ai-seg button{font-size:11px;padding:6px 2px;background:var(--m-surface-2);border-color:var(--m-line);color:var(--ink-2)}
+html.is-mobile .ai-seg button em{font-size:9px;color:var(--muted)}
+html.is-mobile .ai-seg button.active{background:var(--m-gold-soft);border-color:var(--m-gold);color:var(--m-gold);font-weight:600}
+html.is-mobile .ai-seg button.active em{color:var(--m-gold)}
+html.is-mobile .ai-row{margin:0;gap:8px}
+html.is-mobile .ai-row label{font-size:10px;color:var(--muted)}
+html.is-mobile .ai-row select{background:var(--m-surface-2);border-color:var(--m-line);color:var(--ink);font-size:11px;padding:5px;margin-top:3px}
+html.is-mobile .ai-time-row{margin:0}
+html.is-mobile .ai-time-row .time-input{margin:3px 0 0;flex-wrap:nowrap;width:100%}
+html.is-mobile .ai-time-row .time-input input{flex:1;width:auto;min-width:0;padding:5px;font-size:11px}
+html.is-mobile .ai-time-row .time-input>span:last-child{white-space:nowrap;flex:none}
+html.is-mobile .ai-clock{margin:0;background:var(--m-surface-2);border-color:var(--m-line);color:var(--ink);font-size:10px;padding:5px 8px;font-variant-numeric:tabular-nums}
+html.is-mobile .ai-clock.low{background:rgba(224,82,82,.14);color:#ff8a80;border-color:rgba(224,82,82,.4)}
+html.is-mobile .ai-opening{margin:0;background:var(--m-gold-soft);color:var(--m-gold);font-size:10px;padding:5px 8px}
+html.is-mobile .ai-status{margin:0;background:var(--m-surface-2);color:var(--muted);font-size:10px;padding:6px 8px;min-height:0}
+html.is-mobile .ai-status.busy{background:var(--m-gold-soft);color:var(--m-gold)}
+html.is-mobile .ai-start{min-height:34px;font-size:11px;padding:6px 10px}
+
+/* 手机竖屏：AI 面板插在棋盘与操作区之间 */
+html.is-mobile .side-column>.ai-panel{grid-column:1/-1;grid-row:3;margin:0;width:100%}
+html.is-mobile .side-column>.action-card{grid-column:1/-1;grid-row:4}
+html.is-mobile .side-column>.move-card{grid-column:1/-1;grid-row:5}
+html.is-mobile #view-game:not(.is-ai) .side-column>.action-card{grid-row:3}
+html.is-mobile #view-game:not(.is-ai) .side-column>.move-card{grid-row:4}
+/* 横屏：AI 面板落在右栏顶部，棋盘仍占满左栏 */
+@media (orientation:landscape) and (max-height:520px){
+  html.is-mobile .side-column>.ai-panel{grid-column:2;grid-row:3;width:auto;padding:7px 8px;gap:5px}
+  html.is-mobile .side-column>.action-card{grid-column:2;grid-row:4}
+  html.is-mobile .side-column>.move-card{grid-column:2;grid-row:5}
+  html.is-mobile #view-game:not(.is-ai) .side-column>.action-card{grid-row:3}
+  html.is-mobile #view-game:not(.is-ai) .side-column>.move-card{grid-row:4}
+}
+
+/* ---------- 极窄屏（≤340px） ---------- */
+@media(max-width:340px){
+  html.is-mobile .hf-card p{font-size:9px}
+  html.is-mobile .rule-card p{font-size:10px}
+  html.is-mobile .hero h1{font-size:29px}
+  html.is-mobile .mobile-nav a{font-size:9px}
+  html.is-mobile .mobile-nav a svg{width:19px;height:19px}
+  html.is-mobile .room-start-row .btn{min-width:100%}
+  html.is-mobile .board-controls{gap:6px}
+  html.is-mobile .ctrl-btn{font-size:10px}
+}
+
+/* ---------- 减少动态效果（无障碍） ---------- */
+@media(prefers-reduced-motion:reduce){
+  html.is-mobile *,html.is-mobile *::before,html.is-mobile *::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+}
+
+/* =====================================================================
+   顽固元素补丁：原样式中特异性较高的浅色规则，需要更高特异性覆盖
+   ===================================================================== */
+html.is-mobile .seat-card.occupied .seat-btn,
+html.is-mobile .seat-card.mine .seat-btn{
+  background:var(--m-gold-soft);border-color:var(--m-gold-deep);color:var(--m-gold)
+}
+html.is-mobile .seat-btn:disabled{background:var(--m-surface-2);color:var(--m-muted);border-color:var(--m-line)}
+
+html.is-mobile .record-empty{
+  background:var(--m-surface);border:1px dashed var(--m-line);color:var(--m-muted);padding:44px 20px
+}
+html.is-mobile .record-empty b{color:var(--m-ink)}
+html.is-mobile .move-empty{background:transparent;color:var(--m-muted)}
+html.is-mobile .rating-empty{color:var(--m-muted)}
+
+/* 其它可能残留白底的功能块 */
+html.is-mobile .room-note{background:var(--m-bg-2);color:var(--m-muted)}
+html.is-mobile .room-settings,html.is-mobile .room-main{background:var(--m-surface)}
+html.is-mobile .action-card,html.is-mobile .move-card{background:var(--m-surface)}
+html.is-mobile .rule-detail-card .note{background:var(--m-bg-2)}
+html.is-mobile .time-hint,html.is-mobile .room-config-hint{background:var(--m-bg-2)}
+
+/* =====================================================================
+   通用兜底：把原样式里所有仍为白底的功能块统一切到深色
+   （原样式浅色规则繁多，此处用高特异性一次性收口，避免白块残留）
+   ===================================================================== */
+html.is-mobile .lib-filters,
+html.is-mobile .lib-row,
+html.is-mobile .rule-detail-card,
+html.is-mobile .record-stat,
+html.is-mobile .record-row,
+html.is-mobile .record-view,
+html.is-mobile .record-empty,
+html.is-mobile .modal-card,
+html.is-mobile .overlay-card,
+html.is-mobile .player-card,
+html.is-mobile .action-card,
+html.is-mobile .move-card,
+html.is-mobile .room-main,
+html.is-mobile .room-settings{
+  background:var(--m-surface);border-color:var(--m-line);color:var(--m-ink)
+}
+html.is-mobile .lib-cn{color:var(--m-gold)}
+html.is-mobile .lib-sub,html.is-mobile .lib-x{color:var(--m-muted)}
+html.is-mobile .lib-vs .lib-side .lib-color{background:var(--m-surface-3);color:var(--m-muted)}
+html.is-mobile .record-result.win{background:rgba(111,192,164,.16);color:var(--m-jade)}
+html.is-mobile .record-result.lose{background:rgba(236,122,108,.16);color:var(--m-red)}
+html.is-mobile .record-result.draw{background:var(--m-surface-3);color:var(--m-muted)}
+html.is-mobile .login-field,
+html.is-mobile .login-row button,
+html.is-mobile .login-btn.signed-in,
+html.is-mobile .time-input input,
+html.is-mobile .ie-row select,
+html.is-mobile .ies-moves,
+html.is-mobile .ip-grid select,
+html.is-mobile .rating-toolbar select,
+html.is-mobile .candidate-list button,
+html.is-mobile .action-body .opt-row button{
+  background:var(--m-bg-2);border-color:var(--m-line);color:var(--m-ink)
+}
+html.is-mobile .action-body .opt-row button.active,
+html.is-mobile .rule-opt.active{
+  background:var(--m-gold-soft);border-color:var(--m-gold-deep);color:var(--m-gold)
+}
+html.is-mobile .rule-opt{background:var(--m-surface-2);border-color:var(--m-line);color:var(--m-ink-2)}
+html.is-mobile .segmented{background:var(--m-surface-3)}
+html.is-mobile .segmented button.active{background:var(--m-surface);color:var(--m-gold)}
+html.is-mobile .move-item:last-child{background:var(--m-gold-soft)}
+html.is-mobile .replay-move-list{background:var(--m-bg-2);border-color:var(--m-line)}
+html.is-mobile .replay-move:hover{background:var(--m-surface-2)}
+html.is-mobile .replay-close{background:var(--m-surface-2);border-color:var(--m-line);color:var(--m-muted)}
+html.is-mobile .switch span{background:var(--m-ink);box-shadow:0 1px 3px rgba(0,0,0,.4)}
+html.is-mobile .seat-card.occupied{background:var(--m-gold-soft);border-color:var(--m-gold-deep)}
+
+/* Chromium 移动端原生 select 会忽略 background，需 appearance:none 才会用自定义深色 */
+html.is-mobile select{
+  -webkit-appearance:none;appearance:none;
+  background-color:var(--m-surface-2);background-image:none;color:var(--m-ink);
+  border:1px solid var(--m-line);border-radius:10px;padding-right:28px;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23b9c6cd' stroke-width='1.6'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 9px center
+}
+
+/* 洞察两列在手机端拆成单列铺满并修正标题/副标题挤压 */
+html.is-mobile .insight-col .ins-card{width:100%;flex:none}
+html.is-mobile .insight-col-board{order:1}
+html.is-mobile .insight-col-info{order:2}
+html.is-mobile .grade-note-detail,html.is-mobile .rating-note-detail{border-top-color:var(--m-line);color:var(--m-muted)}
+html.is-mobile .grade-note-detail summary,html.is-mobile .rating-note-detail summary{color:var(--m-gold)}
+html.is-mobile .ins-card-title{gap:10px;flex-wrap:wrap}
+html.is-mobile .ins-card-title>span{flex:0 1 auto;text-align:right}
+
+/* ---------- 本轮实测补丁：浅色纸面板 / 窄屏文字 / 滚动区 ---------- */
+/* 棋盘摆棋与引擎参数卡原为桌面浅色渐变，深色主题下文字不可读 */
+html.is-mobile .ie-setup,
+html.is-mobile .ie-perf{
+  background:var(--m-surface);border-color:var(--m-line);color:var(--m-ink)
+}
+html.is-mobile .ies-head b,html.is-mobile .ies-status,html.is-mobile .ip-head b{color:var(--m-ink)}
+html.is-mobile .ies-head span,html.is-mobile .ip-head span,html.is-mobile .ip-note{color:var(--m-muted)}
+/* 三枚摆棋按钮等宽，避免「导入复盘」被折成两行 */
+html.is-mobile .local-timer-form{margin:6px 0 16px}
+html.is-mobile .lt-row{border-bottom-color:var(--m-line);color:var(--m-ink-2)}
+html.is-mobile .lt-row select,
+html.is-mobile .lt-row input{background:var(--m-surface-2);border-color:var(--m-line);color:var(--m-ink)}
+html.is-mobile .lt-input i{color:var(--m-muted)}
+
+html.is-mobile .ies-buttons{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+html.is-mobile .ies-buttons .btn,
+html.is-mobile .ies-buttons .ghost-btn{
+  min-width:0;white-space:nowrap;padding:10px 4px;font-size:12px
+}
+/* 逐手一览：取消 320px 内层滚动，跟随页面自然滚动，最后一行不再被裁 */
+html.is-mobile .insight-move-list{max-height:none;overflow:visible;-webkit-overflow-scrolling:auto}
+/* iOS 地址栏收放时 100vh 会跳动，棋谱列表改用 dvh（旧浏览器保留 vh 回退） */
+html.is-mobile .replay-move-list{
+  height:min(440px,calc(100vh - 230px));
+  height:min(440px,calc(100dvh - 230px));
+}
+html.is-mobile .replay-card{max-height:calc(100vh - env(safe-area-inset-top,0px));max-height:calc(100dvh - env(safe-area-inset-top,0px))}
+/* ≤420px 首页功能卡转单列，正文放大到可读尺寸 */
+@media(max-width:420px){
+  html.is-mobile .home-features{grid-template-columns:1fr;gap:9px}
+  html.is-mobile .hf-card{padding:13px 15px}
+  html.is-mobile .hf-card b{font-size:14px}
+  html.is-mobile .hf-card p{font-size:12px;line-height:1.65}
+  html.is-mobile .hf-go{font-size:11px}
+}
+
+/* =====================================================================
+   细改增强（借鉴半步的交互结构，配色/质感仍用深色沉浸语言）
+   - 顶部三段模式切换：对局 / 洞察 / 棋谱
+   - 底部导航中央凸起主操作，强化洞察入口
+   - 棋盘获得焦点光环、行棋方状态更醒目
+   - 顶栏更紧凑，小屏自适应
+   ===================================================================== */
+
+/* 桌面端默认隐藏模式切换器（本文件仅 is-mobile 生效，这条兜底更稳妥） */
+.m-mode-switch{display:none}
+
+/* 顶部四段模式切换 */
+html.is-mobile .m-mode-switch{
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;
+  width:min(216px,46vw);margin-left:6px;padding:3px;flex:none;
+  background:var(--m-surface-2);border:1px solid var(--m-line);border-radius:11px
+}
+html.is-mobile .m-mode-switch a{
+  display:flex;align-items:center;justify-content:center;
+  height:32px;border-radius:8px;font-size:12px;font-weight:700;
+  color:var(--m-muted);white-space:nowrap;-webkit-tap-highlight-color:transparent;transition:.15s
+}
+html.is-mobile .m-mode-switch a.active{
+  background:var(--m-gold-soft);color:var(--m-gold);box-shadow:inset 0 0 0 1px rgba(227,178,106,.28)
+}
+html.is-mobile .m-mode-switch a:active{background:var(--m-surface-3)}
+
+/* 顶栏：模式切换居中，品牌压缩，小屏收紧 */
+html.is-mobile .site-header{gap:6px}
+html.is-mobile .site-header .brand{font-size:14px}
+html.is-mobile .brand em{display:none}
+html.is-mobile .header-actions{gap:6px}
+
+/* 视觉尺寸保持紧凑，但用不可见伪元素把热区扩到 ≥44px */
+html.is-mobile .m-mode-switch a,
+html.is-mobile .icon-btn,
+html.is-mobile .login-btn,
+html.is-mobile .tool-chip,
+html.is-mobile .ctrl-btn,
+html.is-mobile .ghost-btn,
+html.is-mobile .mini-btn,
+html.is-mobile .back-link,
+html.is-mobile .switch,
+html.is-mobile .seat-btn{position:relative}
+html.is-mobile .m-mode-switch a::after,
+html.is-mobile .icon-btn::after,
+html.is-mobile .login-btn::after,
+html.is-mobile .tool-chip::after,
+html.is-mobile .ctrl-btn::after,
+html.is-mobile .ghost-btn::after,
+html.is-mobile .mini-btn::after,
+html.is-mobile .back-link::after,
+html.is-mobile .switch::after,
+html.is-mobile .seat-btn::after{
+  content:"";position:absolute;left:50%;top:50%;width:44px;height:44px;
+  transform:translate(-50%,-50%);pointer-events:auto
+}
+
+/* 360px 是顶栏的临界宽度：收紧品牌/切换器/按钮，杜绝 4px 横向溢出 */
+@media(max-width:360px){
+  html.is-mobile .site-header{padding-left:10px;padding-right:10px;gap:4px}
+  html.is-mobile .site-header .brand{font-size:13px}
+  html.is-mobile .brand-mark{width:24px;height:24px}
+  html.is-mobile .m-mode-switch{width:min(150px,40vw);margin-left:2px;padding:2px;gap:1px}
+  html.is-mobile .m-mode-switch a{font-size:11px;height:30px}
+  html.is-mobile .header-actions{gap:4px}
+  html.is-mobile .icon-btn{width:40px;height:40px}
+  html.is-mobile .login-btn{padding:0 10px;height:40px;font-size:12px}
+}
+
+/* 底部导航：中央洞察凸起为主操作 */
+html.is-mobile .mobile-nav a[data-nav="insight"]{position:relative}
+html.is-mobile .mobile-nav a[data-nav="insight"] svg{
+  width:44px;height:44px;padding:11px;margin-top:-22px;
+  border-radius:50%;background:var(--m-surface-2);
+  color:var(--m-gold);border:3px solid var(--m-bg);
+  box-shadow:0 6px 16px rgba(0,0,0,.42),0 0 0 1px rgba(227,178,106,.24);
+  transition:transform .15s,box-shadow .15s
+}
+/* 只有在洞察页才点亮成实心金色，避免规则页等页面误看作高亮 */
+html.is-mobile .mobile-nav a[data-nav="insight"].active svg{
+  background:linear-gradient(145deg,var(--m-gold),var(--m-gold-deep));
+  color:#1a1206;transform:translateY(-1px) scale(1.04);
+  box-shadow:0 8px 20px rgba(0,0,0,.5),0 0 0 2px rgba(227,178,106,.8)
+}
+html.is-mobile .mobile-nav a[data-nav="insight"]{justify-content:flex-end;padding-bottom:5px}
+html.is-mobile .mobile-nav a[data-nav="insight"] span{margin-top:1px}
+
+/* 棋盘焦点光环：强化“棋盘为绝对主角” */
+html.is-mobile .board-frame,
+html.is-mobile .insight-board-frame{
+  box-shadow:0 18px 42px rgba(0,0,0,.5),0 0 0 1px rgba(227,178,106,.18),0 0 26px rgba(227,178,106,.07),inset 0 1px 2px rgba(255,255,255,.35)
+}
+
+/* 当前行棋方卡片更醒目 */
+html.is-mobile .player-card.active{
+  border-color:var(--m-gold-deep);
+  box-shadow:0 0 0 1px rgba(227,178,106,.22),0 6px 18px rgba(227,178,106,.09)
+}
+html.is-mobile .player-card.active .player-avatar{box-shadow:0 0 0 2px rgba(227,178,106,.4)}
+
+/* 小屏：模式切换与顶栏自适应 */
+@media(max-width:380px){
+  html.is-mobile .m-mode-switch{width:min(180px,48vw);margin-left:2px}
+  html.is-mobile .m-mode-switch a{font-size:11px;height:30px}
+  html.is-mobile .site-header .brand{font-size:13px}
+  html.is-mobile .brand-mark{width:24px;height:24px}
+}
+@media(max-width:340px){
+  html.is-mobile .site-header{padding-left:10px;padding-right:10px;gap:4px}
+  html.is-mobile .site-header .brand{font-size:12px}
+  html.is-mobile .brand-mark{width:22px;height:22px}
+  html.is-mobile .m-mode-switch{width:min(116px,36vw);margin-left:0;padding:2px;gap:1px}
+  html.is-mobile .m-mode-switch a{font-size:10px;height:28px}
+  html.is-mobile .icon-btn{width:32px;height:32px}
+  html.is-mobile .login-btn{padding:0 9px;height:32px;font-size:12px}
+}
+
+html.is-mobile .terminal-banner{background:rgba(232,178,106,.12);border-color:rgba(232,178,106,.35);color:var(--amber-dark,#e3b26a)}
+/* 底部固定导航遮挡表单：给洞察工作区留出安全底部空间 */
+html.is-mobile #insight-work{padding-bottom:calc(72px + env(safe-area-inset-bottom,0px))}
+html.is-mobile .insight-controls,html.is-mobile .insight-perf{padding-bottom:calc(60px + env(safe-area-inset-bottom,0px))}
+
+/* 洞察复盘增强（手机端） */
+html.is-mobile .insight-terminal{background:rgba(232,178,106,.12);border-color:rgba(232,178,106,.35);color:var(--amber-dark,#e3b26a);font-size:12px;padding:9px 11px}
+html.is-mobile .insight-move-detail{padding:0;background:transparent;border:0;color:var(--m-ink-2)}
+html.is-mobile .imd-head b{color:var(--m-ink)}
+html.is-mobile .imd-tag{background:rgba(232,178,106,.16);color:var(--amber-dark,#e3b26a)}
+html.is-mobile .imd-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+html.is-mobile .imd-item{background:var(--m-bg-2)}
+html.is-mobile .imd-item b{color:var(--m-ink)}
+html.is-mobile .imd-pv{border-color:var(--m-line)}
+html.is-mobile .rating-progress{background:var(--m-bg-2);border-color:var(--m-line);color:var(--m-ink-2)}
+html.is-mobile .rp-bar{background:var(--m-line)}
+html.is-mobile .rp-bar i{background:var(--amber-dark,#e3b26a)}
+html.is-mobile .perf-score{color:var(--m-ink)}
+html.is-mobile .perf-tips button{color:var(--amber-dark,#e3b26a)}
+html.is-mobile .ctrl-btn[aria-pressed="true"]{background:rgba(232,178,106,.16);border-color:rgba(232,178,106,.5);color:var(--amber-dark,#e3b26a)}
+
+html.is-mobile .im-reason{padding-left:22px;color:var(--amber-dark,#e3b26a)}
+
+html.is-mobile .eval-meta{flex-wrap:wrap;gap:3px 10px}
+html.is-mobile #insight-eval-perf{margin-left:0;width:100%}
+
+html.is-mobile #qj-banner{font-size:11.5px;padding:8px 12px}
+html.is-mobile .ie-build{color:var(--m-muted);border-color:var(--m-line,#333);font-size:10.5px;padding:1px 5px;margin-left:6px}
+
+html.is-mobile .phase-table{font-size:10.5px;border-color:var(--m-line)}
+html.is-mobile .phase-table .pt-head,html.is-mobile .phase-table .pt-row{grid-template-columns:1.2fr 1fr 1fr}
+html.is-mobile .phase-table .pt-head>span,html.is-mobile .phase-table .pt-row>span{padding:6px 5px;border-color:var(--m-line)}
+html.is-mobile .phase-table .pt-name i{font-size:9px}
+html.is-mobile .phase-table .pc-score,html.is-mobile .phase-table .pc-range,html.is-mobile .phase-table .pc-empty{white-space:normal;overflow-wrap:anywhere}
+html.is-mobile .phase-table .pc-score i,html.is-mobile .phase-table .pc-range i,html.is-mobile .phase-table .pc-empty i{display:block;margin-left:0}
+html.is-mobile .phase-note{color:var(--m-muted);font-size:10px}
+
+/* ---------- 洞察三栏改单列：移动端评估列顺序（2026-12-10） ---------- */
+html.is-mobile .insight-assess{display:flex;flex-direction:column;gap:12px}
+html.is-mobile .insight-assess .ins-card{width:100%;flex:none}
+html.is-mobile .insight-assess .ins-card-title{gap:10px;flex-wrap:wrap}
+html.is-mobile .insight-assess .ins-card-title>span{flex:0 1 auto;text-align:right}
+html.is-mobile .insight-assess .insight-move-list{max-height:360px}
+
+/* ---------- 解题训练页（手机端单列，2026-12-11） ---------- */
+html.is-mobile .puzzle-head-stat{text-align:left;font-size:11px;margin-top:6px}
+html.is-mobile .puzzle-sets{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+html.is-mobile .pz-set{padding:11px 12px;border-radius:11px}
+html.is-mobile .pz-set .pz-set-name{font-size:12.5px}
+html.is-mobile .pz-set .pz-set-meta{font-size:10px}
+html.is-mobile .pz-set .pz-set-badge{top:8px;right:8px;font-size:9px;padding:1px 6px}
+html.is-mobile .pz-set.book .pz-set-name{font-size:12px}
+html.is-mobile #puzzle-fav.on{background:#fff4d8;border-color:#e3b45a;color:#8a5a10}
+html.is-mobile .puzzle-work{display:flex;flex-direction:column;gap:12px}
+html.is-mobile .puzzle-board-col{width:100%}
+html.is-mobile .puzzle-board-frame{border-radius:11px}
+html.is-mobile .puzzle-status{font-size:12px;padding:8px 11px;min-height:34px}
+html.is-mobile .puzzle-panel{display:flex;flex-direction:column;width:100%;gap:10px}
+html.is-mobile .pz-card{padding:13px;border-radius:12px}
+html.is-mobile .pz-card-title{font-size:12.5px}
+html.is-mobile .puzzle-actions .btn{flex:1 1 30%;padding:9px 6px;font-size:11.5px}
+html.is-mobile .puzzle-result{font-size:12px}
+html.is-mobile .puzzle-filters select{padding:8px}
+
+/* ============ 拆棋分析 #/analysis ============ */
+html.is-mobile .analysis-status{font-size:11px;padding:6px 11px;background:var(--m-surface);border-color:var(--m-line);border-radius:16px}
+html.is-mobile .analysis-status.is-running{color:var(--m-gold);border-color:var(--m-gold);background:var(--m-gold-soft)}
+html.is-mobile .analysis-toolbar{flex-direction:column;align-items:stretch;gap:10px;margin:14px 0 10px}
+html.is-mobile .an-nav,html.is-mobile .an-tools{justify-content:space-between;gap:6px}
+html.is-mobile .an-pos{font-size:11px}
+html.is-mobile .ctrl-btn{padding:8px 11px;font-size:11px}
+html.is-mobile .an-code-box{padding:10px;gap:6px;background:var(--m-surface)}
+html.is-mobile .an-code-box input{min-width:100%;background:var(--m-bg);border-color:var(--m-line);color:var(--m-ink)}
+html.is-mobile .an-code-msg{color:var(--m-gold)}
+html.is-mobile .analysis-layout{display:flex;flex-direction:column;gap:14px}
+html.is-mobile .analysis-board-frame{background:var(--m-surface);border-radius:14px}
+html.is-mobile .an-board-tip{font-size:11px;color:var(--m-muted)}
+html.is-mobile .an-controls{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+html.is-mobile .an-controls .btn{padding:12px 8px;font-size:12px}
+html.is-mobile .analysis-panel{display:flex;flex-direction:column;gap:12px}
+html.is-mobile .an-card{background:var(--m-surface);border-color:var(--m-line);box-shadow:none;border-radius:14px;padding:14px}
+html.is-mobile .an-card-title{font-size:13px;color:var(--m-ink)}
+html.is-mobile .an-card-title span{color:var(--m-muted)}
+html.is-mobile .an-eval-big{color:var(--m-gold)}
+html.is-mobile .an-eval-sub{color:var(--m-muted)}
+html.is-mobile .an-eval-bar{background:linear-gradient(90deg,#3a6ea5,#8a8a8a,#c0453c)}
+html.is-mobile .an-eval-meta{color:var(--m-ink-2)}
+html.is-mobile .an-cand-row{background:var(--m-surface-2);color:var(--m-ink-2);border-color:transparent}
+html.is-mobile .an-cand-row:hover{background:var(--m-surface-3)}
+html.is-mobile .an-cand-row.is-sel{border-color:var(--m-gold);background:var(--m-gold-soft)}
+html.is-mobile .an-cand-row.is-top .an-cand-rank{background:var(--m-gold);color:#1a1305}
+html.is-mobile .an-cand-rank{background:var(--m-surface-3);color:var(--m-ink)}
+html.is-mobile .an-cand-pt,html.is-mobile .an-cand-win{color:var(--m-ink)}
+html.is-mobile .an-cand-bar{background:var(--m-surface-3)}
+html.is-mobile .an-cand-bar i{background:linear-gradient(90deg,#c8964e,#e3b26a)}
+html.is-mobile .an-empty{color:var(--m-muted)}
+html.is-mobile .an-pv-step{background:var(--m-surface-3);color:var(--m-ink)}
+html.is-mobile .an-pv-step.is-first{background:var(--m-gold);color:#1a1305}
+html.is-mobile .an-pv-arrow{color:var(--m-muted)}
+html.is-mobile .an-settings{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+html.is-mobile .an-settings label{font-size:11px;color:var(--m-ink-2)}
+html.is-mobile .an-settings select,html.is-mobile .an-settings input[type=number]{background:var(--m-bg);border-color:var(--m-line);color:var(--m-ink)}
+html.is-mobile .an-setting-note{color:var(--m-muted)}
+html.is-mobile #view-analysis .page-head{padding:0 10px}
+html.is-mobile .an-meter{padding:0 10px;gap:7px}
+html.is-mobile .an-meter .an-board-frame{background:#e9d6b0;border-color:rgba(20,30,20,.14);border-radius:4px;box-shadow:none}
+html.is-mobile .an-meter .an-board-tip{font-size:10.5px;color:var(--m-muted)}
+html.is-mobile .an-steps5{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+html.is-mobile .an-step{min-height:42px;padding:3px 1px;border-color:var(--m-line);background:var(--m-surface);color:var(--m-ink-2);font-size:10px}
+html.is-mobile .an-step.key-play{border-color:var(--m-gold);background:var(--m-gold-soft);color:var(--m-gold)}
+html.is-mobile .an-step.key-danger{border-color:#d99090;background:#2a1818;color:#f0a4a4}
+html.is-mobile .an-steps5 .an-pos{border-color:var(--m-line);background:var(--m-surface);color:var(--m-muted);font-size:10px}
+html.is-mobile .an-meter .an-stats{gap:1px;background:var(--m-line);border-color:var(--m-line);border-radius:12px}
+html.is-mobile .an-stat{background:var(--m-surface);padding:7px 4px}
+html.is-mobile .an-stat span{color:var(--m-muted);font-size:9.5px}
+html.is-mobile .an-stat b{color:var(--m-ink);font-size:12.5px}
+html.is-mobile .an-stat:first-child b{color:var(--m-gold)}
+html.is-mobile .an-meter .an-card{background:var(--m-surface);border-color:var(--m-line);border-radius:12px;padding:10px}
+html.is-mobile .an-meter .an-card-title{color:var(--m-ink);font-size:11px}
+html.is-mobile .an-meter .an-card-title span{color:var(--m-muted)}
+html.is-mobile .an-candidates{max-height:190px}
+html.is-mobile .an-route-row{border-bottom-color:var(--m-line);color:var(--m-ink-2);font-size:11.5px}
+html.is-mobile .an-route-row:hover,html.is-mobile .an-route-row.is-sel{background:var(--m-gold-soft)}
+html.is-mobile .an-route-rank{color:var(--m-muted)}
+html.is-mobile .an-route-mv{color:var(--m-ink-2)}
+html.is-mobile .an-route-row.is-sel .an-route-mv{background:var(--m-gold);color:#1a1305}
+html.is-mobile .an-route-ev{color:var(--m-ink)}
+html.is-mobile .an-route-ev .an-route-score{color:var(--m-ink-2)}
+html.is-mobile .an-wr-head b{color:var(--m-gold);font-size:24px}
+html.is-mobile .an-wr-head span{color:var(--m-muted)}
+html.is-mobile .an-eval-bar{background:linear-gradient(90deg,#2a66a4,#7a5af8);border-color:var(--m-line)}
+html.is-mobile .an-eval-bar i{background:rgba(255,255,255,.55)}
+
+/* =====================================================================
+   拆棋分析 · 手机端视觉重做：单列骨架 + 深色卡片（与桌面两栏同一套信息层）
+   ===================================================================== */
+html.is-mobile #view-analysis .an-meter{display:flex;flex-direction:column;gap:10px;
+  max-width:none;margin:8px 0 20px;padding:0 10px}
+html.is-mobile #view-analysis .an-main,
+html.is-mobile #view-analysis .an-side{display:flex;flex-direction:column;gap:10px;min-width:0}
+html.is-mobile #view-analysis .an-side{order:2}
+html.is-mobile #view-analysis .an-board-shell{background:linear-gradient(180deg,#1c262d,#151d22);
+  border:1px solid var(--m-line);border-radius:16px;padding:8px 8px 4px;box-shadow:0 14px 32px rgba(0,0,0,.34)}
+html.is-mobile #view-analysis .an-board-frame{border-radius:10px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.35)}
+html.is-mobile #view-analysis .an-board-tip{color:var(--m-muted);margin:6px 2px 2px}
+html.is-mobile #view-analysis .an-stepbar{background:var(--m-surface);border:1px solid var(--m-line);
+  border-radius:14px;padding:8px;gap:6px;box-shadow:none}
+html.is-mobile #view-analysis .an-step{background:var(--m-surface-2);border-color:var(--m-line);
+  color:var(--m-ink-2);border-radius:10px;min-height:44px;font-size:11px;font-weight:700}
+html.is-mobile #view-analysis .an-step.key-play{background:linear-gradient(160deg,#e3b26a,#c98a42);
+  border-color:transparent;color:#221a10;box-shadow:none}
+html.is-mobile #view-analysis .an-step.key-danger{background:rgba(236,122,108,.12);
+  border-color:rgba(236,122,108,.35);color:#ec7a6c}
+html.is-mobile #view-analysis .an-steps5 .an-pos{background:var(--m-surface-2);border-color:var(--m-line);
+  color:var(--m-ink-2);border-radius:10px;min-height:44px}
+html.is-mobile #view-analysis .an-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:7px;background:none;border:0;border-radius:0}
+html.is-mobile #view-analysis .an-stat{background:var(--m-surface);border:1px solid var(--m-line);
+  border-radius:11px;padding:8px 10px 9px;align-items:flex-start}
+html.is-mobile #view-analysis .an-stat span{color:var(--m-muted);font-size:9px;letter-spacing:.12em}
+html.is-mobile #view-analysis .an-stat b{color:var(--m-ink);font-size:13.5px}
+html.is-mobile #view-analysis .an-stat:first-child b{color:var(--m-gold)}
+html.is-mobile #view-analysis .an-code-box{background:var(--m-surface);border-color:var(--m-line);
+  border-radius:12px;padding:8px;margin:0}
+html.is-mobile #view-analysis .an-code-box input{background:var(--m-bg);border-color:var(--m-line);color:var(--m-ink)}
+html.is-mobile #view-analysis .an-card{background:var(--m-surface);border-color:var(--m-line);
+  border-radius:14px;padding:12px 13px;box-shadow:none}
+html.is-mobile #view-analysis .an-card-title{border-bottom-color:var(--m-line);color:var(--m-ink);
+  font-size:11.5px;letter-spacing:.04em}
+html.is-mobile #view-analysis .an-card-title span{color:var(--m-muted)}
+html.is-mobile #view-analysis .an-wr-card{background:linear-gradient(165deg,#212c34,#1a2329);
+  border-color:var(--m-line)}
+html.is-mobile #view-analysis .an-wr-head b{color:var(--m-ink);font-size:32px}
+html.is-mobile #view-analysis .an-wr-head span{color:var(--m-muted)}
+html.is-mobile #view-analysis .an-eval-bar{background:#2a353d;box-shadow:none;border:0}
+html.is-mobile #view-analysis .an-eval-bar i{background:linear-gradient(90deg,#e3b26a,#c98a42)}
+html.is-mobile #view-analysis .an-route-row:hover{background:rgba(227,178,106,.08);border-color:transparent}
+html.is-mobile #view-analysis .an-route-row.is-sel{background:rgba(227,178,106,.14);
+  border-color:rgba(227,178,106,.4)}
+html.is-mobile #view-analysis .an-route-rank{background:var(--m-surface-3);color:var(--m-ink-2)}
+html.is-mobile #view-analysis .an-route-row:first-child .an-route-rank,
+html.is-mobile #view-analysis .an-route-row.is-sel .an-route-rank{background:linear-gradient(150deg,#e3b26a,#c98a42);color:#221a10}
+html.is-mobile #view-analysis .an-route-mv{background:var(--m-surface-2);color:var(--m-ink-2)}
+html.is-mobile #view-analysis .an-route-ev{color:var(--m-ink)}
+html.is-mobile #view-analysis .an-route-ev .an-route-score{color:var(--m-muted)}
+html.is-mobile #view-analysis .an-pv-step{background:var(--m-surface-2);color:var(--m-ink-2)}
+html.is-mobile #view-analysis .an-pv-step.is-first{background:linear-gradient(150deg,#e3b26a,#c98a42);color:#221a10}
+html.is-mobile #view-analysis .an-pv-arrow{color:var(--m-line)}
+html.is-mobile #view-analysis .an-settings label{color:var(--m-muted)}
+html.is-mobile #view-analysis .an-settings select,
+html.is-mobile #view-analysis .an-settings input[type=number]{background:var(--m-bg);
+  border-color:var(--m-line);color:var(--m-ink)}
+html.is-mobile #view-analysis .an-setting-note{border-top-color:var(--m-line);color:var(--m-muted)}
+html.is-mobile #view-analysis .analysis-status{background:var(--m-surface);border-color:var(--m-line);
+  color:var(--m-ink-2);box-shadow:none}
+html.is-mobile #view-analysis .analysis-status.is-running{background:rgba(227,178,106,.12);
+  border-color:rgba(227,178,106,.4);color:var(--m-gold)}
+/* 手机端棋盘占满宽度即可，不套桌面的一屏限制 */
+html.is-mobile #view-analysis .an-board-frame{width:100%;margin:0}
+html.is-mobile #view-analysis .an-side > .an-card{order:0}
+html.is-mobile #view-analysis .an-empty{background:var(--m-surface-2);border-color:var(--m-line);color:var(--m-muted)}
+
+/* =====================================================================
+   拆棋分析 · 手机端棋谱库搜索
+   ===================================================================== */
+html.is-mobile #view-analysis .an-search-bar{gap:7px;margin-bottom:9px}
+html.is-mobile #view-analysis .an-search-go{min-height:44px;font-size:12px;
+  background:linear-gradient(160deg,#e3b26a,#c98a42);color:#221a10;box-shadow:none}
+html.is-mobile #view-analysis .an-search-go:disabled{background:var(--m-surface-3);color:var(--m-muted)}
+html.is-mobile #view-analysis .an-search-ply{min-height:44px;background:var(--m-surface-2);
+  border-color:var(--m-line);color:var(--m-ink-2)}
+html.is-mobile #view-analysis .an-search-filters label{color:var(--m-muted)}
+html.is-mobile #view-analysis .an-search-mode-label{grid-column:1 / -1}
+html.is-mobile #view-analysis .an-search-filters select,
+html.is-mobile #view-analysis .an-search-filters input{background:var(--m-bg);border-color:var(--m-line);
+  color:var(--m-ink);font-size:12px;padding:8px 9px}
+html.is-mobile #view-analysis .an-search-stat{background:var(--m-surface-2);color:var(--m-muted)}
+html.is-mobile #view-analysis .an-search-stat.is-busy{background:rgba(227,178,106,.12);
+  border-color:rgba(227,178,106,.32);color:var(--m-gold)}
+html.is-mobile #view-analysis .an-search-stat.is-stale{background:rgba(227,178,106,.10);
+  border-color:rgba(227,178,106,.32);color:var(--m-gold)}
+html.is-mobile #view-analysis .an-search-list{max-height:46vh}
+html.is-mobile #view-analysis .an-srow{background:var(--m-surface-2);border-color:var(--m-line)}
+html.is-mobile #view-analysis .an-srow:hover{background:var(--m-surface-3);border-color:var(--m-line)}
+html.is-mobile #view-analysis .an-srow-top{color:var(--m-ink)}
+html.is-mobile #view-analysis .an-srow-dot.is-b{background:var(--m-ink);box-shadow:none}
+html.is-mobile #view-analysis .an-srow-dot.is-w{background:#f4efe4;box-shadow:none}
+html.is-mobile #view-analysis .an-srow-vs{color:var(--m-muted)}
+html.is-mobile #view-analysis .an-srow-res.is-b{background:rgba(236,122,108,.16);color:#f09a8d}
+html.is-mobile #view-analysis .an-srow-res.is-w{background:rgba(110,196,150,.14);color:#7dd0a3}
+html.is-mobile #view-analysis .an-srow-res.is-d{background:var(--m-surface-3);color:var(--m-ink-2)}
+html.is-mobile #view-analysis .an-srow-meta{color:var(--m-muted)}
+html.is-mobile #view-analysis .an-srow-foot{color:var(--m-muted)}
+html.is-mobile #view-analysis .an-srow-load{background:var(--m-surface-3);border-color:var(--m-line);
+  color:var(--m-ink-2)}
+html.is-mobile #view-analysis .an-srow-load:hover{background:rgba(227,178,106,.14);
+  border-color:rgba(227,178,106,.4);color:var(--m-gold)}
+html.is-mobile #view-analysis .an-search-empty{background:var(--m-surface-2);border-color:var(--m-line);
+  color:var(--m-muted)}
+html.is-mobile #view-analysis .an-search-empty.is-err{background:rgba(236,122,108,.10);
+  border-color:rgba(236,122,108,.35);color:#f09a8d}
+html.is-mobile #view-analysis .an-search-more{background:var(--m-surface-2);border-color:var(--m-line);
+  color:var(--m-ink-2)}
+
+/* 拆棋侧栏折叠卡片（手机端）：核心卡强调 + 次要卡可点开 */
+html.is-mobile #view-analysis .an-side{display:flex;flex-direction:column;gap:10px}
+html.is-mobile #view-analysis .an-wr-card,
+html.is-mobile #view-analysis .an-route-card,
+html.is-mobile #view-analysis .an-pv-card{border-left:3px solid var(--m-gold);padding-left:12px}
+html.is-mobile #view-analysis details.an-fold{padding:0}
+html.is-mobile #view-analysis details.an-fold>summary{
+  list-style:none;cursor:pointer;padding:13px 14px;margin:0;color:var(--m-ink-2);
+  font-size:12.5px;font-weight:700;display:flex;justify-content:space-between;
+  align-items:center;gap:8px;min-height:44px;user-select:none}
+html.is-mobile #view-analysis details.an-fold>summary::-webkit-details-marker{display:none}
+html.is-mobile #view-analysis details.an-fold>summary::after{content:'▸';color:var(--m-muted);font-size:12px}
+html.is-mobile #view-analysis details.an-fold[open]>summary::after{transform:rotate(90deg)}
+html.is-mobile #view-analysis details.an-fold[open]>summary{border-bottom:1px solid var(--m-line)}
+html.is-mobile #view-analysis details.an-fold>.an-fold-body{padding:10px 14px 14px}
+html.is-mobile #view-analysis .an-card-title span.is-opening{background:rgba(227,178,106,.18);
+  border-color:rgba(227,178,106,.5);color:var(--m-gold)}
+html.is-mobile #view-analysis .an-eval-sub.is-opening{color:var(--m-gold)}
+html.is-mobile #view-analysis .an-wr-head b.is-opening{color:var(--m-gold)}
+
+/* ===== 落子方视角：手机端确保胜率一眼看清 ===== */
+html.is-mobile #view-analysis .an-wr-card{padding:14px 15px 15px}
+html.is-mobile #view-analysis .an-wr-head{display:flex;align-items:baseline;gap:10px 12px;flex-wrap:wrap}
+/* 胜率大数字：加大加粗、高对比，手机端第一眼就看到 */
+html.is-mobile #view-analysis .an-wr-head b#an-eval-big{font-size:44px;line-height:1;
+  font-weight:800;letter-spacing:-.02em;color:var(--m-gold);
+  text-shadow:0 2px 10px rgba(227,178,106,.25)}
+/* 副标题独占一行，不再挤占大数字 */
+html.is-mobile #view-analysis #an-eval-sub{flex:1 0 100%;font-size:11.5px;line-height:1.5;
+  margin-top:2px;white-space:normal}
+/* 分数缩小让位给胜率数字 */
+html.is-mobile #view-analysis #an-eval-score{font-size:11px}
+/* 「趋势」角标避免溢出屏幕：放回数字右侧近处 */
+html.is-mobile #view-analysis .an-wr-head b.is-opening::after{right:-30px;top:-8px}
+/* 评估卡标题里的落子方视角标注：常规态也清晰可读 */
+html.is-mobile #view-analysis .an-card-title #an-eval-side{color:var(--m-gold);font-weight:700}
+
+/* ===== 拆棋分析：长按功能菜单（手机端大触摸目标 + 暗色适配） ===== */
+html.is-mobile .an-ctx-menu{
+  min-width:214px;max-width:78vw;background:var(--m-surface);
+  border-color:var(--m-line);box-shadow:0 18px 50px rgba(0,0,0,.55);padding:7px}
+html.is-mobile .an-ctx-item{padding:11px 10px;font-size:14px;color:var(--m-ink);gap:11px}
+html.is-mobile .an-ctx-item:hover,html.is-mobile .an-ctx-item:active{background:var(--m-gold-soft)}
+html.is-mobile .an-ctx-ico{background:var(--m-surface-3);color:var(--m-gold);flex-basis:24px;height:24px;font-size:13px}
+html.is-mobile .an-ctx-hint{color:var(--m-muted);font-size:11px}
+html.is-mobile .an-ctx-sep{background:var(--m-line)}
+html.is-mobile .an-step.active{background:var(--m-gold);color:#1a1305;border-color:var(--m-gold)}
+
+/* 拆棋悬停变化：滚轮逐步展开时，未揭示的手淡化 */
+html.is-mobile #view-analysis .an-pv-step:not(.is-shown){opacity:.34;filter:grayscale(.5)}
+html.is-mobile #view-analysis .an-pv-step.is-shown{opacity:1}
+
+/* ===== 棋盘四项设置条（手机端大触摸目标） ===== */
+html.is-mobile .board-pref-bar{gap:8px;margin:10px 0}
+html.is-mobile .board-pref-bar .tool-chip{min-height:40px;padding:8px 12px}
