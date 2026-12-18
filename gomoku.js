@@ -1,6 +1,13 @@
 /* 五子棋规则引擎：棋盘、八种规则、禁手判定、胜负判定 */
 (function (global) {
   'use strict';
+  // 禁手判定委托给独立移植模块（Wenzhe Lu《ForbiddenPointFinder》完整 JS 移植）。
+  // 浏览器：renju-forbidden.js 先于本文件加载，挂在 window.QJ_FORBIDDEN；
+  // Node 测试：动态 require。对外契约（forbiddenMove(b,x,y)，落点已放黑子）不变。
+  const FF = (typeof global.QJ_FORBIDDEN !== 'undefined' && global.QJ_FORBIDDEN)
+    ? global.QJ_FORBIDDEN
+    : (typeof require === 'function' ? require('./renju-forbidden.js') : null);
+  if (!FF) throw new Error('禁手判定模块 renju-forbidden.js 未加载');
   const N = 15, E = 0, B = 1, W = 2;
   const DIRS = [[1, 0], [0, 1], [1, 1], [1, -1]];
   // 主流畅棋谱坐标 A1–O15：15 列含 I（与复盘棋谱解析器保持一致）
@@ -12,7 +19,7 @@
     { key: 'forbidden', name: '简单有禁手', group: 'free', icon: '禁', tag: '禁手', short: '无开局限制，黑方从第一手起受三三、四四、长连禁手约束，黑方恰好五连才算胜。',
       detail: ['双方轮流落子，黑方先手，没有天元、交换、打点等开局限制。', '黑方不得落出三三、四四、长连；触犯禁手则该手无效，必须另选落点。', '黑方必须恰好五连获胜；白方五连或长连均获胜。', '禁手与五连同时出现时，以五连为准，不算禁手。'] },
     { key: 'oneswap', name: '一手交换', group: 'free', icon: '⇄', tag: '娱乐', short: '黑 1 落子后，后手可选择执黑或执白，平衡先手优势。',
-      detail: ['先手落下黑 1。', '后手选择执黑或执白：若选择执黑，则由先手落下白 2；若选择执白，则由后手落下白 2。', '之后双方轮流落子，长连算胜。'] },
+      detail: ['先手落下黑 1（应走边二线平衡点，如 F2 / G2 / H2；下天元或四线以上强点会被后手交换走黑棋）。', '后手选择执黑或执白：若选择执黑，则由先手落下白 2；若选择执白，则由后手落下白 2。', '之后双方轮流落子，长连算胜。'] },
     { key: 'swap2', name: 'Swap2 长连不胜', group: 'free', icon: '2', tag: '国际', short: '先手摆黑 1 白 2 黑 3，后手三选一；恰好五连才算胜。',
       detail: ['先手摆放黑 1、白 2、黑 3。', '后手三选一：①执白并落白 4；②执黑，由对方落白 4；③落白 4 黑 5，由先手选择执黑或执白。', '此后双方轮流落子。无论黑白，长连不算胜，必须恰好五连。'] },
     { key: 'rif', name: 'RIF 规则', group: 'renju', icon: 'R', tag: '经典规则', short: '前三手定位，后手交换，白 4 后黑方 2 打，黑方有禁手。',
@@ -94,11 +101,16 @@
     const gameSeconds = options.gameSeconds > 0 ? options.gameSeconds : 600;
     const moveSeconds = options.moveSeconds > 0 ? options.moveSeconds : 0; // 0 = 无限步时
     const incrementSec = options.incrementSec > 0 ? options.incrementSec : 5;
+    // 2v2 联棋：4 个座位按 0(黑) → 1(白) → 2(黑) → 3(白) 循环落子，
+    // 同队两人交替；计时/禁手仍按颜色（队伍共享）计算。
+    const seatCount = options.seatCount === 4 ? 4 : 2;
+    const seatColor = seatCount === 4 ? { 0: B, 1: W, 2: B, 3: W } : { 0: B, 1: W };
     const s = {
       rule: rule, board: new Array(N * N).fill(E), moves: [],
       turn: B, flow: buildFlow(rule), flowIndex: 0,
+      seatCount: seatCount,
       firstSeat: options.firstSeat || 0, secondSeat: options.secondSeat === undefined ? 1 : options.secondSeat,
-      seatColor: { 0: B, 1: W },
+      seatColor: seatColor,
       n: 0, candidates: [], winner: 0, winLine: [], status: 'playing',
       timerEnabled: !!options.timerEnabled,
       timeMode: timeMode,
@@ -114,10 +126,27 @@
   }
 
   function seatByColor(s, color) {
-    for (const k of [0, 1]) if (s.seatColor[k] === color) return k;
-    return 0;
+    // 2 人模式：每种颜色只有一个座位（交换后仍按当前执色定位）。
+    // 2v2 模式：同色有两个座位，按该颜色已落子数交替出场，保证队友不连下两手。
+    const seats = [];
+    for (let k = 0; k < (s.seatCount || 2); k++) if (s.seatColor[k] === color) seats.push(k);
+    if (!seats.length) return 0;
+    if (seats.length === 1) return seats[0];
+    let played = 0;
+    for (const m of s.moves) if (m.color === color) played++;
+    return seats[played % seats.length];
   }
   function colorBySeat(s, seat) { return s.seatColor[seat]; }
+  // 联棋换色：整队一起换（黑队两位同时变白，白队两位同时变黑）。
+  function swapTeamColors(s) {
+    for (let k = 0; k < (s.seatCount || 2); k++) s.seatColor[k] = other(s.seatColor[k]);
+  }
+  function setTeamColor(s, seat, color) {
+    const current = s.seatColor[seat];
+    for (let k = 0; k < (s.seatCount || 2); k++) {
+      s.seatColor[k] = s.seatColor[k] === current ? color : other(color);
+    }
+  }
   // 当前应操作的一方（座位号），开局流程中按步骤指定的角色/颜色决定
   function currentActor(s) {
     const step = currentStep(s);
@@ -183,36 +212,55 @@
         const qx = x + dx * k, qy = y + dy * k;
         if (at(b, qx, qy) !== E) continue;
         put(b, qx, qy, c);
-        const win = fiveThrough(b, qx, qy, c);
+        // 黑方补成六连是长连禁手，不算成五点（RIF 的 FIVE 必须是正好五连）。
+        const win = c === B
+          ? DIRS.some(([ux, uy]) => countRun(b, qx, qy, ux, uy, c) === 5)
+          : fiveThrough(b, qx, qy, c);
         put(b, qx, qy, E);
         if (win) res.push(qx + ',' + qy);
       }
     }
     return [...new Set(res)];
   }
-  // 黑棋禁手：长连、四四、三三。调用时 (x,y) 已放置黑子。
-  function forbiddenMove(b, x, y) {
-    for (const [dx, dy] of DIRS) if (countRun(b, x, y, dx, dy, B) >= 6) return '长连禁手';
-    if (fiveThrough(b, x, y, B)) return null; // 禁手与五连同时出现时禁手无效
-    if (winningPoints(b, x, y, B).length >= 2) return '四四禁手';
-    let threeCount = 0;
-    for (const d of DIRS) {
-      const [dx, dy] = d;
-      let found = false;
-      for (let k = -3; k <= 3; k++) {
-        if (!k) continue;
-        const qx = x + dx * k, qy = y + dy * k;
-        if (at(b, qx, qy) !== E) continue;
-        put(b, qx, qy, B);
-        const pts = winningPoints(b, qx, qy, B, [d]);
-        const five = fiveThrough(b, qx, qy, B);
-        put(b, qx, qy, E);
-        if (!five && pts.length >= 2) { found = true; break; }
+  // 统计该子落定后形成的「四」有几条。
+  // RIF 定义：FOUR 是一条可补成五的四子 row；STRAIGHT FOUR（活四）虽有两个成五点，
+  // 仍只是一条四；DOUBLE-FOUR 要求「多条」四同时在此点相交。
+  // 因此不能按成五点个数数四，否则会把单一活四误判为四四禁手。
+  function fourRowCount(b, x, y, c) {
+    const rows = new Set();
+    for (const [dx, dy] of DIRS) {
+      for (let k = -4; k <= 0; k++) {
+        const stones = [];
+        let gap = null, bad = false;
+        for (let i = 0; i < 5; i++) {
+          const qx = x + dx * (k + i), qy = y + dy * (k + i);
+          const v = at(b, qx, qy);
+          if (v === c) stones.push(qx + ',' + qy);
+          else if (v === E && !gap) gap = { x: qx, y: qy };
+          else { bad = true; break; }
+        }
+        if (bad || !gap || stones.length !== 4) continue;
+        if (!stones.includes(x + ',' + y)) continue;
+        // 成五点必须补成正好五连；补后变六连不算（黑方长连禁手）。
+        put(b, gap.x, gap.y, c);
+        let exact = false;
+        for (const [ux, uy] of DIRS) {
+          if (countRun(b, gap.x, gap.y, ux, uy, c) === 5) { exact = true; break; }
+        }
+        put(b, gap.x, gap.y, E);
+        if (!exact) continue;
+        // 同一个活四的两个端点会命中两个窗口，按四子集合去重为一条。
+        rows.add(dx + ',' + dy + ':' + stones.sort().join('|'));
       }
-      if (found) threeCount++;
     }
-    if (threeCount >= 2) return '三三禁手';
-    return null;
+    return rows.size;
+  }
+  // 黑棋禁手：长连、四四、三三。调用时 (x,y) 已放置黑子，返回禁手名或 null。
+  // 实现完整移植自 Wenzhe Lu《ForbiddenPointFinder》（见 renju-forbidden.js）：
+  // 五连优先；真假活三靠 IsOpenThree→IsDoubleThree 递归判定（带 seen 防环）。
+  // 本站契约是「落点已放黑子」，适配层会先清空落点再交给原版语义判定。
+  function forbiddenMove(b, x, y) {
+    return FF.forbiddenMove(b, x, y);
   }
 
   function winResult(b, x, y, rule) {
@@ -222,11 +270,11 @@
       const len = countRun(b, x, y, dx, dy, c);
       if (len < 5) continue;
       if (exactOnly && len !== 5) continue;
-      const line = [];
-      for (let k = -4; k <= 4; k++) {
-        const qx = x + dx * k, qy = y + dy * k;
-        if (at(b, qx, qy) === c) line.push({ x: qx, y: qy });
-      }
+      // 从落点向两侧走到头：不能只取 ±4 的窗口，
+      // 否则长连且落点靠近连子端点时会漏掉最外侧的子，胜利线画不全。
+      const line = [{ x: x, y: y }];
+      for (let k = 1; at(b, x + dx * k, y + dy * k) === c; k++) line.push({ x: x + dx * k, y: y + dy * k });
+      for (let k = 1; at(b, x - dx * k, y - dy * k) === c; k++) line.unshift({ x: x - dx * k, y: y - dy * k });
       return { color: c, line };
     }
     return null;
@@ -272,7 +320,8 @@
     const wr = winResult(s.board, x, y, s.rule);
     if (wr) { s.status = 'finished'; s.winner = wr.color; s.winLine = wr.line; }
     else if (s.moves.length >= N * N) { s.status = 'finished'; s.winner = 3; }
-    afterMoveClock(s, color);
+    // 打点步骤落的是黑子，但耗时的是选点的白方，加秒必须记给白方。
+    afterMoveClock(s, isPicking ? W : color);
     return { ok: true, state: s, color, win: wr };
   }
 
@@ -311,18 +360,17 @@
 
     if (step.t === 'swap') {
       if (![true, false].includes(payload.swap)) return { ok: false, reason: '请选择是否交换' };
-      if (payload.swap) { s.seatColor[0] = other(s.seatColor[0]); s.seatColor[1] = other(s.seatColor[1]); }
+      if (payload.swap) swapTeamColors(s);
     } else if (step.t === 'chooseColor') {
       if (![B, W].includes(payload.color)) return { ok: false, reason: '请选择执黑或执白' };
-      s.seatColor[actor] = payload.color;
-      s.seatColor[actor === 0 ? 1 : 0] = other(payload.color);
+      setTeamColor(s, actor, payload.color);
     } else if (step.t === 'chooseOption') {
       const op = payload.option;
       if (!step.options.includes(op)) return { ok: false, reason: '无效选项' };
       let tail = [];
-      if (op === 'takeBlack') { s.seatColor[actor] = B; s.seatColor[actor === 0 ? 1 : 0] = W; tail = [{ t: 'move', color: W, label: '白 4' }]; }
-      else if (op === 'takeWhite') { s.seatColor[actor] = W; s.seatColor[actor === 0 ? 1 : 0] = B; tail = [{ t: 'move', color: W, label: '白 4' }]; }
-      else { s.seatColor[actor] = W; s.seatColor[actor === 0 ? 1 : 0] = B; tail = [{ t: 'move', color: W, actorByRole: 'second', label: '白 4' }, { t: 'move', color: B, actorByRole: 'second', label: '黑 5' }, { t: 'chooseColor', byRole: 'first', label: '先手选择执黑 / 执白' }]; }
+      if (op === 'takeBlack') { setTeamColor(s, actor, B); tail = [{ t: 'move', color: W, label: '白 4' }]; }
+      else if (op === 'takeWhite') { setTeamColor(s, actor, W); tail = [{ t: 'move', color: W, label: '白 4' }]; }
+      else { setTeamColor(s, actor, W); tail = [{ t: 'move', color: W, actorByRole: 'second', label: '白 4' }, { t: 'move', color: B, actorByRole: 'second', label: '黑 5' }, { t: 'chooseColor', byRole: 'first', label: '先手选择执黑 / 执白' }]; }
       s.flow = s.flow.slice(0, s.flowIndex + 1).concat(tail);
     } else if (step.t === 'number') {
       const v = Number(payload.value);
