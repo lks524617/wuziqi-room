@@ -16,9 +16,13 @@ const lc = fs.readFileSync(path.join(__dirname, 'local-cloud.js'), 'utf8');
 
 // ① index.html 去云 SDK
 ok(!/workbuddy-cloud-sdk/.test(html), 'index.html 不再引用云 SDK CDN');
-ok(/local-cloud\.js\?v=\d+/.test(html), 'index.html 引用本地适配层 local-cloud.js');
-const lcLoad = html.search(/<script src="local-cloud\.js/), appLoad = html.search(/<script src="app\.js/);
+// v255 起异地联机用 peer-cloud.js；旧本机版 local-cloud.js 同样合法。
+const adapter = /(local-cloud|peer-cloud)\.js\?v=\d+/.exec(html);
+ok(!!adapter, 'index.html 引用本地适配层（local-cloud / peer-cloud）');
+const adapterName = adapter ? adapter[1] : 'local-cloud';
+const lcLoad = html.search(new RegExp('<script src="' + adapterName + '\\.js')), appLoad = html.search(/<script src="app\.js/);
 ok(lcLoad > -1 && appLoad > -1 && lcLoad < appLoad, '适配层在 app.js 之前加载');
+ok(/peerjs\.min\.js\?v=\d+/.test(html), '异地联机：index.html 引入本地 PeerJS 库');
 
 // ② 适配层语法与接口
 ok(!!lc.match(/global\.WorkBuddyCloud\s*=\s*\{\s*createWorkBuddyCloud/), '适配层暴露 WorkBuddyCloud.createWorkBuddyCloud');
