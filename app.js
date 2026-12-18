@@ -7,7 +7,7 @@
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261217-2100';
+  const QJ_BUILD = '20261218-2230';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -2308,6 +2308,9 @@
     // 离开房间/对局页就停掉轮询，避免无关页面持续请求云端。
     if (parts[0] !== 'room' && !(parts[0] === 'game' && parts[1] === 'room')) {
       stopPolling();
+      // P2P 联机：释放 WebRTC peer，避免 guest/host 占着死连接无法重开新房间。
+      // 旧适配层无此方法时是空操作。
+      try { if (cloud && cloud.database && typeof cloud.database.onLeave === 'function') cloud.database.onLeave(); } catch (e) {}
     }
     if (parts[0] === 'game' && parts[1] === 'room' && parts[2]) { openRoomGame(parts[2].toUpperCase()); return; }
     if (parts[0] === 'local') {
@@ -2337,6 +2340,9 @@
       else if (parts[2] === 'team') requestedMode = 'team';
       if (!code) {
         code = Math.random().toString(36).slice(2, 6).toUpperCase();
+        // 异地联机：标记「本标签页是创房者」，P2P 适配层据此秒开 host，
+        // 加入者（带着别人分享的房间码进来）无此标记，才走连接 host 的流程。
+        try { sessionStorage.setItem('qj_p2p_created_code', code); } catch (e) {}
         location.replace('#/room/' + code + (requestedMode === 'team' ? '/team' : ''));
         return;
       }
@@ -4279,7 +4285,10 @@
       }
       throw error;
     }
-    return { state, rev: 1 };
+    // 异地联机：guest 建连后 insert 会返回 host 的权威副本，必须采用它，
+    // 否则 guest 用自己 newRoomState 的本地副本会与 host 分叉（座位/棋谱错乱）。
+    // 本机版 insert 返回的也是同一份 {state, rev}，行为不变。
+    return (data && data[0]) ? { state: data[0].state, rev: data[0].rev } : { state, rev: 1 };
   }
   // 乐观锁写入：优先用本地已知 rev 直接提交（省一次往返，落子更跟手）；
   // 若 rev 已过期则冲突，回退到「先取最新版本再合并」的完整重试。
