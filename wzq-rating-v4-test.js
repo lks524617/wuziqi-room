@@ -4,6 +4,7 @@ const src = fs.readFileSync('app.js', 'utf8');
 function grab(re) { const m = src.match(re); if (!m) throw new Error('not found: ' + re); return m[0]; }
 eval([
   grab(/const RATING_NOISE_FLOOR = [^;]*;/),
+  grab(/const RATING_SCORE_OFFSET = [^;]*;/),
   grab(/const PHASE_WEIGHT = [^;]*;/),
   grab(/function effectiveLoss\([\s\S]*?\n  \}/),
   grab(/const RATING_LEVELS = \[[\s\S]*?\n  \];/),
@@ -12,7 +13,14 @@ eval([
   grab(/function estimateGameRating\(s\) \{[\s\S]*?\n  \}/),
   grab(/function percentile\(values, p\) \{[\s\S]*?\n  \}/),
   grab(/function gradeMove\(m\) \{[\s\S]*?\n  \}/),
-  grab(/function summarizeSide\(list\) \{[\s\S]*?\n  \}/)
+  grab(/const PHASE_KEYS = [^;]*;/),
+  grab(/const PHASE_MIN_HANDS = [^;]*;/),
+  grab(/const PHASE_FULL_HANDS = [^;]*;/),
+  grab(/const COMBINED_MIN_HANDS = [^;]*;/),
+  grab(/const COMBINED_FULL_HANDS = [^;]*;/),
+  grab(/function ratingCore\(s\) \{[\s\S]*?\n  \}/),
+  grab(/function rangeOf\([\s\S]*?\n  \}/),
+  grab(/function summarizeSide\(list(?:, opts)?\) \{[\s\S]*?\n  \}/)
 ].join('\n'));
 
 // 一盘 70 手对局：前中盘(1-40)局面偏离均势(win/lose)，后盘(41-70)均势。
