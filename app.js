@@ -1,9 +1,91 @@
 /* 棋间 · 五子棋 —— 界面与交互 */
-(function () {
+ (function () {
   'use strict';
   const G = window.Gomoku, N = G.N, B = G.B, W = G.W;
   const $ = s => document.querySelector(s);
   const $$ = s => Array.from(document.querySelectorAll(s));
+
+  // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
+  // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
+  const QJ_BUILD = '20261217-2100';
+  window.QJ_BUILD = QJ_BUILD;
+
+  // ---- 版本自动刷新的「忙碌」闸门 ----
+  // index.html 的构建号轮询一旦发现新构建就整页刷新。正在对局、在房间里、
+  // 或洞察/解题引擎在跑时刷新会直接冲掉进行中的对局与分析（洞察最长可跑数小时），
+  // 所以周期检查前先问一句；空闲后下一轮检查照常刷新，不影响「旧页面必刷」这条铁律。
+  window.QJ_BUSY = function () {
+    try {
+      // room / mode / game 离开对应页面后都不会被清空（只有 startLocal/startAI 才重置）。
+      // 不看当前页面就判「忙」，用户从房间回首页后闸门会永久闭嘴，一直跑旧代码——
+      // 正好是铁律 2 要防的「部署了但用户跑旧缓存」。
+      const parts = (location.hash || '').replace(/^#\/?/, '').split('/');
+      const isRoomGame = parts[0] === 'game' && parts[1] === 'room';
+      if ((parts[0] === 'room' || isRoomGame) && room) return true;
+      // 对局页的入口是 #/local 与 #/ai（房间对局才是 #/game/room/CODE），三个都要认。
+      const onBoard = parts[0] === 'local' || parts[0] === 'ai' || isRoomGame;
+      if (onBoard && game && game.status === 'playing' &&
+          (mode === 'local' || mode === 'ai' || mode === 'room')) return true;
+      if (insightBusy || puzzleBusy) return true;
+      // ★ 教训：过去「洞察工作视图可见就永久拦刷新」，用户一旦停在洞察页，
+      // 后面所有修复都送不到（页面一直跑旧代码，旧 bug 反复出现）。
+      // 现在只在引擎真正跑（insightBusy）时拦一下避免打断分析；
+      // 分析完成 / 暂停查看态一律放行——结果早已写入 localStorage 缓存，
+      // 刷新后自动秒开恢复，不会丢。这样既保结果又能把新版本送到用户。
+      if (parts[0] === 'insight') {
+        if (insightBusy) return true;
+      }
+      // 拆棋分析进行中也不刷新，避免冲掉正在跑的引擎分析。
+      if ((parts[0] === 'analysis') && anRunning) return true;
+    } catch (e) { return false; }
+    return false;
+  };
+
+  // ---- 端侧设计切换：手机启用独立设计系统（mobile.css），桌面保持原样 ----
+  // 断点与样式表 760px 一致；触摸设备无论宽度都走手机设计（平板/触屏笔记本）。
+  const mobileMQ = window.matchMedia('(max-width:760px)');
+  const coarsePointer = window.matchMedia('(pointer:coarse)').matches;
+  function applyDeviceMode() {
+    const mobile = mobileMQ.matches || (coarsePointer && window.innerWidth <= 1024);
+    document.documentElement.classList.toggle('is-mobile', mobile);
+    document.documentElement.classList.toggle('is-desktop', !mobile);
+    // 地址栏配色跟随主题：手机深色，桌面保持原来米色。
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) themeMeta.setAttribute('content', mobile ? '#0f1418' : '#f6f3ed');
+    // 通知棋盘按当前容器尺寸重绘（主题切换后 canvas 尺寸可能变化）
+    if (window.Gomoku && typeof window.dispatchEvent === 'function') window.dispatchEvent(new Event('resize'));
+  }
+  applyDeviceMode();
+  if (mobileMQ.addEventListener) mobileMQ.addEventListener('change', applyDeviceMode);
+  else if (mobileMQ.addListener) mobileMQ.addListener(applyDeviceMode);
+
+  // ---- 手机端：把 App 内嵌浏览器底部工具栏占用高度同步给 CSS ----
+  // 部分手机浏览器（尤其 App 内嵌 WebView）会把工具栏浮在页面底部，
+  // position:fixed 的导航会被压住。用 visualViewport 算出被遮挡的高度，
+  // 写入 --chrome-b，让底部导航与内容 padding 一起上移，避免被盖住。
+  let lastChromeB = 0;
+  function syncBrowserChrome() {
+    const root = document.documentElement;
+    if (!root.classList.contains('is-mobile')) { root.style.setProperty('--chrome-b', '0px'); return; }
+    const vv = window.visualViewport;
+    // 软键盘弹出时 vv.height 会骤减，双指缩放时 vv.scale 也不为 1。
+    // 这两种情况都不是「浏览器工具栏遮挡」，此时沿用上一次的取值，
+    // 否则底部导航会被凭空顶起 140px 压在键盘上方。
+    const ae = document.activeElement;
+    const typing = !!ae && !!ae.matches && ae.matches('input,textarea,select,[contenteditable="true"],[contenteditable=""]');
+    if (vv && !typing && vv.scale === 1) {
+      // innerHeight 含被工具栏覆盖区域，visualViewport.height 是实际可见高度。
+      lastChromeB = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+    }
+    // 限制在合理范围，避免极端值把导航顶飞。
+    root.style.setProperty('--chrome-b', Math.min(lastChromeB, 140) + 'px');
+  }
+  syncBrowserChrome();
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', syncBrowserChrome);
+    window.visualViewport.addEventListener('scroll', syncBrowserChrome);
+  }
+  window.addEventListener('resize', syncBrowserChrome);
 
   // 云服务公共配置（来自 WorkBuddy 云服务环境）
   const publicConfig = {
@@ -16,31 +98,109 @@
   const cloud = SDK ? SDK.createWorkBuddyCloud(publicConfig) : null;
   const cloudReady = !!cloud;
 
-  const urlUid = new URLSearchParams(location.search).get('uid');
   // 用「标签页」维度生成身份：同一浏览器开两个窗口可以分别坐黑/白，
   // 不再因为共用 localStorage 身份导致第二个窗口被当成房主。
-  let clientId = urlUid || sessionStorage.getItem('qj_client_id');
-  if (!clientId) { clientId = Math.random().toString(36).slice(2, 12); sessionStorage.setItem('qj_client_id', clientId); }
+  // 不再接受 ?uid= 覆盖身份：座位判定只比 clientId，而房间状态里的成员 id 对所有
+  // 客户端可见，带上别人的 id 就能直接冒用其座位/房主权限。
+  let clientId = null;
+  try { clientId = sessionStorage.getItem('qj_client_id'); } catch (e) { clientId = null; }
+  if (!clientId) { clientId = Math.random().toString(36).slice(2, 12); try { sessionStorage.setItem('qj_client_id', clientId); } catch (e) {} }
+  // mode: local 本地对战 / ai 人机对弈 / room 联机房间
   let mode = 'local', game = null, history = [], room = null, mySeat = null, roomRev = 0;
-  let pollHandle = null, lastPlayedKey = '';
+  // 人机对弈配置：难度按本站棋力测评刻度标定（约 2500 / 约 2800 / 3000+）
+  // 棋力只由引擎真实参数（strength / nodesCap / threads）区分，不再用固定思考时间卡棋力。
+  // 每步思考时间改为「玩家设定的局时 + 局面复杂度」动态分配，见 aiTimeBudget()。
+  // 档位只保留展示名与候选数；线程/哈希/节点预算统一由 engine-profiles.js 决定。
+  const AI_LEVELS = {
+    2500: { label: '进阶', rating: '约 2500', candCount: 4 },
+    2800: { label: '高手', rating: '约 2800', candCount: 5 },
+    3000: { label: '顶尖', rating: '3000+', candCount: 6 }
+  };
+  // 动态用时（参考 KataGo obviousMovesTimeFactor）：玩家定局时，AI 按剩余时间/预计步数分配，
+  // 复杂局面多算、简单局面少算。局时是每方总时间，走完扣实际耗时。
+  const AI_TIME_MIN = 1, AI_TIME_MAX = 600; // 每方局时自定义范围（分钟）
+  const AI_PLY_ESTIMATE = 46;               // 一盘棋预计总手数（双方），用于估算每步可用时间
+  // 前 15 手统一走 Rapfi 满血一选：真实 2500+ 职业选手的开局不会走弱手（开局定式/研究不会走错），
+  // 因此把棋力限制（strength/nodesCap/threads）推迟到第 16 手才按所选档位生效。
+  // 三档通用，包括 2500——档位差距只体现在中后盘的复杂局面/复杂杀唯一解判断上；
+  // 若把开局也按低 strength 压深度，2500 档会连定式都走偏，反而不是「降棋力」而是「降常识」。
+  const AI_FULL_POWER_PLIES = 15;
+  function aiIsFullPower() { return !!game && game.moves.length < AI_FULL_POWER_PLIES; }
+  function aiPowerLabel(full) {
+    return full ? '开局满血一选（前' + AI_FULL_POWER_PLIES + '手）' : (AI_LEVELS[aiLevel].rating + ' · ' + AI_STYLES[aiStyle].label);
+  }
+  const AI_STYLES = {
+    defensive:  { label: '保守', note: '稳固防线，优先消解对手威胁' },
+    balanced:   { label: '均衡', note: '攻守兼备，完全服从引擎最佳胜率' },
+    aggressive: { label: '激进', note: '主动进攻，偏好活三与冲四的压迫手' }
+  };
+  // 一手交换＝边角开局：黑 1 若下天元或四线及以上的强点，后手一交换即可拿走必胜。
+  // 15 路研究结论：26–28 点（F2/G2/H2 及上下镜像）才是真正的基本平衡点；
+  // 43 点仅为近似，22 点必败、45 点必胜。AI 坐先手方时只走这组边二线平衡点。
+  const ONESWAP_FIRST_POINTS = [[5, 13], [6, 13], [7, 13], [5, 1], [6, 1], [7, 1]];
+  function aiOneSwapFirstPoint() {
+    const p = ONESWAP_FIRST_POINTS[Math.floor(Math.random() * ONESWAP_FIRST_POINTS.length)];
+    return { x: p[0], y: p[1] };
+  }
+  // AI 坐后手方：对手黑 1 在四线及以上（强点）就交换执黑；越靠边角越弱则保持白棋。
+  function aiOneSwapChooseColor(g) {
+    const m = g && g.moves[0];
+    if (!m) return B;
+    const edge = Math.min(m.x, 14 - m.x, m.y, 14 - m.y);
+    return edge >= 3 ? B : W;
+  }
+  let aiLevel = 2500, aiStyle = 'balanced', aiHumanColor = B, aiThinking = false, aiBanned = [], aiLastInfo = '';
+  // 动态用时账本：aiGameMinutes 玩家设定局时；aiClock 本方剩余毫秒；aiBudgetLast 最近一步实际分到的预算
+  let aiGameMinutes = 10, aiClock = 0, aiBudgetLast = 0, aiLastMoveMs = 0;
+  // 人机开局：按《漱星阁开局指南》的平衡打数选开局；aiOpening 为假先方自己选定的开局，
+  // aiOpeningMatch 为识别出的对手开局（含对称变换），用于交换 / N 打 / 候选点决策。
+  let aiOpening = null, aiOpeningMatch = null;
+  // 指南没有该分支的 a 打点时，开局候选交给引擎真实搜索，避免随机点冒充定式。
+  let aiCandidatePending = false, aiCandidateCtx = null;
+  let pollHandle = null, pollGen = 0, lastPlayedKey = '', knownGameStart = 0;
   let authUser = null, lastRecordKey = '', recordPendingKey = '', recordRetries = {};
   let recordsTab = 'online', localRecords = [], localRecordKey = '', renderedRecords = [], replayState = null;
   let renjuLib = null, renjuLibFiltered = [], renjuLibLimit = 40;
   let pendingCandidates = [], hover = null, timerHandle = null, toastTimer = null;
+  let localTimerConfig = null; // 本地对战计时设置，独立于房间配置，保存在本设备
   let soundOn = localStorage.getItem('qj_sound') !== '0';
   let showNumbers = localStorage.getItem('qj_numbers') === '1';
   let showCoords = localStorage.getItem('qj_coords') !== '0';
 
   /* ---------------- 音效 ---------------- */
-  let audioCtx = null;
+  let audioCtx = null, audioOut = null;
   function ensureAudio() {
     if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (!audioOut) {
+      // 统一输出总线：总增益放大 + 压缩限幅，声音更清晰且不削波失真
+      const master = audioCtx.createGain(); master.gain.value = 2.2;
+      const comp = audioCtx.createDynamicsCompressor();
+      comp.threshold.value = -14; comp.knee.value = 12; comp.ratio.value = 4;
+      comp.attack.value = 0.002; comp.release.value = 0.12;
+      master.connect(comp).connect(audioCtx.destination);
+      audioOut = master;
+    }
     if (audioCtx.state === 'suspended') audioCtx.resume();
     return audioCtx;
   }
+  let lastStoneSoundIdx = -1;
   function playStone(color) {
     if (!soundOn) return;
     try {
+      // Sabaki 皮肤：播放官方 5 个落子声之一，随机且不连着重复（与 Sabaki sound.js 一致）。
+      const curTheme = BOARD_THEMES[boardThemeKey];
+      if (curTheme && curTheme.sabakiSound && SK_IMG.sounds.length) {
+        let idx = Math.floor(Math.random() * SK_IMG.sounds.length);
+        if (SK_IMG.sounds.length > 1) {
+          while (idx === lastStoneSoundIdx) idx = Math.floor(Math.random() * SK_IMG.sounds.length);
+        }
+        lastStoneSoundIdx = idx;
+        const a = SK_IMG.sounds[idx].cloneNode();
+        a.volume = 0.95;
+        const pr = a.play();
+        if (pr && typeof pr.catch === 'function') pr.catch(() => {});
+        return;
+      }
       const ctx = ensureAudio(), t = ctx.currentTime;
       // 清脆的“嗒”：极短高频噪声，去掉低闷成分
       const len = Math.floor(ctx.sampleRate * 0.028);
@@ -49,23 +209,24 @@
       const src = ctx.createBufferSource(); src.buffer = buf;
       const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = color === B ? 1800 : 2200; hp.Q.value = 0.7;
       const peak = ctx.createBiquadFilter(); peak.type = 'peaking'; peak.frequency.value = color === B ? 3200 : 3800; peak.Q.value = 1.4; peak.gain.value = 8;
-      const ng = ctx.createGain(); ng.gain.setValueAtTime(0.42, t); ng.gain.exponentialRampToValueAtTime(0.001, t + 0.03);
-      src.connect(hp).connect(peak).connect(ng).connect(ctx.destination); src.start(t);
+      const ng = ctx.createGain(); ng.gain.setValueAtTime(0.5, t); ng.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
+      src.connect(hp).connect(peak).connect(ng).connect(audioOut); src.start(t);
       // 短促的木质高频共振，模拟棋子落在木盘上的脆响
       const base = color === B ? 1650 : 1950;
       [1, 1.62].forEach((m, i) => {
         const o = ctx.createOscillator(), g = ctx.createGain();
         o.type = 'sine'; o.frequency.setValueAtTime(base * m, t);
-        o.frequency.exponentialRampToValueAtTime(base * m * 0.82, t + 0.018);
-        g.gain.setValueAtTime(i ? 0.07 : 0.12, t);
-        g.gain.exponentialRampToValueAtTime(0.001, t + (i ? 0.022 : 0.03));
-        o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + 0.04);
+        o.frequency.exponentialRampToValueAtTime(base * m * 0.82, t + 0.022);
+        g.gain.setValueAtTime(i ? 0.11 : 0.18, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + (i ? 0.032 : 0.045));
+        o.connect(g).connect(audioOut); o.start(t); o.stop(t + 0.06);
       });
+      // 低频木质厚度：让"嗒"声不只尖薄，而是有落子的实在感
       const body = ctx.createOscillator(), bg = ctx.createGain();
       body.type = 'triangle'; body.frequency.setValueAtTime(color === B ? 880 : 1040, t);
-      body.frequency.exponentialRampToValueAtTime(color === B ? 620 : 740, t + 0.014);
-      bg.gain.setValueAtTime(0.05, t); bg.gain.exponentialRampToValueAtTime(0.001, t + 0.018);
-      body.connect(bg).connect(ctx.destination); body.start(t); body.stop(t + 0.02);
+      body.frequency.exponentialRampToValueAtTime(color === B ? 620 : 740, t + 0.018);
+      bg.gain.setValueAtTime(0.09, t); bg.gain.exponentialRampToValueAtTime(0.001, t + 0.03);
+      body.connect(bg).connect(audioOut); body.start(t); body.stop(t + 0.035);
     } catch (e) { /* 音频不可用时静默降级 */ }
   }
   function playChime() {
@@ -77,7 +238,7 @@
         o.type = 'sine'; o.frequency.value = f;
         g.gain.setValueAtTime(0, t + i * 0.1); g.gain.linearRampToValueAtTime(0.12, t + i * 0.1 + 0.015);
         g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.1 + 0.5);
-        o.connect(g).connect(ctx.destination); o.start(t + i * 0.1); o.stop(t + i * 0.1 + 0.55);
+        o.connect(g).connect(audioOut); o.start(t + i * 0.1); o.stop(t + i * 0.1 + 0.55);
       });
     } catch (e) { }
   }
@@ -86,15 +247,39 @@
     try {
       const ctx = ensureAudio(), t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
       o.type = 'sine'; o.frequency.value = 720; g.gain.setValueAtTime(0.05, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.035);
-      o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + 0.04);
+      o.connect(g).connect(audioOut); o.start(t); o.stop(t + 0.04);
     } catch (e) { }
   }
 
   /* ---------------- 通用 UI ---------------- */
   function toast(msg) {
-    const el = $('#toast'); el.textContent = msg; el.classList.add('show');
+    const el = $('#toast'); if (!el) return; el.textContent = msg; el.classList.add('show');
     clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 2100);
   }
+  function qjBanner(text) {
+    const el = $('#qj-banner');
+    if (!el) return;
+    el.textContent = text;
+    el.hidden = false;
+  }
+  /* 未捕获异常可视化：任何脚本错误都写明到页面顶部红条 + toast，
+     避免出现「点了没反应、也看不出原因」的黑箱。 */
+  function qjReportError(label, err) {
+    let msg = '';
+    try { msg = String((err && (err.message || err.reason)) || err || '未知错误'); } catch (e) { msg = '未知错误'; }
+    const text = label + '：' + msg + '（界面 ' + QJ_BUILD + '）';
+    try { toast(text); } catch (e) { }
+    try { qjBanner(text); } catch (e) { }
+    try { if (!/^⚠/.test(document.title)) document.title = '⚠ ' + text; } catch (e) { }
+    const st = $('#insight-status'); if (st) st.textContent = text;
+    try { console.error('[QJ]', label, err); } catch (e) { }
+  }
+  window.addEventListener('error', function (e) {
+    qjReportError('脚本错误', e && (e.error || e.message));
+  });
+  window.addEventListener('unhandledrejection', function (e) {
+    qjReportError('异步任务失败', e && e.reason);
+  });
   function openModal(title, desc, buttons) {
     const card = $('#modal-card');
     card.innerHTML = '<h3>' + title + '</h3><p>' + desc + '</p><div class="modal-actions"></div>';
@@ -107,8 +292,17 @@
       box.appendChild(el);
     });
     $('#modal').classList.remove('hidden');
+    document.body.classList.add('modal-open');
   }
-  function closeModal() { $('#modal').classList.add('hidden'); }
+  function closeModal() {
+    $('#modal').classList.add('hidden');
+    const themeModal = $('#theme-modal');
+    if (themeModal) themeModal.classList.add('hidden');
+    // 复盘/皮肤弹窗可能仍开着的，避免误解除滚动锁
+    if ($('#replay-modal').classList.contains('hidden') && (!themeModal || themeModal.classList.contains('hidden'))) {
+      document.body.classList.remove('modal-open');
+    }
+  }
   function promptName(title, desc, initial, onConfirm) {
     openModal(title, desc, [
       { label: '取消' },
@@ -122,7 +316,7 @@
     card.insertBefore(input, card.querySelector('.modal-actions'));
     const confirm = card.querySelector('.modal-actions .btn-primary');
     confirm.onclick = () => {
-      const name = input.value.trim() || ('玩家' + (mySeat === 1 ? '2' : '1'));
+      const name = input.value.trim() || ('玩家' + ((mySeat === null ? 0 : mySeat) + 1));
       const ok = onConfirm(name);
       if (ok !== false) closeModal();
     };
@@ -156,19 +350,192 @@
     return game.moveClocks ? '步时 ' + fmtTime(game.moveClocks[color]) : '步时 ∞';
   }
 
+  /* ---------------- 棋盘 / 棋子皮肤 ---------------- */
+  // 每套皮肤只描述颜色与质感参数，绘制逻辑共用 drawBoard，保证落子/复盘/PDF 完全一致。
+  const BOARD_THEMES = {
+    classic: {
+      name: '经典木纹', desc: '细密榉木直纹与莹润玻璃子，复刻实体棋盘',
+      board: { bg: ['#e9cb8d', '#e3c17e', '#dbb06c'], grain: '#7a501c', grainAlpha: .2, grainMode: 'fine', vignette: 'rgba(120,80,24,.08)', grid: 'rgba(52,42,30,.82)', border: 'rgba(48,38,26,.88)', coord: 'rgba(62,46,26,.72)', star: 'rgba(40,32,20,.9)', last: 'rgba(190,70,40,.9)' },
+      pieces: { shadow: 'rgba(35,22,8,.38)', black: ['#5a5d61', '#1d1f22', '#050506'], white: ['#ffffff', '#fafbfa', '#d2d4d5'], blackStroke: 'rgba(0,0,0,.42)', whiteStroke: 'rgba(120,124,128,.38)', blackHi: 'rgba(255,255,255,.16)', whiteHi: 'rgba(255,255,255,.5)', blackNum: 'rgba(255,255,255,.9)', whiteNum: 'rgba(45,45,48,.85)', blackDot: '#f2e4cb', whiteDot: '#9c5c22' },
+      win: 'rgba(201,138,66,.92)', winGlow: 'rgba(201,138,66,.8)'
+    },
+    ebony: {
+      name: '深夜黑檀', desc: '黑檀木色棋盘，金色刻线沉稳内敛',
+      board: { bg: ['#3c312a', '#251e19', '#15110f'], grain: '#8b6842', grainAlpha: .1, vignette: 'rgba(0,0,0,.5)', grid: 'rgba(216,185,132,.42)', border: 'rgba(232,202,148,.55)', coord: 'rgba(232,202,148,.66)', star: 'rgba(238,210,158,.82)', last: 'rgba(235,184,101,.9)' },
+      pieces: { shadow: 'rgba(0,0,0,.6)', black: ['#626c78', '#252c35', '#05080c'], white: ['#fffdf4', '#e9e3cf', '#b9af93'], blackStroke: 'rgba(0,0,0,.7)', whiteStroke: 'rgba(80,70,50,.55)', blackHi: 'rgba(180,210,255,.16)', whiteHi: 'rgba(255,255,255,.7)', blackNum: 'rgba(255,255,255,.9)', whiteNum: 'rgba(60,50,35,.85)', blackDot: '#e8c07a', whiteDot: '#7a5423' },
+      win: 'rgba(235,184,101,.95)', winGlow: 'rgba(235,184,101,.8)'
+    },
+    jade: {
+      name: '青玉竹林', desc: '竹青底盘配玉质棋子，清雅通透',
+      board: { bg: ['#dcead6', '#bed5b6', '#90ae8b'], grain: '#4f7a52', grainAlpha: .12, vignette: 'rgba(28,72,40,.16)', grid: 'rgba(34,70,42,.7)', border: 'rgba(28,60,35,.82)', coord: 'rgba(30,66,40,.72)', star: 'rgba(28,60,35,.86)', last: 'rgba(190,115,45,.88)' },
+      pieces: { shadow: 'rgba(22,50,28,.4)', black: ['#5f6769', '#252c2e', '#060909'], white: ['#ffffff', '#f4f7f1', '#cdd8c9'], blackStroke: 'rgba(0,0,0,.55)', whiteStroke: 'rgba(90,110,90,.5)', blackHi: 'rgba(220,255,225,.16)', whiteHi: 'rgba(255,255,255,.72)', blackNum: 'rgba(255,255,255,.9)', whiteNum: 'rgba(45,65,48,.85)', blackDot: '#d8eccf', whiteDot: '#6b8c5b' },
+      win: 'rgba(190,115,45,.92)', winGlow: 'rgba(190,115,45,.8)'
+    },
+    marble: {
+      name: '云石纹', desc: '冷白大理石纹路，黑白子对比鲜明',
+      board: { bg: ['#f7f7f5', '#e8e9e6', '#d5d8d6'], grain: '#9aa0a0', grainAlpha: .1, vignette: 'rgba(90,100,110,.12)', grid: 'rgba(60,70,80,.62)', border: 'rgba(50,60,70,.78)', coord: 'rgba(60,70,80,.7)', star: 'rgba(50,60,70,.85)', last: 'rgba(150,90,50,.85)' },
+      pieces: { shadow: 'rgba(60,70,80,.36)', black: ['#5b656d', '#20272d', '#05080b'], white: ['#ffffff', '#f7f7f7', '#d8d8d8'], blackStroke: 'rgba(0,0,0,.6)', whiteStroke: 'rgba(120,130,140,.5)', blackHi: 'rgba(255,255,255,.14)', whiteHi: 'rgba(255,255,255,.68)', blackNum: 'rgba(255,255,255,.9)', whiteNum: 'rgba(55,60,65,.85)', blackDot: '#e8eef2', whiteDot: '#8a6a52' },
+      win: 'rgba(120,130,145,.95)', winGlow: 'rgba(120,130,145,.8)'
+    },
+    maple: {
+      name: '枫叶暖木', desc: '红枫木暖色纹理，棋子温润哑光',
+      board: { bg: ['#f2c79b', '#e3a472', '#c47c45'], grain: '#9a4f22', grainAlpha: .14, vignette: 'rgba(120,45,10,.18)', grid: 'rgba(80,38,16,.76)', border: 'rgba(70,30,12,.86)', coord: 'rgba(90,45,20,.72)', star: 'rgba(70,30,12,.88)', last: 'rgba(90,45,20,.9)' },
+      pieces: { shadow: 'rgba(80,30,5,.4)', black: ['#6d645d', '#302a26', '#0a0807'], white: ['#fffaf0', '#f0e7d6', '#c9bca6'], blackStroke: 'rgba(0,0,0,.55)', whiteStroke: 'rgba(130,100,70,.5)', blackHi: 'rgba(255,235,205,.14)', whiteHi: 'rgba(255,255,255,.65)', blackNum: 'rgba(255,248,235,.9)', whiteNum: 'rgba(60,45,30,.85)', blackDot: '#f4e2c8', whiteDot: '#9a5b28' },
+      win: 'rgba(138,66,30,.94)', winGlow: 'rgba(138,66,30,.8)'
+    },
+    nebula: {
+      name: '深蓝星云', desc: '幽蓝棋盘与冷光棋子，夜色对弈',
+      board: { bg: ['#2e5075', '#1b3552', '#0c1b31'], grain: '#7aa8d6', grainAlpha: .1, vignette: 'rgba(0,5,20,.55)', grid: 'rgba(185,216,255,.4)', border: 'rgba(205,232,255,.56)', coord: 'rgba(205,232,255,.66)', star: 'rgba(225,242,255,.85)', last: 'rgba(255,200,110,.9)' },
+      pieces: { shadow: 'rgba(0,5,20,.6)', black: ['#5c7690', '#1e2e40', '#050a12'], white: ['#ffffff', '#e9f3ff', '#b6cde6'], blackStroke: 'rgba(0,0,0,.7)', whiteStroke: 'rgba(110,150,190,.5)', blackHi: 'rgba(150,210,255,.2)', whiteHi: 'rgba(255,255,255,.75)', blackNum: 'rgba(230,245,255,.92)', whiteNum: 'rgba(40,60,85,.9)', blackDot: '#9fd4ff', whiteDot: '#4a86b8' },
+      win: 'rgba(127,209,255,.95)', winGlow: 'rgba(127,209,255,.8)'
+    },
+    lizzie: {
+      name: 'Lizzie 原木', desc: 'Lizzie 官方原版榉木棋盘与立体棋子，原样照抄', texture: 'board', stoneTex: true,
+      board: { bg: ['#e6bf82', '#dfb476', '#d6a868'], grain: '#8b5a21', grainAlpha: 0, vignette: 'rgba(94,54,13,.10)', grid: 'rgba(70,48,24,.72)', border: 'rgba(54,35,15,.82)', coord: 'rgba(69,45,20,.72)', star: 'rgba(54,35,15,.88)', last: 'rgba(180,105,35,.9)' },
+      pieces: { shadow: 'rgba(30,18,6,.36)', black: ['#5a5d61', '#1d1f22', '#050506'], white: ['#ffffff', '#fafbfa', '#d2d4d5'], blackStroke: 'rgba(0,0,0,.35)', whiteStroke: 'rgba(120,124,128,.32)', blackHi: 'rgba(255,255,255,.14)', whiteHi: 'rgba(255,255,255,.5)', blackNum: 'rgba(255,255,255,.92)', whiteNum: 'rgba(45,45,48,.9)', blackDot: '#f2e4cb', whiteDot: '#9c5c22' },
+      win: 'rgba(201,138,66,.92)', winGlow: 'rgba(201,138,66,.8)'
+    },
+    // 榉木经典：经典木纹的浅色板与线条 + Lizzie 自然木纹纹理 + Lizzie 立体棋子。
+    // bg 用经典色板（供皮肤面板预览缩略图与贴图未就绪时的渐变兜底），底纹实际走调色贴图。
+    amber: {
+      name: '榉木经典', desc: '经典木纹浅色 + Lizzie 自然纹理 + 原版立体棋子', texture: 'boardClassic', stoneTex: true,
+      board: { bg: ['#e9cb8d', '#e3c17e', '#dbb06c'], grain: '#7a501c', grainAlpha: 0, vignette: 'rgba(120,80,24,.07)', grid: 'rgba(52,42,30,.82)', border: 'rgba(48,38,26,.88)', coord: 'rgba(62,46,26,.72)', star: 'rgba(40,32,20,.9)', last: 'rgba(190,70,40,.9)' },
+      pieces: { shadow: 'rgba(35,22,8,.38)', black: ['#5a5d61', '#1d1f22', '#050506'], white: ['#ffffff', '#fafbfa', '#d2d4d5'], blackStroke: 'rgba(0,0,0,.35)', whiteStroke: 'rgba(120,124,128,.32)', blackHi: 'rgba(255,255,255,.14)', whiteHi: 'rgba(255,255,255,.5)', blackNum: 'rgba(255,255,255,.92)', whiteNum: 'rgba(45,45,48,.9)', blackDot: '#f2e4cb', whiteDot: '#9c5c22' },
+      win: 'rgba(201,138,66,.92)', winGlow: 'rgba(201,138,66,.8)'
+    },
+    // Sabaki 默认皮肤：官方 board.png 木纹 + 官方黑白棋子 SVG + 官方落子声。
+    // 线色/边框/底色按 Shudan goban.css 的 CSS 变量原样搬（#F1B458 / #5E2E0C / #CA933A）。
+    sabaki: {
+      name: 'Sabaki 经典', desc: 'Sabaki 官方默认棋盘棋子与清脆落子声，原样照搬', texture: 'board', stoneTex: true, pool: 'sabaki', sabakiSound: true,
+      board: { bg: ['#f3bd66', '#f1b458', '#eaa949'], grain: '#5e2e0c', grainAlpha: 0, vignette: 'rgba(23,10,2,.05)', grid: 'rgba(94,46,12,.85)', border: '#ca933a', coord: 'rgba(94,46,12,.8)', star: 'rgba(94,46,12,.92)', last: 'rgba(190,70,40,.9)' },
+      pieces: { shadow: 'rgba(23,10,2,.4)', black: ['#636363', '#222222', '#0b0b0b'], white: ['#ffffff', '#e8eeff', '#c9d1ff'], blackStroke: 'rgba(0,0,0,.5)', whiteStroke: 'rgba(195,195,195,.9)', blackHi: 'rgba(255,255,255,.12)', whiteHi: 'rgba(255,255,255,.8)', blackNum: 'rgba(255,255,255,.92)', whiteNum: 'rgba(34,34,34,.9)', blackDot: '#f2e4cb', whiteDot: '#9c5c22' },
+      win: 'rgba(201,138,66,.92)', winGlow: 'rgba(201,138,66,.8)'
+    }
+  };
+  // Lizzie 贴图预加载：异步解码，加载完成后统一重绘所有棋盘。
+  // boardClassic = Lizzie 自然木纹重调成经典木纹浅色板，供「榉木经典」皮肤用。
+  const LZ_IMG = { board: null, boardClassic: null, black: null, white: null, ready: false };
+  (function loadLizzieTextures() {
+    const P = window.QJ_LIZZIE;
+    if (!P || !P.board) return;
+    const keys = ['board', 'boardClassic', 'black', 'white'].filter(k => P[k]);
+    let done = 0;
+    const step = () => { if (++done >= keys.length) { LZ_IMG.ready = true; if (typeof redraw === 'function') redraw(); } };
+    keys.forEach(k => {
+      const im = new Image();
+      im.onload = step; im.onerror = step;
+      im.src = P[k];
+      LZ_IMG[k] = im;
+    });
+  })();
+  // Sabaki 官方默认贴图（Shudan board.png + 黑白棋子 SVG），独立资源池。
+  const SK_IMG = { board: null, black: null, white: null, ready: false, sounds: [] };
+  (function loadSabakiTextures() {
+    const P = window.QJ_SABAKI;
+    if (!P || !P.board) return;
+    let done = 0;
+    const step = () => { if (++done >= 3) { SK_IMG.ready = true; if (typeof redraw === 'function') redraw(); } };
+    ['board', 'black', 'white'].forEach(k => {
+      const im = new Image();
+      im.onload = step; im.onerror = step;
+      im.src = P[k];
+      SK_IMG[k] = im;
+    });
+    // 落子声：5 个官方 mp3 预解码（data URI），播放时随机取一个，避免连着重复。
+    try {
+      (P.sounds || []).forEach(src => {
+        const a = new Audio(); a.preload = 'auto'; a.src = src; SK_IMG.sounds.push(a);
+      });
+    } catch (e) {}
+  })();
+  // 按主题返回贴图资源池：sabaki 用 SK_IMG，其余贴图皮肤用 LZ_IMG。
+  function skinPool(T) { return T.pool === 'sabaki' ? SK_IMG : LZ_IMG; }
+  const THEME_KEYS = Object.keys(BOARD_THEMES);
+  let boardThemeKey = 'lizzie';
+  try { boardThemeKey = localStorage.getItem('qj_board_theme') || 'lizzie'; } catch (e) {}
+  if (!BOARD_THEMES[boardThemeKey]) boardThemeKey = 'lizzie';
+  // 迁移：默认必须是 Lizzie 原木贴图。历史上多次出现「打开一次对、再打开又变老竖纹」——
+  // 根因是旧页面/旧脚本把 qj_board_theme 写回 classic 等旧值，而一次性迁移标记早已写过不再纠正。
+  // 新规则：只有用户「主动点过皮肤面板」（qj_theme_user_picked=1）才尊重其选择；
+  // 其余情况每个新构建号都无条件把主题纠正回 lizzie，杜绝旧缓存/旧脚本污染。
+  try {
+    const MIG_VER = '20261211-2250';
+    const userPicked = localStorage.getItem('qj_theme_user_picked') === '1';
+    if (!userPicked && localStorage.getItem('qj_theme_lizzie_v2') !== MIG_VER) {
+      boardThemeKey = 'lizzie';
+      localStorage.setItem('qj_board_theme', 'lizzie');
+      localStorage.setItem('qj_theme_lizzie_v2', MIG_VER);
+    }
+  } catch (e) {}
+  // ?theme=xxx 可临时强制主题（分享/验收用），只影响本次会话，不改本地偏好。
+  try {
+    const forced = new URLSearchParams(location.search).get('theme');
+    if (forced && BOARD_THEMES[forced]) boardThemeKey = forced;
+  } catch (e) {}
+  // 验收诊断：?diag=1 时把运行时主题/贴图状态写进 title，便于无控制台环境读取。
+  try {
+    if (new URLSearchParams(location.search).get('diag') === '1') {
+      setTimeout(() => {
+        const L = (typeof QJ_LIZZIE !== 'undefined' && window.QJ_LIZZIE) || {};
+        const SK = (typeof QJ_SABAKI !== 'undefined' && window.QJ_SABAKI) || {};
+        document.title = 'DIAG build=' + QJ_BUILD + ' theme=' + boardThemeKey +
+          ' lzReady=' + (typeof LZ_IMG !== 'undefined' && LZ_IMG.ready) +
+          ' skReady=' + (typeof SK_IMG !== 'undefined' && SK_IMG.ready) +
+          ' skSounds=' + (typeof SK_IMG !== 'undefined' && SK_IMG.sounds.length) +
+          ' assets=' + !!L.board + ' qjl=' + !!(window.QJ_LIZZIE) + ' qjs=' + !!SK.board +
+          ' coi=' + (typeof crossOriginIsolated !== 'undefined' ? crossOriginIsolated : 'na') +
+          ' sab=' + (typeof SharedArrayBuffer !== 'undefined');
+      }, 1500);
+    }
+  } catch (e) {}
+
   /* ---------------- 棋盘绘制 ---------------- */
+  // 真实棋子的「棋子本体」渲染：主题贴图或球体渐变 + 反光弧 + 描边 + 高光。
+  // 拆棋悬停变化复用同一函数，保证变化里的子和盘上已下的子外观完全一致（同尺寸、同材质）。
+  function anPaintStoneBody(ctx, x, y, R, c, useStoneTex, T, POOL) {
+    if (useStoneTex) {
+      ctx.shadowColor = T.pieces.shadow; ctx.shadowBlur = R * .3; ctx.shadowOffsetY = R * .14;
+      ctx.drawImage(c === B ? POOL.black : POOL.white, x - R, y - R, R * 2, R * 2);
+      ctx.shadowColor = 'transparent';
+    } else {
+      ctx.shadowColor = T.pieces.shadow; ctx.shadowBlur = R * .38; ctx.shadowOffsetY = R * .18;
+      ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2);
+      const g = ctx.createRadialGradient(x - R * .32, y - R * .38, R * .04, x + R * .05, y + R * .08, R * 1.15);
+      const shades = c === B ? T.pieces.black : T.pieces.white;
+      g.addColorStop(0, shades[0]); g.addColorStop(c === B ? .28 : .42, shades[1]); g.addColorStop(1, shades[2]);
+      ctx.fillStyle = g; ctx.fill();
+      ctx.shadowColor = 'transparent';
+      ctx.save();
+      ctx.beginPath(); ctx.arc(x, y, R * .985, 0, Math.PI * 2); ctx.clip();
+      const rim = ctx.createLinearGradient(x - R, y - R, x + R, y + R);
+      rim.addColorStop(0, 'rgba(255,255,255,0)'); rim.addColorStop(.58, 'rgba(255,255,255,0)');
+      rim.addColorStop(1, c === B ? 'rgba(120,126,134,.28)' : 'rgba(150,156,162,.34)');
+      ctx.fillStyle = rim; ctx.fillRect(x - R, y - R, R * 2, R * 2);
+      ctx.restore();
+      ctx.strokeStyle = c === B ? T.pieces.blackStroke : T.pieces.whiteStroke; ctx.lineWidth = .6; ctx.stroke();
+      ctx.save();
+      ctx.beginPath(); ctx.arc(x, y, R * .93, 0, Math.PI * 2); ctx.clip();
+      const hg = ctx.createRadialGradient(x - R * .34, y - R * .42, R * .02, x - R * .34, y - R * .42, R * .72);
+      const hi = c === B ? T.pieces.blackHi : T.pieces.whiteHi;
+      hg.addColorStop(0, hi); hg.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = hg; ctx.fillRect(x - R, y - R, R * 2, R * 2);
+      ctx.restore();
+    }
+  }
+
   function drawBoard(canvas, state, opt) {
     opt = opt || {};
     const rect = canvas.getBoundingClientRect();
     if (!rect.width || !rect.height || !isFinite(rect.width) || !isFinite(rect.height)) return;
     // 防御：异常布局下 rect 可能极大，限制画布物理尺寸避免超大位图
     const cssW = Math.min(rect.width, 1400), cssH = Math.min(rect.height, 1400);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
     canvas.width = Math.round(cssW * dpr); canvas.height = Math.round(cssH * dpr);
     const ctx = canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const S = Math.min(cssW, cssH), pad = S * 0.055, cell = (S - pad * 2) / (N - 1);
     const px = x => pad + x * cell, py = y => pad + y * cell;
+    const T = BOARD_THEMES[boardThemeKey] || BOARD_THEMES.classic;
     // 允许调用方覆盖悬停点与候选点（复盘摆棋盘复用棋盘绘制）。
     // pick 步骤的候选点直接画在棋盘上，用户点击棋盘即可选择，不再只依赖坐标按钮。
     const hov = Object.prototype.hasOwnProperty.call(opt, 'hover') ? opt.hover : hover;
@@ -177,24 +544,63 @@
     const cands = Object.prototype.hasOwnProperty.call(opt, 'candidates')
       ? opt.candidates : (pickMode ? (state.candidates || []) : pendingCandidates);
 
-    // 木质底纹
-    const wood = ctx.createLinearGradient(0, 0, S, S);
-    wood.addColorStop(0, '#efc98f'); wood.addColorStop(.45, '#e3b273'); wood.addColorStop(1, '#d29a55');
-    ctx.fillStyle = wood; ctx.fillRect(0, 0, S, S);
-    ctx.save(); ctx.globalAlpha = .13; ctx.strokeStyle = '#8b5a21'; ctx.lineWidth = Math.max(.5, S * .0012);
-    for (let i = 0; i < 34; i++) {
-      const y = (i / 34) * S + Math.sin(i * 2.1) * 2;
-      ctx.beginPath(); ctx.moveTo(0, y);
-      for (let x = 0; x <= S; x += 16) ctx.lineTo(x, y + Math.sin(x * .018 + i * 1.7) * (2 + (i % 4)));
-      ctx.stroke();
+    // 棋盘底纹（按皮肤切换）。贴图皮肤直接用木纹贴图铺满，纹理自然不规则。
+    // T.texture 指明用哪张贴图（board=Lizzie 原色 / boardClassic=Lizzie 纹理配经典浅色）。
+    const POOL = skinPool(T);
+    const texImg = T.texture ? POOL[T.texture] : null;
+    const lizzieBoard = texImg && POOL.ready && texImg.complete && texImg.naturalWidth;
+    if (lizzieBoard) {
+      ctx.drawImage(texImg, 0, 0, S, S);
+    } else {
+      const wood = ctx.createLinearGradient(0, 0, S, S);
+      wood.addColorStop(0, T.board.bg[0]); wood.addColorStop(.45, T.board.bg[1]); wood.addColorStop(1, T.board.bg[2]);
+      ctx.fillStyle = wood; ctx.fillRect(0, 0, S, S);
+    }
+    ctx.save(); ctx.globalAlpha = T.board.grainAlpha; ctx.strokeStyle = T.board.grain;
+    if (T.texture) {
+      // 贴图皮肤不再叠加程序化木纹。
+    } else if (T.board.grainMode === 'fine') {
+      // 竖向细密木纹：贴近实体榉木棋盘，纹理沿纵向、细而多、带轻微漂移与浓淡。
+      const lines = Math.max(90, Math.round(S / 5));
+      for (let i = 0; i < lines; i++) {
+        const baseX = (i / lines) * S;
+        ctx.lineWidth = Math.max(.35, S * (i % 9 === 0 ? .0009 : .00042));
+        ctx.globalAlpha = T.board.grainAlpha * (i % 9 === 0 ? .85 : (.28 + .5 * Math.abs(Math.sin(i * 1.31))));
+        ctx.beginPath();
+        for (let y = 0; y <= S; y += 14) {
+          const dx = Math.sin(y * .011 + i * .63) * S * .0016 + Math.sin(y * .003 + i * .17) * S * .001;
+          if (y === 0) ctx.moveTo(baseX + dx, y); else ctx.lineTo(baseX + dx, y);
+        }
+        ctx.stroke();
+      }
+      // 稀疏的横向年轮，增强木质天然感（不喧宾夺主）
+      ctx.globalAlpha = T.board.grainAlpha * .35;
+      ctx.lineWidth = Math.max(.4, S * .0007);
+      for (let j = 0; j < 5; j++) {
+        const y0 = ((j + 1) / 6) * S;
+        ctx.beginPath();
+        for (let x = 0; x <= S; x += 16) {
+          const dy = Math.sin(x * .006 + j * 2.3) * S * .004;
+          if (x === 0) ctx.moveTo(x, y0 + dy); else ctx.lineTo(x, y0 + dy);
+        }
+        ctx.stroke();
+      }
+    } else {
+      ctx.lineWidth = Math.max(.5, S * .0012);
+      for (let i = 0; i < 34; i++) {
+        const y = (i / 34) * S + Math.sin(i * 2.1) * 2;
+        ctx.beginPath(); ctx.moveTo(0, y);
+        for (let x = 0; x <= S; x += 16) ctx.lineTo(x, y + Math.sin(x * .018 + i * 1.7) * (2 + (i % 4)));
+        ctx.stroke();
+      }
     }
     ctx.restore();
     const vig = ctx.createRadialGradient(S / 2, S / 2, S * .2, S / 2, S / 2, S * .78);
-    vig.addColorStop(0, 'rgba(255,255,255,0)'); vig.addColorStop(1, 'rgba(94,54,13,.16)');
+    vig.addColorStop(0, 'rgba(255,255,255,0)'); vig.addColorStop(1, T.board.vignette);
     ctx.fillStyle = vig; ctx.fillRect(0, 0, S, S);
 
     // 网格与星位
-    ctx.strokeStyle = 'rgba(63,42,20,.78)'; ctx.lineWidth = Math.max(.8, S * .0016);
+    ctx.strokeStyle = T.board.grid; ctx.lineWidth = Math.max(.8, S * .0016);
     ctx.beginPath();
     for (let i = 0; i < N; i++) {
       ctx.moveTo(px(0), py(i)); ctx.lineTo(px(N - 1), py(i));
@@ -202,17 +608,17 @@
     }
     ctx.stroke();
     // 最外圈边线略粗，贴近实体棋盘观感
-    ctx.strokeStyle = 'rgba(54,35,15,.86)'; ctx.lineWidth = Math.max(1.2, S * .0025);
+    ctx.strokeStyle = T.board.border; ctx.lineWidth = Math.max(1.2, S * .0025);
     ctx.strokeRect(px(0), py(0), px(N - 1) - px(0), py(N - 1) - py(0));
     if (showCoords && !opt.hero) {
-      ctx.fillStyle = 'rgba(69,45,20,.7)'; ctx.font = Math.max(8, S * .018) + 'px system-ui';
+      ctx.fillStyle = T.board.coord; ctx.font = Math.max(8, S * .018) + 'px system-ui';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       for (let i = 0; i < N; i++) {
         ctx.fillText(String(G.coord(i, 0)).charAt(0), px(i), pad * .5);
         ctx.fillText(String(N - i), pad * .45, py(i));
       }
     }
-    ctx.fillStyle = 'rgba(54,35,15,.88)';
+    ctx.fillStyle = T.board.star;
     [[3, 3], [3, 11], [11, 3], [11, 11], [7, 7]].forEach(([x, y]) => {
       ctx.beginPath(); ctx.arc(px(x), py(y), Math.max(2.2, S * .0055), 0, Math.PI * 2); ctx.fill();
     });
@@ -220,7 +626,7 @@
     // 最后一手提示框
     if (state.lastMove && !opt.hero) {
       const { x, y } = state.lastMove, r = cell * .26;
-      ctx.strokeStyle = 'rgba(180,105,35,.85)'; ctx.lineWidth = Math.max(1.2, S * .0022);
+      ctx.strokeStyle = T.board.last; ctx.lineWidth = Math.max(1.2, S * .0022);
       ctx.strokeRect(px(x) - r, py(y) - r, r * 2, r * 2);
     }
 
@@ -233,27 +639,34 @@
 
     // 棋子
     const R = cell * .455;
+    const useStoneTex = !!(T.stoneTex && POOL.ready && POOL.black && POOL.white &&
+      POOL.black.complete && POOL.white.complete && POOL.black.naturalWidth && POOL.white.naturalWidth);
     for (const m of state.moves) {
       const x = px(m.x), y = py(m.y), c = m.color;
       ctx.save();
-      ctx.shadowColor = 'rgba(40,22,5,.42)'; ctx.shadowBlur = R * .38; ctx.shadowOffsetY = R * .18;
-      ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2);
-      const g = ctx.createRadialGradient(x - R * .36, y - R * .42, R * .06, x, y, R * 1.08);
-      if (c === B) { g.addColorStop(0, '#6d7278'); g.addColorStop(.35, '#34383d'); g.addColorStop(1, '#0b0e11'); }
-      else { g.addColorStop(0, '#ffffff'); g.addColorStop(.55, '#f2f2f2'); g.addColorStop(1, '#cfcfcf'); }
-      ctx.fillStyle = g; ctx.fill();
-      ctx.shadowColor = 'transparent';
-      ctx.strokeStyle = c === B ? 'rgba(0,0,0,.5)' : 'rgba(120,120,120,.45)'; ctx.lineWidth = .7; ctx.stroke();
-      ctx.beginPath(); ctx.ellipse(x - R * .3, y - R * .38, R * .35, R * .2, -.5, 0, Math.PI * 2);
-      ctx.fillStyle = c === B ? 'rgba(255,255,255,.13)' : 'rgba(255,255,255,.62)'; ctx.fill();
-      if ((opt.numbers || showNumbers) && !opt.hero) {
-        ctx.fillStyle = c === B ? 'rgba(255,255,255,.88)' : 'rgba(50,50,50,.82)';
-        ctx.font = '600 ' + Math.max(8, R * .72) + 'px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText(String(m.n), x, y + R * .04);
+      // 原版棋子贴图（Lizzie 蛤棋石 / Sabaki 官方 SVG）或球体渐变，统一走 anPaintStoneBody，
+      // 拆棋悬停变化复用同一实现，保证「变化的子」和「已下的子」外观逐像素一致。
+      anPaintStoneBody(ctx, x, y, R, c, useStoneTex, T, POOL);
+      // numbers 语义：true=强制显示，false=强制隐藏（压过全局 showNumbers），缺省=跟随全局开关。
+      const wantNums = opt.numbers === true || (opt.numbers === undefined && showNumbers);
+      if (wantNums && !opt.hero) {
+        ctx.fillStyle = c === B ? T.pieces.blackNum : T.pieces.whiteNum;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        if (opt.insight && m.winLabel) {
+          // 洞察复盘：手数上移，棋子下半部显示「下这一手的一方」的引擎胜率
+          // （行棋方视角）。没有胜率（开局/未算）的棋子保持原来居中样式。
+          ctx.font = '700 ' + Math.max(8, R * .6) + 'px system-ui';
+          ctx.fillText(String(m.n), x, y - R * .34);
+          ctx.font = '700 ' + Math.max(7, R * .56) + 'px system-ui';
+          ctx.fillText(m.winLabel, x, y + R * .4);
+        } else {
+          ctx.font = '600 ' + Math.max(8, R * .72) + 'px system-ui';
+          ctx.fillText(String(m.n), x, y + R * .04);
+        }
       }
       if (!opt.hero && state.lastMove && state.lastMove.x === m.x && state.lastMove.y === m.y) {
         ctx.beginPath(); ctx.arc(x, y, R * .19, 0, Math.PI * 2);
-        ctx.fillStyle = c === B ? '#f2e4cb' : '#9c5c22'; ctx.fill();
+        ctx.fillStyle = c === B ? T.pieces.blackDot : T.pieces.whiteDot; ctx.fill();
         ctx.lineWidth = 1; ctx.strokeStyle = c === B ? 'rgba(0,0,0,.4)' : 'rgba(255,255,255,.7)'; ctx.stroke();
       }
       ctx.restore();
@@ -261,8 +674,8 @@
 
     // 胜利连线
     if (state.winLine && state.winLine.length) {
-      ctx.save(); ctx.strokeStyle = 'rgba(201,138,66,.92)'; ctx.lineWidth = Math.max(2, cell * .075);
-      ctx.lineCap = 'round'; ctx.shadowColor = 'rgba(201,138,66,.8)'; ctx.shadowBlur = 10;
+      ctx.save(); ctx.strokeStyle = T.win; ctx.lineWidth = Math.max(2, cell * .075);
+      ctx.lineCap = 'round'; ctx.shadowColor = T.winGlow; ctx.shadowBlur = 10;
       ctx.beginPath();
       state.winLine.forEach((p, i) => i ? ctx.lineTo(px(p.x), py(p.y)) : ctx.moveTo(px(p.x), py(p.y)));
       ctx.stroke(); ctx.restore();
@@ -297,7 +710,7 @@
         let c = step && step.t === 'move' ? step.color : state.turn;
         ctx.save(); ctx.globalAlpha = .42;
         ctx.beginPath(); ctx.arc(px(hov.x), py(hov.y), R, 0, Math.PI * 2);
-        ctx.fillStyle = c === B ? '#171a1e' : '#ffffff'; ctx.fill();
+        ctx.fillStyle = c === B ? T.pieces.black[1] : T.pieces.white[0]; ctx.fill();
         ctx.restore();
       }
     }
@@ -311,7 +724,14 @@
       const entry = $('#insight-entry');
       if (entry && !entry.classList.contains('hidden')) setupRender();
       else if (insightMoves.length) insightRender();
+      // 视图刚显示时画布才有真实宽度，必须重绘一次，否则曲线按隐藏宽度画好后被拉伸压扁。
+      requestAnimationFrame(insightDrawCurve);
     }
+    if (!$('#view-puzzle').classList.contains('hidden')) puzzleRender();
+    // 手数/坐标/皮肤是全局设置：拆棋页与战绩复盘弹窗也必须跟着刷新，
+    // 否则在这些页面切换设置后棋盘不更新，看起来「开关没用」。
+    if (!$('#view-analysis').classList.contains('hidden') && typeof anDraw === 'function') anDraw();
+    if (!$('#replay-modal').classList.contains('hidden') && replayState) replayRender();
   }
 
   function drawHero() {
@@ -322,8 +742,1510 @@
     drawBoard(canvas, fake, { hero: true });
   }
 
+  function setBoardTheme(key) {
+    if (!BOARD_THEMES[key]) return;
+    boardThemeKey = key;
+    localStorage.setItem('qj_board_theme', key);
+    // 用户主动点选皮肤后，迁移逻辑不再覆盖其选择。
+    try { localStorage.setItem('qj_theme_user_picked', '1'); } catch (e) {}
+    redraw();
+    if (!$('#replay-modal').classList.contains('hidden') && replayState) replayRender();
+  }
+
+  // 统一棋盘设置条：手数/坐标/皮肤/音效。注入到每个 [data-pref-host] 容器，
+  // 所有按钮都带 data-board-pref，共用同一套委托逻辑（见 bindGlobal 的 click 委托）。
+  function buildBoardPrefBar() {
+    return '<button class="tool-chip" data-board-pref="numbers" title="显示/隐藏手数"><span class="chip-dot"></span>手数</button>' +
+      '<button class="tool-chip" data-board-pref="coords" title="显示/隐藏坐标"><span class="chip-dot"></span>坐标</button>' +
+      '<button class="tool-chip" data-board-pref="theme" title="切换棋盘皮肤"><span class="chip-dot"></span>皮肤</button>' +
+      '<button class="tool-chip" data-board-pref="sound" title="开启/关闭落子音效"><span class="chip-dot"></span>音效</button>';
+  }
+  function mountBoardPrefBars() {
+    $$('[data-pref-host]').forEach(host => {
+      if (host.getAttribute('data-pref-mounted') === '1') return;
+      host.innerHTML = buildBoardPrefBar();
+      host.setAttribute('data-pref-mounted', '1');
+    });
+    syncBoardPrefs();
+  }
+
+  // 同步所有棋盘设置按钮的开关外观：对局/拆棋/解题/洞察/复盘弹窗里同类按钮保持一致。
+  function syncBoardPrefs() {
+    const state = { numbers: showNumbers, coords: showCoords, sound: soundOn };
+    $$('[data-board-pref]').forEach(el => {
+      const pref = el.getAttribute('data-board-pref');
+      if (pref === 'theme') return;
+      const on = !!state[pref];
+      el.classList.toggle('active', on);
+      el.classList.toggle('sound-off', pref === 'sound' && !on);
+      el.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+
+  function openThemePicker() {
+    const modal = $('#theme-modal'), grid = $('#theme-grid');
+    if (!modal || !grid) return;
+    grid.innerHTML = THEME_KEYS.map(k => {
+      const t = BOARD_THEMES[k], active = k === boardThemeKey;
+      const bg = t.board.bg.join(',');
+      const previewStyle = 'background:linear-gradient(135deg,' + bg + ');--tgrid:' + t.board.grid;
+      const blackStyle = 'background:radial-gradient(circle at 32% 28%,' + t.pieces.black.join(',') + ')';
+      const whiteStyle = 'background:radial-gradient(circle at 32% 28%,' + t.pieces.white.join(',') + ')';
+      return '<button class="theme-item' + (active ? ' selected' : '') + '" data-theme="' + k + '">' +
+        '<span class="theme-preview-wrap" style="' + previewStyle + '">' +
+        '<b class="theme-stone b" style="' + blackStyle + '"></b>' +
+        '<b class="theme-stone w" style="' + whiteStyle + '"></b></span>' +
+        '<span class="theme-name">' + esc(t.name) + (active ? '<i>使用中</i>' : '') + '</span>' +
+        '<span class="theme-desc">' + esc(t.desc) + '</span></button>';
+    }).join('');
+    modal.classList.remove('hidden');
+    document.body.classList.add('modal-open');
+    grid.querySelectorAll('.theme-item').forEach(el => {
+      el.onclick = () => {
+        const key = el.dataset.theme;
+        setBoardTheme(key);
+        closeModal();
+        toast('已切换为「' + BOARD_THEMES[key].name + '」');
+      };
+    });
+    $('#theme-close').onclick = closeModal;
+  }
+
+  /* ================= 拆棋分析（#/analysis） =================
+   * 自由摆棋 + Rapfi 引擎实时分析。复用洞察的同一个 worker（含 40MB 权重缓存），
+   * 新增 analyze / analyze-stop / analyze-scan 命令；引擎事件由 analysisOnWorkerMessage
+   * 独立分发，带 token 校验，不影响洞察/解题/对局。
+   */
+  let anMoves = [];            // [{x,y,color}] 当前局面（黑先交替，可悔棋重做）
+  let anRedo = [];             // 悔棋后的重做栈
+  let anToken = 0;             // 分析请求 token（区分新旧搜索）
+  let anRunning = false;       // 分析/扫描进行中
+  let anMode = 'analysis';     // analysis | scan
+  let anStats = null;          // 最近一帧的引擎统计
+  let anCands = [];            // 最近一帧的候选 [{win,pv,...}]
+  let anScanPoints = [];       // 扫描全盘的每点胜率 [{x,y,win}]
+  let anSelCand = 0;           // 当前选中的候选下标（用于高亮变化图）
+  let anHover = null;          // 悬停交叉点
+  let anHoverCand = -1;        // 悬停命中的候选下标（-1 无）；Lizzie 式悬停变化用
+  let anHoverStep = 1;         // 悬停变化当前揭示到第几手（滚轮逐步展开，从 1 起）
+  let anHoverScan = null;      // 悬停命中的扫描点 {x,y,win}
+  let anFocus = null;          // 单点深算（「只分析此点」）：{x,y,color,pv,win,eval,depth}。非空时引擎把全部算力锁在该点后续变化上
+  let anCtxXy = null;          // 右键菜单针对的棋盘点 {x,y}
+  let anInited = false;
+  let anFirstFrameShown = false;   // 本轮分析是否已显示过首帧（首帧立即显示，之后显示节流）
+  let anLastPaintAt = 0;           // 上次显示层重绘时间（节流用）
+  const AN_PAINT_MS = 200;         // 分析过程中 UI 重绘最小间隔：数据照常每帧更新，显示最多 5 次/秒
+  function anThrottledRender() {
+    const force = !anFirstFrameShown; // 首帧强制立即显示
+    const now = Date.now();
+    if (!force && now - anLastPaintAt < AN_PAINT_MS) return;
+    anLastPaintAt = now;
+    anFirstFrameShown = true; // 首帧渲染完成后才置位，保证首帧一定 force 通过
+    anRender(); renderAnPV();
+  }
+
+  // ?diag=1 时在拆棋页顶部露出一行只读诊断值，便于直接核对 worker 是否真的进入搜索。
+  function anDiag(s) {
+    const el = $('#an-debug');
+    if (!el || !/[?&]diag=1(?:&|$)/.test(location.search)) return;
+    el.classList.remove('hidden');
+    el.value = String(s).slice(0, 180);
+    document.title = 'DIAG ' + el.value;
+  }
+
+  // 下一手颜色按「最后一手取反」而不是手数奇偶——插入黑子/白子后手数奇偶会被打破，
+  // 若仍用 %2 判断，插入一个黑子再落子就会错落成黑，整盘颜色全乱。
+  function anNextColor() { return anMoves.length && anMoves[anMoves.length - 1].color === W ? B : (anMoves.length && anMoves[anMoves.length - 1].color === B ? W : B); }
+  function anBoard() {
+    const b = new Int8Array(N * N);
+    for (const m of anMoves) b[m.y * N + m.x] = m.color;
+    return b;
+  }
+  function anRuleId() {
+    const key = $('#an-rule') ? $('#an-rule').value : 'freestyle';
+    return INSIGHT_RULE_ID[key] === undefined ? 0 : INSIGHT_RULE_ID[key];
+  }
+  // 拆棋分析线程/哈希：与棋力洞察同一套设备自检上限，用户在上限内自定义并持久化。
+  // 跨源隔离可用时线程上限=逻辑核心数（真正并行）；否则强制 1（单线程降级）。
+  function anCaps() {
+    const caps = (typeof detectInsightCaps === 'function')
+      ? (insightCaps || detectInsightCaps())
+      : (() => {
+        const cores = Math.max(1, Number(navigator.hardwareConcurrency) || 4);
+        const coi = typeof crossOriginIsolated !== 'undefined' ? !!crossOriginIsolated
+          : (typeof SharedArrayBuffer !== 'undefined');
+        const sab = typeof SharedArrayBuffer !== 'undefined';
+        const isolated = coi && sab;
+        const memGB = navigator.deviceMemory ? Number(navigator.deviceMemory)
+          : (performance.memory ? performance.memory.jsHeapSizeLimit / 1073741824 : 4);
+        return { cores, threadCap: isolated ? Math.max(1, Math.min(16, cores)) : 1,
+          hashCap: Math.max(256, Math.min(1536, Math.floor((Number(memGB) || 4) * 256))),
+          isolated: !!isolated, coi: !!coi, sab: !!sab, memGB: Number(memGB) || 4 };
+      })();
+    return caps;
+  }
+  function anClampThreads(v) { const caps = anCaps(), n = Math.round(Number(v)); return Math.max(1, Math.min(caps.threadCap, isFinite(n) ? n : 1)); }
+  function anClampHash(v) {
+    const caps = anCaps(), n = Math.round(Number(v) / 128) * 128;
+    return Math.max(128, Math.min(caps.hashCap, isFinite(n) && n > 0 ? n : 256));
+  }
+  function anFillPerformance() {
+    const caps = anCaps();
+    const tEl = $('#an-threads'), hEl = $('#an-hash'), cEl = $('#an-count');
+    // 分析点数：自定义 1–20，改完立即重画候选圈与候选列表，不用重新分析。
+    if (cEl) {
+      cEl.min = '1'; cEl.max = '20'; cEl.step = '1'; cEl.disabled = false;
+      const savedN = Number(localStorage.getItem('qj_analysis_count'));
+      cEl.value = String(clampNum(Number.isFinite(savedN) && savedN >= 1 ? savedN : 6, 1, 20, 6));
+      const applyN = () => {
+        cEl.value = String(clampNum(cEl.value, 1, 20, 6));
+        localStorage.setItem('qj_analysis_count', cEl.value);
+        if (anSelCand >= anCandCount()) anSelCand = 0;
+        anDraw(); renderAnCandidates();
+      };
+      cEl.onchange = applyN;
+      cEl.oninput = applyN;
+    }
+    if (tEl) {
+      tEl.min = '1'; tEl.max = String(caps.threadCap); tEl.step = '1'; tEl.disabled = false;
+      const saved = Number(localStorage.getItem('qj_analysis_threads'));
+      tEl.value = String(anClampThreads(Number.isFinite(saved) && saved >= 1 ? saved : Math.min(caps.threadCap, 4)));
+      tEl.onchange = () => {
+        tEl.value = String(anClampThreads(tEl.value));
+        localStorage.setItem('qj_analysis_threads', tEl.value);
+        anUpdateCapNote();
+      };
+    }
+    if (hEl) {
+      hEl.min = '128'; hEl.max = String(caps.hashCap); hEl.step = '128'; hEl.disabled = false;
+      const saved = Number(localStorage.getItem('qj_analysis_hash'));
+      hEl.value = String(anClampHash(Number.isFinite(saved) && saved >= 128 ? saved : Math.min(caps.hashCap, 512)));
+      hEl.onchange = () => {
+        hEl.value = String(anClampHash(hEl.value));
+        localStorage.setItem('qj_analysis_hash', hEl.value);
+        anUpdateCapNote();
+      };
+    }
+    anUpdateCapNote();
+  }
+  function anUpdateCapNote() {
+    const caps = anCaps(), note = $('#an-setting-note');
+    if (!note) return;
+    const t = $('#an-threads') ? $('#an-threads').value : '1';
+    const h = $('#an-hash') ? $('#an-hash').value : '256';
+    const why = caps.isolated
+      ? '跨源隔离与 SharedArrayBuffer 均可用，可多线程并行'
+      : (!caps.sab
+        ? '浏览器未提供 SharedArrayBuffer，WASM 线程无法创建（建议改用 Chrome / Edge 打开）'
+        : (!caps.coi ? '浏览器未形成跨源隔离，建议改用 Chrome / Edge 打开' : '当前环境不支持 WASM 线程'));
+    note.textContent = '自检：' + caps.cores + ' 核心 · 线程上限 ' + caps.threadCap +
+      '（' + (caps.isolated ? '已启用多线程' : '降级单线程') + '）' +
+      ' · 隔离 ' + (caps.coi ? '✓' : '✗') + ' / SAB ' + (caps.sab ? '✓' : '✗') +
+      ' · 哈希上限 ' + caps.hashCap + 'MB（设备约 ' + caps.memGB + 'GB）· 当前 ' + t + ' 线程 / ' + h + 'MB。' +
+      why + '。首次分析需下载引擎权重（多线程约 38MB / 单线程约 10MB），支持断点续传。改线程或哈希后请点「停止」再重新分析。';
+  }
+  function anOptions() {
+    const threadsEl = $('#an-threads'), hashEl = $('#an-hash');
+    const threads = threadsEl ? anClampThreads(threadsEl.value) : 1;
+    const hashMb = hashEl ? anClampHash(hashEl.value) : 256;
+    return { threads, hashMb, caution: 5, cutoff: 'movetime', nodesCap: 0, ttClear: 'game', strength: 100 };
+  }
+  function clampNum(v, lo, hi, def) { const n = Math.round(Number(v)); return isFinite(n) ? Math.max(lo, Math.min(hi, n)) : def; }
+  // 分析点数（棋盘上最多显示几个候选圈 + 候选条数）：用户可自定义 1–20，持久化。
+  function anCandCount() { const el = $('#an-count'); return clampNum(el ? el.value : 6, 1, 20, 6); }
+  // 候选圈第二行的评分文字：普通分带正负号，杀棋显示 +M12 / -M3，超长数字自动缩写。
+  function anScoreLabel(v) {
+    const raw = v == null ? '' : String(v).trim();
+    if (!raw || raw === '—' || raw === '-') return '';
+    const clean = raw.replace(/\s+/g, '');
+    const mate = /^([+-]?)M(\d+)$/i.exec(clean);
+    if (mate) return (mate[1] === '-' ? '-M' : '+M') + mate[2];
+    const n = parseFloat(clean);
+    if (!isFinite(n)) return '';
+    const abs = Math.abs(n);
+    if (abs >= 10000) return (n > 0 ? '+' : '-') + Math.round(abs / 1000) + 'k';
+    const txt = String(Math.round(n));
+    return (n > 0 ? '+' : '') + txt;
+  }
+  // Rapfi 的 INFO WINRATE / EVAL 是「当前行棋方」视角。拆棋页统一展示黑方绝对胜率，
+  // 因此轮到白棋时必须翻转；拿不到 WINRATE 时保持 null，界面显示「—」而不是伪造 50%。
+  function anBlackWin(w) {
+    if (w === null || w === undefined || !isFinite(Number(w))) return null;
+    const v = Math.max(0, Math.min(1, Number(w)));
+    return anMoves.length % 2 === 0 ? v : 1 - v;
+  }
+  function anWinText(w) {
+    const b = anBlackWin(w);
+    return b === null ? '—' : Math.round(b * 100) + '%';
+  }
+  // 当前行棋方：走完偶数手轮黑、奇数手轮白。胜率/分数都以「轮到方」为引擎原始视角。
+  function anSideName() { return anMoves.length % 2 === 0 ? '黑' : '白'; }
+  // 开局极早期（可摆奇/偶任意手数）：引擎对自由规则的先手优势会给出接近 100% 的极端值，
+  // 这是真实判断但极易被误读成「某一手必胜」。此阶段给出明确提示，不篡改数字。
+  function anIsOpening() { return anMoves.length <= 2; }
+  function anScoreBlack(v) {
+    if (anMoves.length % 2 === 0) return anScoreLabel(v);
+    const raw = String(v == null ? '' : v).trim();
+    if (!raw) return '';
+    const mate = /^([+-]?)M(\d+)$/i.exec(raw.replace(/\s+/g, ''));
+    if (mate) return (mate[1] === '-' ? '+M' : '-M') + mate[2];
+    const n = parseFloat(raw);
+    return isFinite(n) ? anScoreLabel(-n) : '';
+  }
+  // ===== 落子方视角（用户口径：每一手显示「下这手那一方」的胜率）=====
+  // 引擎 WINRATE/EVAL 是「轮到方（下一手）」视角；最后一手落子方与轮到方恰好相反，
+  // 故落子方视角胜率 = 1 - 引擎原始胜率，落子方视角分数 = -引擎原始分数。
+  // 例：黑1白1（2手），最后一手白 → 引擎 0.95 是轮黑胜率 → 白方胜率 1-0.95=5%。
+  // 空盘无落子方时退回引擎原始值（轮黑=黑视角），避免出现莫名其妙的数字。
+  function anMoverName() { return anMoves.length === 0 ? '黑' : (anMoves.length % 2 === 1 ? '黑' : '白'); }
+  function anMoverLabel() {
+    const n = anMoves.length;
+    return n === 0 ? '轮黑方' : ('第 ' + n + ' 手 · ' + anMoverName() + '方视角');
+  }
+  function anViewWin(w) {
+    if (w === null || w === undefined || !isFinite(Number(w))) return null;
+    const v = Math.max(0, Math.min(1, Number(w)));
+    return anMoves.length > 0 ? 1 - v : v;
+  }
+  function anViewWinText(w) {
+    const b = anViewWin(w);
+    return b === null ? '—' : Math.round(b * 100) + '%';
+  }
+  // 单点深算焦点手方视角：焦点手是「刚假设落下的那一手」，其落子方胜率 = 1 - 引擎原始win，
+  // 与真实手数奇偶无关（即使空棋盘右键分析，焦点手也是第 1 手黑）。
+  function anFocusWin(w) {
+    if (w === null || w === undefined || !isFinite(Number(w))) return null;
+    return Math.max(0, Math.min(1, 1 - Number(w)));
+  }
+  // 把引擎在「假设焦点手已落」局面下返回的对方视角候选，合成一条焦点变化线：
+  // pv 首点＝焦点手，其后是对方应手；win 翻回焦点手方视角；分数取反到同口径。
+  function anFocusCandsFrom(rawCands, focus) {
+    rawCands = rawCands || [];
+    if (!focus || !rawCands.length) return rawCands;
+    const top = rawCands[0];
+    const fp = { x: focus.x, y: focus.y };
+    const pv = [fp].concat((top.pv || []).filter(p => !(p.x === fp.x && p.y === fp.y)));
+    const fw = top.win == null ? null : anCandWin(1 - top.win);
+    return [{
+      idx: 0, x: fp.x, y: fp.y, focus: true, win: fw,
+      eval: anNegScore(top.eval), depth: top.depth || 0,
+      nodes: top.nodes || 0, nps: top.nps || 0, pv: pv
+    }];
+  }
+  function anNegScore(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s) return '';
+    const mate = /^([+-]?)M(\d+)$/i.exec(s.replace(/\s+/g, ''));
+    if (mate) return (mate[1] === '-' ? '+M' : '-M') + mate[2];
+    const n = parseFloat(s);
+    return isFinite(n) ? anScoreLabel(-n) : '';
+  }
+  function anViewScore(v) { return anMoves.length > 0 ? anNegScore(v) : anScoreLabel(v); }
+  // ===== 轮到方（下一手）视角：候选圈 / 扫描点 / 候选列表专用 =====
+  // 关键区别：大卡描述的是「刚下完的这一手」（落子方视角，见 anViewWin），
+  // 而候选点描述的是「轮到方如果落在这里会怎样」——它的落子方就是轮到方，
+  // 与引擎 WINRATE/EVAL 的原生视角完全一致，**不能再翻转**。
+  // 旧实现把 anViewWin 也套在候选上：黑 H8 之后轮白，白方候选点被翻成黑的 94%，
+  // 页面上就成了「白棋要走的这手胜率九十多」。
+  function anToMoveName() { return anMoves.length % 2 === 0 ? '黑' : '白'; }
+  function anToMoveOther() { return anMoves.length % 2 === 0 ? '白' : '黑'; }
+  function anCandWin(w) {
+    if (w === null || w === undefined || !isFinite(Number(w))) return null;
+    return Math.max(0, Math.min(1, Number(w)));
+  }
+  function anCandWinText(w) {
+    const v = anCandWin(w);
+    return v === null ? '—' : Math.round(v * 100) + '%';
+  }
+  // 候选胜率换回黑方视角只用于「扫描点」的配色（红=黑优、绿=黑劣），不用于显示数字。
+  function anCandBlackWin(w) {
+    const v = anCandWin(w);
+    if (v === null) return null;
+    return anMoves.length % 2 === 0 ? v : 1 - v;
+  }
+  // 候选 **次序配色**（参考 Meter-Gomoku calc 的 ANA 调色板）：
+  // 第 1 选青蓝、第 2 选绿、第 3 选黄绿，第 4 选起沿黄绿逐级变淡。
+  // 旧实现在圆内左上角叠一个带数字的小徽标表示第几选，数字会压住圈内的胜率；
+  // 现在去掉徽标，颜色本身就是次序（圆内只保留胜率 + 评分两行）。
+  const AN_CAND_PALETTE = [
+    { fill: 'rgba(0,194,201,.44)', ring: 'rgba(0,210,218,.98)', solid: 'rgb(0,190,198)' },
+    { fill: 'rgba(96,200,120,.40)', ring: 'rgba(110,214,134,.96)', solid: 'rgb(92,196,116)' },
+    { fill: 'rgba(196,216,86,.40)', ring: 'rgba(212,228,104,.96)', solid: 'rgb(196,214,92)' },
+    { fill: 'rgba(196,216,86,.30)', ring: 'rgba(212,228,104,.84)', solid: 'rgb(208,224,112)' },
+    { fill: 'rgba(196,216,86,.24)', ring: 'rgba(212,228,104,.74)', solid: 'rgb(215,229,134)' },
+    { fill: 'rgba(196,216,86,.20)', ring: 'rgba(212,228,104,.66)', solid: 'rgb(221,233,152)' },
+    { fill: 'rgba(196,216,86,.16)', ring: 'rgba(212,228,104,.58)', solid: 'rgb(226,236,168)' },
+    { fill: 'rgba(196,216,86,.13)', ring: 'rgba(212,228,104,.50)', solid: 'rgb(230,239,182)' }
+  ];
+  function anCandPalette(i) {
+    const P = AN_CAND_PALETTE;
+    return P[Math.max(0, Math.min(i | 0, P.length - 1))];
+  }
+  // 候选圈文字：浅色半透明底上用深墨字 + 白色描边晕（与 Meter 同款），木纹底上两级都读得清。
+  const AN_CAND_INK = '#0b2530';
+  // 胜率→颜色：颜色本身就是好坏信号，小屏不用堆文字也能读出强弱。
+  // 遵循站内红涨绿跌约定：偏红=黑方优势，偏绿=黑方劣势，近灰蓝=均势。
+  // 色相固定在红/绿两侧，只让饱和度随「偏离 50% 的程度」增大，
+  // 避免 HSL 从灰蓝线性插值到红色时穿过绿黄区间造成误读。
+  function anHeatColor(bw) {
+    const p = Math.max(0, Math.min(1, bw == null ? 0.5 : Number(bw) || 0.5));
+    const dev = Math.abs(p - 0.5) * 2;                 // 0 均势 → 1 极端
+    const hue = p >= 0.5 ? 2 : 146;                    // 优势红 / 劣势绿
+    const sat = 14 + dev * 66;                         // 近灰 → 鲜艳
+    const lit = 45 - dev * 4;                          // 优势略加深
+    return {
+      fill: 'hsla(' + hue + ',' + sat.toFixed(0) + '%,' + lit.toFixed(0) + '%,.94)',
+      ring: 'hsla(' + hue + ',' + Math.max(52, sat + 8).toFixed(0) + '%,25%,1)'
+    };
+  }
+
+  // 局面代码：A1–O15 连续无空格，或 x,y x,y（黑先白后交替）。
+  function anEncode() { return anMoves.map(m => String(G.coord(m.x, 0)).charAt(0) + (N - m.y)).join(''); }
+  function anDecode(text) {
+    text = String(text || '').trim();
+    if (!text) return null;
+    let moves = [];
+    const coordPairs = /(\d{1,2})\s*,\s*(\d{1,2})/g;
+    let mm;
+    while ((mm = coordPairs.exec(text)) !== null) {
+      const x = +mm[1], y = +mm[2];
+      if (x < 0 || y < 0 || x >= N || y >= N) return null;
+      moves.push({ x, y, color: moves.length % 2 === 0 ? B : W });
+    }
+    if (!moves.length) {
+      const clean = text.replace(/[\s,;]+/g, '').toUpperCase();
+      let i = 0;
+      while (i < clean.length) {
+        const col = clean.charAt(i);
+        if (col < 'A' || col > 'O') return null;
+        i++;
+        let num = '';
+        while (i < clean.length && clean.charAt(i) >= '0' && clean.charAt(i) <= '9') { num += clean.charAt(i); i++; }
+        if (!num) return null;
+        const row = +num;
+        if (row < 1 || row > N) return null;
+        moves.push({ x: col.charCodeAt(0) - 65, y: N - row, color: moves.length % 2 === 0 ? B : W });
+      }
+    }
+    // 校验落点唯一
+    const seen = new Set();
+    for (const m of moves) { const k = m.x + ',' + m.y; if (seen.has(k)) return null; seen.add(k); }
+    return moves;
+  }
+
+  function anDraw() {
+    const canvas = $('#analysis-board');
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const fake = { status: anMoves.length ? 'playing' : 'finished', moves: anMoves.map((m, i) => ({ ...m, n: i + 1 })), board: anBoard(), lastMove: anMoves.length ? anMoves[anMoves.length - 1] : null, winLine: null, flow: [], flowIndex: 0 };
+    // drawBoard 在 status==='playing' 时会调 G.currentStep(state)（读 state.flow[state.flowIndex]），
+    // 拆棋的 fake 没有真实对局流程，必须带空 flow，否则 currentStep 读 undefined.flow 抛错，棋盘整块空白。
+    // 候选圈全部由下方 drawBoard 之后的绘制统一完成（彩色大圆 + 胜率/评分）。
+    // 不再把候选传给底层 drawBoard——它会先画一个浅色小圈+编号，和新圈重叠发糊。
+    drawBoard(canvas, fake, { hover: anHover, candidates: [] });
+    // 在棋盘上叠加分析标注（drawBoard 每次重设画布，标注必须在其后绘制）
+    const ctx = canvas.getContext('2d');
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const S = Math.min(rect.width, rect.height), pad = S * 0.055, cell = (S - pad * 2) / (N - 1);
+    const px = x => pad + x * cell, py = y => pad + y * cell;
+    const R = cell * .455;
+    // 扫描模式：每个扫描点画半透明圆 + 胜率百分比
+    if (anMode === 'scan' && anScanPoints.length) {
+      for (const p of anScanPoints) {
+        const x = px(p.x), y = py(p.y);
+        // 扫描点＝「轮到方落在这里」的局面，落子方就是轮到方，直接用引擎原始胜率；
+        // 只有配色需要换回黑方视角（红=黑优）。
+        const pctLabel = anCandWinText(p.win);
+        const heat = anHeatColor(anCandBlackWin(p.win));
+        ctx.beginPath(); ctx.arc(x, y, R * .86, 0, Math.PI * 2);
+        ctx.fillStyle = heat.fill; ctx.fill();
+        ctx.strokeStyle = heat.ring;
+        ctx.lineWidth = Math.max(1, cell * .03); ctx.stroke();
+        ctx.fillStyle = '#fff';
+        ctx.font = '800 ' + Math.max(9, cell * .27) + 'px system-ui';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.lineWidth = 2.4; ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.strokeText(pctLabel, x, y);
+        ctx.fillText(pctLabel, x, y);
+      }
+    } else if (anCands.length) {
+      // 候选点：Meter 同款圆圈——圈内只放「胜率 + 评分」两行，不再叠排名小徽标；
+      // 次序改由颜色表示：第 1 选青蓝、第 2 选绿、第 3 选黄绿、第 4 选起同色系逐级变淡。
+      const nCand = anCandCount();
+      const placed = new Set(anMoves.map(m => m.x + ',' + m.y));
+      const drawnPts = new Set(); // 同一点只画一个圈：多候选共享首着时，旧实现会画两个圈叠成一坨
+      const shown = anCands.slice(0, nCand);
+      shown.forEach((c, i) => {
+        if (!c.pv || !c.pv[0]) return;
+        const p0 = c.pv[0];
+        const ptKey = p0.x + ',' + p0.y;
+        if (placed.has(ptKey)) return; // 不与已落棋子重叠
+        if (drawnPts.has(ptKey)) return; // 同点去重，避免圈圈相压
+        drawnPts.add(ptKey);
+        const x = px(p0.x), y = py(p0.y);
+        // 候选点的落子方就是「轮到方」：数字用引擎原始胜率（不再翻转），
+        // 颜色只表示次序（见 AN_CAND_PALETTE），不再兼作好坏热力。
+        const pctTxt = anCandWinText(c.win);
+        const pal = anCandPalette(i);
+        // 手机屏幕小：候选圈只显示胜率一个数字；桌面端保留「胜率 + 评分」两行。
+        const compact = document.documentElement.classList.contains('is-mobile');
+        // 圈半径收小到格距的 0.36（原 0.455，几乎占满整格）：相邻候选点的圈不再互相压。
+        const rad = cell * (compact ? 0.33 : 0.36);
+        // 选中候选加金色外圈（内衬一圈深色，木纹底上金圈边界更清楚）
+        if (i === anSelCand) {
+          ctx.beginPath(); ctx.arc(x, y, rad + Math.max(2.5, cell * .09), 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(120,74,12,.55)'; ctx.lineWidth = Math.max(3.4, cell * .095); ctx.stroke();
+          ctx.strokeStyle = 'rgba(255,214,90,.98)'; ctx.lineWidth = Math.max(2, cell * .055); ctx.stroke();
+        }
+        ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2);
+        ctx.fillStyle = pal.fill; ctx.fill();
+        ctx.strokeStyle = pal.ring; ctx.lineWidth = Math.max(1.4, cell * .045); ctx.stroke();
+        // 圈内文字＝浅底深墨字 + 白色描边晕（Meter 同款），木纹/深色皮肤上都读得清。
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.font = '800 ' + Math.max(compact ? 10 : 9, cell * (compact ? .27 : .25)) + 'px system-ui';
+        ctx.lineWidth = Math.max(2.4, cell * .085); ctx.strokeStyle = 'rgba(255,255,255,.92)';
+        ctx.strokeText(pctTxt, x, compact ? y : y - cell * .04);
+        ctx.fillStyle = AN_CAND_INK;
+        ctx.fillText(pctTxt, x, compact ? y : y - cell * .04);
+        if (!compact) {
+          // 第二行：引擎评分（Meter 里就是 "+34" 这一行）。
+          // 候选的落子方＝轮到方，引擎 EVAL 原生就是这个视角，直接用原始分数，不再取反。
+          const scoreTxt = anScoreLabel(c.eval);
+          if (scoreTxt) {
+            ctx.font = '700 ' + Math.max(7, cell * .16) + 'px system-ui';
+            ctx.lineWidth = Math.max(1.8, cell * .06); ctx.strokeStyle = 'rgba(255,255,255,.88)';
+            ctx.strokeText(scoreTxt, x, y + cell * .2);
+            ctx.fillStyle = 'rgba(18,48,58,.92)';
+            ctx.fillText(scoreTxt, x, y + cell * .2);
+          }
+        }
+      });
+      // 变化图只在下方「选中变化」卡片里按坐标顺序展示，棋盘上不再标后续手，
+      // 否则用户自定义的候选圈之外还会多出一串数字点，画面很乱。
+      if (anSelCand >= anCands.length) anSelCand = 0;
+    }
+    // ===== Lizzie 式悬停变化：悬停到某个候选/空点时，在盘上叠加它的后续变化序列 =====
+    // 数据完全复用引擎已算好的 anCands[i].pv，不额外发引擎请求，绝无并发竞态。
+    const hvCand = anHoverCand >= 0 ? anCands[anHoverCand] : null;
+    if (hvCand && hvCand.pv && hvCand.pv.length > 1) {
+      anDrawVariation(ctx, px, py, cell, hvCand.pv, anMoves.length, hvCand.win, anHoverStep);
+    } else if (anMode === 'scan' && anHoverScan) {
+      // 扫描模式悬停：在点上画一个放大的胜率气泡，直接读数
+      const hx = px(anHoverScan.x), hy = py(anHoverScan.y);
+      const br = cell * .46;
+      const heat = anHeatColor(anCandBlackWin(anHoverScan.win));
+      ctx.beginPath(); ctx.arc(hx, hy, br, 0, Math.PI * 2);
+      ctx.fillStyle = heat.fill; ctx.fill();
+      ctx.strokeStyle = heat.ring; ctx.lineWidth = Math.max(1.5, cell * .04); ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = '800 ' + Math.max(10, cell * .3) + 'px system-ui';
+      ctx.lineWidth = 2.6; ctx.strokeStyle = 'rgba(0,0,0,.6)';
+      const t = anCandWinText(anHoverScan.win);
+      ctx.strokeText(t, hx, hy); ctx.fillText(t, hx, hy);
+    }
+  }
+
+  // 在棋盘上画一条变着：与真实落子完全同款的棋子（同尺寸/同材质/同样式）+ 手数 + 连接虚线。
+  // pv[0] 是候选落点（轮到方），其后交替。滚轮逐步展开：只画前 step 手，最后揭示的一手带「刚落子」圆点，
+  // 让变化里的子和盘上已下的子看起来一模一样，按顺序一眼看清。
+  function anDrawVariation(ctx, px, py, cell, pv, baseLen, win, step) {
+    if (!pv || pv.length < 2) return;
+    const mover = baseLen % 2 === 0 ? B : W; // 轮到方＝这条变化首子的颜色
+    const R = cell * .455;                    // 与 drawBoard 的真实棋子同半径
+    const T = BOARD_THEMES[boardThemeKey] || BOARD_THEMES.classic;
+    const POOL = skinPool(T);
+    const useStoneTex = !!(T.stoneTex && POOL.ready && POOL.black && POOL.white &&
+      POOL.black.complete && POOL.white.complete && POOL.black.naturalWidth && POOL.white.naturalWidth);
+    const max = Math.min(pv.length, 19);
+    const shown = Math.max(1, Math.min(typeof step === 'number' ? step : max, max));
+    ctx.save();
+    // 连接虚线：沿已揭示的 PV 依序相连（未揭示的手不画，保持「逐步展开」的干净画面）
+    ctx.setLineDash([cell * .12, cell * .12]);
+    ctx.lineWidth = Math.max(1, cell * .028);
+    ctx.strokeStyle = 'rgba(214,58,47,.55)';
+    ctx.beginPath();
+    for (let i = 0; i < shown; i++) {
+      const x = px(pv[i].x), y = py(pv[i].y);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // 变着棋子：调用与真实落子同一个 anPaintStoneBody，外观逐像素一致（不再用半透明小棋子）
+    for (let i = 0; i < shown; i++) {
+      const p = pv[i], x = px(p.x), y = py(p.y);
+      const c = (mover === B ? (i % 2 === 0 ? B : W) : (i % 2 === 0 ? W : B));
+      ctx.save();
+      anPaintStoneBody(ctx, x, y, R, c, useStoneTex, T, POOL);
+      ctx.restore();
+      // 手数/胜率文字：与真实棋子上的手数同一位置和配色
+      ctx.save();
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = c === B ? T.pieces.blackNum : T.pieces.whiteNum;
+      const label = i === 0 ? anCandWinText(win) : String(i + 1);
+      ctx.font = '700 ' + Math.max(8, R * .66) + 'px system-ui';
+      ctx.fillText(label, x, y + R * .04);
+      ctx.restore();
+    }
+    // 刚揭示的那一手：和真实棋子「最后一手」同样的小圆点，突出滚轮走到哪一手
+    const last = pv[shown - 1], lx = px(last.x), ly = py(last.y);
+    const lc = (mover === B ? ((shown - 1) % 2 === 0 ? B : W) : ((shown - 1) % 2 === 0 ? W : B));
+    ctx.beginPath(); ctx.arc(lx, ly, R * .19, 0, Math.PI * 2);
+    ctx.fillStyle = lc === B ? T.pieces.blackDot : T.pieces.whiteDot; ctx.fill();
+    ctx.lineWidth = 1; ctx.strokeStyle = lc === B ? 'rgba(0,0,0,.4)' : 'rgba(255,255,255,.7)'; ctx.stroke();
+    ctx.restore();
+  }
+
+  function anMovesLabel() {
+    const n = anMoves.length;
+    return n + ' 手 · ' + (n % 2 === 0 ? '黑先' : '白先');
+  }
+  function anRender() {
+    const st = $('#analysis-status');
+    if (st) {
+      st.textContent = anRunning ? (anMode === 'scan' ? '扫描中…' : (anMode === 'focus' ? '单点深算中 · 算力集中一点…' : '分析中…'))
+        : (anFocus ? '单点深算已停 · 焦点线保留（落子/重开即退出）' : (insightBooted ? '引擎就绪 · 可分析' : (insightBootFailed ? '引擎加载失败' : '引擎待命 · 首次分析自动加载')));
+      st.classList.toggle('is-running', anRunning);
+    }
+    const pos = $('#an-pos'); if (pos) pos.textContent = anMovesLabel();
+    const undo = $('#an-undo'), redo = $('#an-redo');
+    if (undo) undo.disabled = anMoves.length === 0;
+    if (redo) redo.disabled = anRedo.length === 0;
+    const analyzeBtn = $('#an-analyze'), stopBtn = $('#an-stop');
+    if (analyzeBtn) analyzeBtn.disabled = anRunning;
+    if (stopBtn) stopBtn.disabled = !anRunning;
+    // 评估卡：一律用「落子方视角」——显示最后一手那一方的胜率（用户口径）。
+    // 引擎原始 WINRATE 是轮到方视角，落子方与轮到方相反，anViewWin 已翻好。
+    // 单点深算时「最后一手」是假设的焦点手，用 anFocusWin 翻到焦点手方视角。
+    const inFocus = !!anFocus;
+    const vWin = anStats ? (inFocus ? anFocusWin(anStats.win) : anViewWin(anStats.win)) : null;
+    const showWin = vWin === null ? 0.5 : vWin;
+    const pct = Math.round(showWin * 100);
+    const mName = inFocus ? (anFocus.color === B ? '黑' : '白') : anMoverName();
+    const otherName = mName === '黑' ? '白' : '黑';
+    const big = $('#an-eval-big'); if (big) big.textContent = (vWin === null ? '—' : pct + '%');
+    // 开局极端胜率：绝不藏数字（用户最恨「胜率变 —」），而是把「先手趋势、非实战胜率」
+    // 做成醒目常驻标注——标题栏直接标明、大数字挂角标、副标题给完整解释，三重提醒。
+    const opening = anIsOpening() && vWin !== null;
+    const sideLabel = $('#an-eval-side');
+    if (sideLabel) {
+      // 头部明确写出「第N手·X方视角」，一眼看清这个胜率属于最后一手落子方
+      // 单点深算时写「假设第N手 @坐标·X方视角」，强调这是假设手、不进棋谱。
+      sideLabel.textContent = inFocus
+        ? ('单点深算 · ' + G.coord(anFocus.x, anFocus.y) + ' · ' + mName + '方视角')
+        : (opening ? '先手趋势 · ' : '') + anMoverLabel();
+      sideLabel.classList.toggle('is-opening', opening && !inFocus);
+    }
+    if (big) big.classList.toggle('is-opening', opening);
+    const sub = $('#an-eval-sub');
+    if (sub) {
+      // 副标题同时说清两件事：这个数字属于刚下完那一手（落子方），以及现在轮到谁。
+      const toMove = inFocus ? otherName : anToMoveName();
+      sub.textContent = vWin === null ? '等待引擎胜率'
+        : (mName + ' ' + pct + '% · ' + otherName + ' ' + (100 - pct) + '%（轮到' + toMove + '方）'
+          + (inFocus ? '｜假设落子，不进棋谱' : (opening ? '｜开局先手趋势，非真实胜负概率' : '')));
+      sub.classList.toggle('is-opening', opening && !inFocus);
+    }
+    const fill = $('#an-eval-fill'); if (fill) fill.style.width = pct + '%';
+    const dep = $('#an-eval-depth'); if (dep) dep.textContent = anStats && anStats.depth ? String(anStats.depth) : '—';
+    const nodes = $('#an-eval-nodes'); if (nodes) nodes.textContent = anStats && anStats.nodes ? anStats.nodes.toLocaleString() : '—';
+    const timeEl = $('#an-eval-time'); if (timeEl) timeEl.textContent = anStats && anStats.time ? (anStats.time / 1000).toFixed(1) + 's' : '—';
+    const nps = $('#an-eval-nps'); if (nps) nps.textContent = anStats && anStats.nps ? anStats.nps.toLocaleString() : '—';
+    // 分数与胜率必须同口径：两者都用「落子方视角」。引擎 EVAL 是行棋方视角，
+    // anViewScore 取反到落子方视角，与上面的胜率方向一致，不再自相矛盾。
+    const score = $('#an-eval-score');
+    if (score) {
+      // 焦点模式：引擎分数是对方视角，取反到焦点手方（与胜率同口径）。
+      const sc = anStats && anStats.eval ? (inFocus ? anNegScore(anStats.eval) : anViewScore(anStats.eval)) : '';
+      score.textContent = sc ? '分数 ' + sc : '分数 —';
+    }
+    // 候选列表
+    renderAnCandidates();
+    anDraw();
+    rjSyncPly();
+  }
+  function renderAnCandidates() {
+    const box = $('#an-candidates'); if (!box) return;
+    // 标题动态写清「这是谁的胜率」，避免用户把轮到方的低胜率读成对方的数字
+    const meta = $('#an-cand-meta');
+    if (meta) meta.textContent = anFocus
+      ? ('单点深算 ' + G.coord(anFocus.x, anFocus.y) + ' · 算力集中这一条线（假设落子，不进棋谱）')
+      : ('轮到' + anToMoveName() + '方视角 · 点选候选可在棋盘查看变化');
+    if (anMode === 'scan' && anScanPoints.length) {
+      // 扫描点：数值是「轮到方落在这里的胜率」（＝引擎原始值），排序口径与显示一致
+      const bw = p => { const v = anCandWin(p.win); return v === null ? -1 : v; };
+      const sorted = anScanPoints.slice().sort((a, b) => bw(b) - bw(a)).slice(0, 8);
+      box.innerHTML = sorted.map((p, i) => '<button class="an-route-row' + (i === 0 ? ' is-sel' : '') + '" data-x="' + p.x + '" data-y="' + p.y + '"><span class="an-route-rank">' + (i + 1) + '</span><span class="an-route-moves"><span class="an-route-mv">' + G.coord(p.x, p.y) + '</span></span><span class="an-route-ev">' + anCandWinText(p.win) + '</span></button>').join('');
+    } else if (anCands.length) {
+      box.innerHTML = anCands.slice(0, anCandCount()).map((c, i) => {
+        if (!c.pv || !c.pv[0]) return '';
+        const moves = c.pv.slice(0, 12).map(p => '<span class="an-route-mv">' + G.coord(p.x, p.y) + '</span>').join('');
+        // 候选：落子方＝轮到方，胜率与分数都用引擎原生值，不再翻转（翻转会把白的候选写成黑的 94%）
+        const pct = anCandWinText(c.win);
+        const sc = anScoreLabel(c.eval);
+        // 序号圆点用与棋盘候选圈完全相同的次序颜色（青蓝→绿→黄绿→渐淡），两边对得上号
+        const pal = anCandPalette(i);
+        return '<button class="an-route-row' + (i === anSelCand ? ' is-sel' : '') + '" data-idx="' + i + '"><span class="an-route-rank" style="background:' + pal.solid + ';color:' + AN_CAND_INK + '">' + (i + 1) + '</span><span class="an-route-moves">' + moves + '</span><span class="an-route-ev">' + pct + (sc ? '<i class="an-route-score">' + sc + '</i>' : '') + '</span></button>';
+      }).join('');
+    } else {
+      box.innerHTML = '<div class="an-empty">点「计算分析」后显示引擎持续加深的多条变化图</div>';
+    }
+    box.querySelectorAll('.an-route-row').forEach(el => {
+      el.onclick = () => {
+        if (el.dataset.idx !== undefined) { anSelCand = +el.dataset.idx; anDraw(); renderAnCandidates(); renderAnPV(); }
+        else { // 扫描点：点击落子
+          anPlace(+el.dataset.x, +el.dataset.y);
+        }
+      };
+    });
+  }
+  function renderAnPV() {
+    const box = $('#an-pv'); if (!box) return;
+    // 悬停命中候选时预览它的变化（Lizzie 同款：鼠标扫过哪条就在卡片里显示哪条），
+    // 鼠标离开后回落到你点选的 anSelCand。
+    const idx = anHoverCand >= 0 ? anHoverCand : anSelCand;
+    const sel = anCands[idx];
+    if (sel && sel.pv && sel.pv.length) {
+      // 选中变化：候选的落子方是「轮到方」，胜率用引擎原始值，标签写清是谁的胜率
+      const tag = sel.focus ? ('单点深算 ' + G.coord(sel.x, sel.y))
+        : (anHoverCand >= 0 ? '悬停预览' : ('第 ' + (idx + 1) + ' 候选'));
+      const max = Math.min(sel.pv.length, 19);
+      const hovering = anHoverCand >= 0;
+      const revealN = hovering ? Math.min(anHoverStep, max) : max; // 非悬停（锁定候选）时整条都算已显示
+      const stepTxt = (hovering && sel.pv.length > 1)
+        ? ' · 滚轮展开 ' + revealN + '/' + max + ' 手' : '';
+      $('#an-pv-meta').textContent = tag + ' · 轮到' + anToMoveName() + '方 ' + anCandWinText(sel.win) + ' · ' + (sel.depth || 0) + ' 层' + stepTxt;
+      box.innerHTML = sel.pv.map((p, i) => {
+        if (i >= 19) return '';
+        const cls = 'an-pv-step' + (i === 0 ? ' is-first' : '') + (i < revealN ? ' is-shown' : '');
+        return '<span class="' + cls + '">' + G.coord(p.x, p.y) + '</span>';
+      }).join('<span class="an-pv-arrow">→</span>');
+    } else {
+      $('#an-pv-meta').textContent = '引擎主变化';
+      box.innerHTML = '<span class="an-empty">暂无变化图 · 悬停候选点可预览后续</span>';
+    }
+  }
+
+  function anPlace(x, y) {
+    if (x < 0 || y < 0 || x >= N || y >= N) return;
+    const b = anBoard();
+    if (b[y * N + x] !== G.E) return;
+    // 持续分析中落子：记住这个状态，清空旧结果后自动对新局面接着算（Meter 同款）。
+    const resume = anRunning && anMode === 'analysis';
+    anMoves.push({ x, y, color: anNextColor() });
+    anRedo = [];
+    anStopAnalysis();
+    try { playStone(anMoves[anMoves.length - 1].color); } catch (e) {}
+    anCands = []; anStats = null; anScanPoints = []; anSelCand = 0;
+    anRender(); renderAnPV();
+    if (resume) setTimeout(() => { anStartAnalyze(); }, 60);
+  }
+  // 局面切换（落子/悔棋/重做）后保持持续分析：Meter 同款，倒一步也对新局面接着算。
+  // 旧实现只在 anPlace 里做了 resume，anUndo/anRedoMove 直接停掉，用户「往后倒一步就停止分析」。
+  function anResumeAfterPositionChange() {
+    anCands = []; anStats = null; anScanPoints = []; anSelCand = 0;
+    anRender(); renderAnPV();
+    const seq = ++anResumeSeq;
+    setTimeout(() => { if (seq === anResumeSeq && anMode === 'analysis') anStartAnalyze(); }, 60);
+  }
+  let anResumeSeq = 0;
+  function anUndo() {
+    if (!anMoves.length) return;
+    const resume = anRunning && anMode === 'analysis';
+    anRedo.push(anMoves.pop());
+    anStopAnalysis();
+    if (resume) { anResumeAfterPositionChange(); return; }
+    anCands = []; anStats = null; anScanPoints = [];
+    anRender(); renderAnPV();
+  }
+  function anRedoMove() {
+    if (!anRedo.length) return;
+    const resume = anRunning && anMode === 'analysis';
+    anMoves.push(anRedo.pop());
+    anStopAnalysis();
+    if (resume) { anResumeAfterPositionChange(); return; }
+    anCands = []; anStats = null; anScanPoints = [];
+    anRender(); renderAnPV();
+  }
+  function anRestart() {
+    anStopAnalysis(); anMoves = []; anRedo = []; anCands = []; anStats = null; anScanPoints = []; anSelCand = 0;
+    anRender(); renderAnPV();
+  }
+  function anStopAnalysis() {
+    anResumeSeq++; // 作废尚未执行的「局面切换后续算」定时器
+    anClearFocus(); // 退出单点深算模式（落子/悔棋/重开/停分析都回到普通分析）
+    // 限时分析由引擎自己截止时，主线程 anRunning 已置 false，但 worker 里的
+    // anSession 可能仍 active 并继续推心跳帧；所以只要 worker 存在就发一次停止，
+    // worker 侧对无会话的停止请求会直接忽略，不会误伤洞察/AI。
+    if (insightWorker) {
+      try { insightWorker.postMessage({ cmd: 'analyze-stop', token: anToken }); } catch (e) {}
+    }
+    anRunning = false;
+    // 关键：立即作废当前 token。worker 处理 analyze-stop 时会先推一帧 analyze-done
+    // （携带旧 token + 旧局面的候选/胜率）。旧实现只改 anRunning、不改 token，
+    // 这一帧在 anPlace 清空候选之后异步到达，token 校验通过，旧局面的分析标注
+    // 又被画回棋盘——用户看到的就是「落下一子后仍停留在上一个局面的分析中」。
+    // 递增后该帧（以及残留心跳帧）会被 analysisOnWorkerMessage 直接丢弃。
+    anToken = ++insightToken;
+  }
+
+  function anEnsureEngineThen(cb) {
+    anDiag('ensure: booted=' + !!insightBooted + ' worker=' + !!insightWorker + ' failed=' + !!insightBootFailed);
+    if (insightBooted) { cb(); return; }
+    anPendingStart = cb;
+    if (!insightWorker) insightEnsureWorker();
+    else if (insightBootFailed) rebuildInsightWorker('拆棋分析重新加载引擎');
+    $('#analysis-status').textContent = insightBootFailed ? '引擎加载失败，正在重试…' : '首次使用正在加载引擎权重（约 38MB），就绪后自动开始…';
+  }
+  let anPendingStart = null;
+
+  function anStartAnalyze() {
+    anEnsureEngineThen(() => {
+      if (!insightWorker || !insightBooted) return;
+      // 空棋盘不再自动落天元：棋盘保持空盘，引擎对空盘会直接给出天元候选（走 anFallbackCandidates
+      // 的兜底候选），以「候选圈」形式显示，让用户自己决定要不要落子。
+      // 旧实现会自动替用户落一颗黑 H8，等于偷偷改了局面，用户很容易误以为是自己点的。
+      anMode = 'analysis';
+      anFirstFrameShown = false; // 新一轮：首帧立即显示，然后进入 200ms 显示节流
+      anLastPaintAt = 0;
+      anRunning = true; anCands = []; anStats = null; anScanPoints = []; anSelCand = 0;
+      anToken = ++insightToken;
+      // 「计算分析」始终持续分析（Meter 同款开关语义）：只有用户点停止/摆子才结束。
+      // 思考时间只约束「计算一手」和「扫描」，不再让分析几秒后自然停住。
+      const infinite = true;
+      const budget = clampNum($('#an-budget').value, 0.2, 600, 5) * 1000;
+      const count = clampNum($('#an-count').value, 1, 20, 5);
+      try {
+        insightWorker.postMessage({ cmd: 'analyze', token: anToken, mode: 'analysis', moves: anMoves, ruleId: anRuleId(), options: anOptions(), count, movetimeMs: infinite ? 0 : budget });
+        anDiag('sent analyze token=' + anToken + ' moves=' + anMoves.length + ' infinite=' + infinite);
+      } catch (e) { anRunning = false; anDiag('post analyze failed: ' + e.message); }
+      anRender(); renderAnPV();
+    });
+  }
+  function anStartScan() {
+    anEnsureEngineThen(() => {
+      if (!insightWorker || !insightBooted) return;
+      // 正在持续分析/上一轮扫描时先收手并让引擎确认空闲，否则扫描命令会被引擎吞掉，
+      // 表现就是「点了扫描半天没反应」。旧实现没有这一步。
+      anStopAnalysis();
+      // 空棋盘不再自动落天元：没有已落棋子就没有「待分析的上一手」，扫描直接提示先落子。
+      if (!anMoves.length) {
+        try { toast('棋盘还是空的：先落一手，再扫描其余点位的胜率'); } catch (e) {}
+        anRunning = false; anRender();
+        return;
+      }
+      anMode = 'scan'; anRunning = true; anScanPoints = []; anCands = []; anStats = null; anSelCand = 0;
+      anToken = ++insightToken;
+      const raw = clampNum($('#an-budget').value, 0.2, 600, 5) * 1000;
+      // 全盘扫描是单次 YXSEARCHDEFEND 多候选搜索：默认 1.5 秒足够全部候选点收敛；
+      // 过短（用户填 0.2s）也要给 0.6s 保底，避免只出浅层一帧。
+      const budget = Math.max(600, Math.min(1500, raw));
+      try {
+        insightWorker.postMessage({ cmd: 'analyze-scan', token: anToken, moves: anMoves, ruleId: anRuleId(), options: anOptions(), movetimeMs: budget });
+      } catch (e) { anRunning = false; }
+      anRender(); renderAnPV();
+    });
+  }
+  function anPlayOne() {
+    anEnsureEngineThen(() => {
+      if (!insightWorker || !insightBooted) return;
+      anRunning = true; anToken = ++insightToken;
+      anFirstFrameShown = false; anLastPaintAt = 0;
+      // 复用 analyze 限时搜索，done 时取一选落子
+      anMode = 'playone'; anCands = []; anStats = null;
+      const budget = clampNum($('#an-budget').value, 0.2, 600, 5) * 1000;
+      try {
+        insightWorker.postMessage({ cmd: 'analyze', token: anToken, mode: 'analysis', moves: anMoves, ruleId: anRuleId(), options: anOptions(), count: 3, movetimeMs: budget });
+      } catch (e) { anRunning = false; }
+      anRender();
+    });
+  }
+
+  /* ---------------- 棋谱库搜索（同一手数局面） ----------------
+   * 用户摆出局面 → 一键在 16.6 万局 RenjuNet 棋谱里找出「第 N 手局面完全相同」的对局。
+   * 68MB 棋谱库的下载/解析/索引/扫描全部放在独立 Worker（renju-search-worker.js），
+   * 不占用主线程，不影响棋盘交互与引擎分析。
+   * 两种口径可切换，默认逐手顺序（seq）：第 N 手的落子先后与用户摆的完全一致，
+   * 保证局面越深结果越少；「同盘面任意次序」（set）只看黑白落点集合，同色内重排也算。
+   */
+  let rjWorker = null;
+  let rjFallback = false;      // Worker 不可用时改在主线程检索，结果口径完全一致
+  let rjFallbackToken = 0;
+  let rjToken = 0;
+  const RJ_PAGE = 30;
+  let rjState = {
+    rows: [], total: 0, ply: 0, counts: null, capped: 0, elapsed: 0,
+    libTotal: 0, busy: false, err: '', shown: 0, sort: 'date', mode: 'seq', dirty: false, progress: ''
+  };
+
+  function rjShare() {
+    try { return new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) { return ''; }
+  }
+  function rjUseFallback(reason) {
+    rjFallback = true;
+    try { if (rjWorker) rjWorker.terminate(); } catch (e) {}
+    rjWorker = null;
+    rjFallbackToken = ++rjToken;
+    rjState.busy = true;
+    rjState.err = '';
+    rjState.progress = '检索线程不可用，已切换主线程继续检索…';
+    rjRender();
+    rjRunFallback({
+      cmd: 'search', token: rjFallbackToken,
+      moves: anMoves.map(m => ({ x: m.x, y: m.y, color: m.color })),
+      rule: $('#an-search-rule') ? $('#an-search-rule').value : '',
+      result: $('#an-search-result') ? $('#an-search-result').value : '',
+      minRating: clampNum($('#an-search-rating') ? $('#an-search-rating').value : 0, 0, 3000, 0),
+      sort: rjSortValue(), mode: rjModeValue(), maxRows: 2000
+    });
+  }
+  function rjRunFallback(msg) {
+    const run = window.__qjRenjuMainFallback;
+    if (typeof run !== 'function') { rjFail('棋谱库检索失败：检索线程不可用，且兜底脚本未载入'); return; }
+    try {
+      run(msg, m => {
+        if (m && m.token === rjFallbackToken) rjOnMessage(m);
+      });
+    } catch (e) { rjFail('棋谱库检索失败：' + (e && e.message ? e.message : e)); }
+  }
+  function rjEnsureWorker() {
+    if (rjFallback) return null;
+    if (rjWorker) return rjWorker;
+    const sc = rjShare();
+    let url = 'renju-search-worker.js?v=' + encodeURIComponent(QJ_BUILD);
+    if (sc) url += '&sharecode=' + encodeURIComponent(sc);
+    try { rjWorker = new Worker(url); } catch (e) { rjUseFallback('worker-new'); return null; }
+    rjWorker.onmessage = e => rjOnMessage(e.data || {});
+    rjWorker.onerror = e => {
+      // 脚本加载/网络被浏览器拦时，Worker 只给模糊的 Failed to fetch；
+      // 这里立刻换主线程重跑同一 token，用户不会看到红字。
+      rjUseFallback('worker-error');
+    };
+    return rjWorker;
+  }
+  function rjSortValue() {
+    const el = $('#an-search-sort');
+    return el && el.value === 'rating' ? 'rating' : 'date';
+  }
+  function rjModeValue() {
+    const el = $('#an-search-mode');
+    return el && el.value === 'set' ? 'set' : 'seq';
+  }
+  function rjSort(rows, sort) {
+    const byRating = sort === 'rating';
+    return (rows || []).slice().sort((a, b) => {
+      if (byRating) {
+        const ra = Math.max(a.blackRating || 0, a.whiteRating || 0);
+        const rb = Math.max(b.blackRating || 0, b.whiteRating || 0);
+        if (rb !== ra) return rb - ra;
+      }
+      const da = String(a.date || ''), db = String(b.date || '');
+      if (da !== db) return da < db ? 1 : -1;
+      return 0;
+    });
+  }
+  function rjProgressText(phase, done, total) {
+    if (phase === 'load') {
+      if (!total) return '正在载入棋谱库 ' + (done / 1048576).toFixed(1) + 'MB…';
+      const pct = Math.max(1, Math.min(99, Math.round(done / total * 100)));
+      return '正在载入棋谱库 ' + pct + '%（' + (done / 1048576).toFixed(1) + ' / ' + (total / 1048576).toFixed(1) + 'MB，仅首次）';
+    }
+    if (phase === 'parse') return '正在解析棋谱库（约 68MB）…';
+    if (phase === 'index') return '正在建立局面索引…' + (total ? ' ' + Math.round(done / total * 100) + '%' : '');
+    return '正在检索…';
+  }
+  function rjOnMessage(m) {
+    if (m.evt === 'progress') {
+      rjState.progress = rjProgressText(m.phase, m.done || 0, m.total || 0);
+      if (rjState.busy) rjRender();
+      return;
+    }
+    if (m.evt === 'ready') {
+      rjState.libTotal = m.total || rjState.libTotal;
+      if (rjState.busy && !rjState.rows.length) rjState.progress = '棋谱库已就绪（' + rjState.libTotal.toLocaleString() + ' 局），正在检索…';
+      if (rjState.busy) rjRender();
+      return;
+    }
+    if (m.evt === 'error') {
+      if (m.token && m.token !== rjToken) return;
+      // Worker 里 fetch 68MB 库失败时，主线程往往仍能取到同一 URL（缓存/权限差异）。
+      if (!rjFallback && /Failed to fetch|NetworkError|load failed/i.test(String(m.message || ''))) {
+        rjUseFallback('worker-fetch');
+        return;
+      }
+      rjFail('棋谱库检索失败：' + (m.message || '未知错误'));
+      return;
+    }
+    if (m.evt !== 'done' || m.token !== rjToken) return;
+    rjState.busy = false;
+    rjState.err = '';
+    rjState.total = m.total || 0;
+    rjState.ply = m.ply || anMoves.length;
+    rjState.counts = m.counts || { b: 0, w: 0, d: 0 };
+    rjState.capped = m.capped || 0;
+    rjState.elapsed = m.elapsed || 0;
+    rjState.libTotal = m.libTotal || rjState.libTotal;
+    rjState.rows = rjSort(m.rows || [], rjSortValue());
+    rjState.sort = rjSortValue();
+    rjState.mode = rjModeValue();
+    rjState.shown = Math.min(rjState.rows.length, RJ_PAGE);
+    rjState.dirty = false;
+    rjRender();
+  }
+  function rjFail(msg) {
+    rjState.busy = false;
+    rjState.err = String(msg || '检索失败');
+    rjRender();
+  }
+  function rjSearch() {
+    if (!anMoves.length) { toast('先在棋盘上摆出局面，再搜索棋谱库'); return; }
+    if (rjState.busy) return;
+    const w = rjEnsureWorker();
+    if (!w) return;
+    const rule = $('#an-search-rule') ? $('#an-search-rule').value : '';
+    const result = $('#an-search-result') ? $('#an-search-result').value : '';
+    const minRating = clampNum($('#an-search-rating') ? $('#an-search-rating').value : 0, 0, 3000, 0);
+    if ($('#an-search-rating')) $('#an-search-rating').value = String(minRating);
+    rjToken++;
+    rjState.busy = true; rjState.err = ''; rjState.rows = []; rjState.total = 0;
+    rjState.counts = null; rjState.capped = 0; rjState.shown = 0; rjState.dirty = false;
+    rjState.ply = anMoves.length; rjState.sort = rjSortValue(); rjState.mode = rjModeValue();
+    rjState.progress = '正在准备检索…';
+    rjRender();
+    if (!w) return; // rjUseFallback 已经启动主线程检索
+    try {
+      w.postMessage({
+        cmd: 'search', token: rjToken,
+        moves: anMoves.map(m => ({ x: m.x, y: m.y, color: m.color })),
+        rule: rule, result: result, minRating: minRating, sort: rjState.sort,
+        mode: rjModeValue(), maxRows: 2000
+      });
+    } catch (e) { rjUseFallback('postMessage'); return; }
+    try { localStorage.setItem('qj_search_rating', String(minRating)); } catch (e) {}
+  }
+  function rjRowHtml(g) {
+    const kind = libResultText(g);
+    const resCls = kind === '黑胜' ? 'is-b' : kind === '白胜' ? 'is-w' : 'is-d';
+    const bName = libCnName(g.black, g) || g.black || '—';
+    const wName = libCnName(g.white, g) || g.white || '—';
+    const meta = [g.date, libRuleName(g.rule), g.tournamentName].filter(Boolean).map(s => esc(String(s))).join(' · ');
+    const rating = libRating(g);
+    return '<div class="an-srow">' +
+      '<div class="an-srow-top">' +
+        '<span class="an-srow-dot is-b" title="黑方"></span><b title="' + esc(g.black || '') + '">' + esc(bName) + '</b>' +
+        '<span class="an-srow-vs">vs</span>' +
+        '<span class="an-srow-dot is-w" title="白方"></span><b title="' + esc(g.white || '') + '">' + esc(wName) + '</b>' +
+        '<span class="an-srow-res ' + resCls + '">' + esc(kind) + '</span>' +
+      '</div>' +
+      '<div class="an-srow-meta">' + (meta || '无日期 / 赛事信息') + '</div>' +
+      '<div class="an-srow-foot"><span>' + esc(rating || '无等级分') + '</span>' +
+        '<button class="an-srow-load" type="button" data-load="' + esc(String(g.id)) + '">载入拆棋</button>' +
+      '</div>' +
+      '</div>';
+  }
+  function rjRender() {
+    const stat = $('#an-search-stat'), list = $('#an-search-list'), moreWrap = $('#an-search-more-wrap');
+    const plyEl = $('#an-search-ply'), sub = $('#an-search-sub'), go = $('#an-search-go');
+    if (plyEl) plyEl.textContent = anMoves.length + ' 手';
+    if (go) go.disabled = rjState.busy || !anMoves.length;
+    if (sub) sub.textContent = '同手数局面匹配';
+    if (!stat || !list) return;
+    if (rjState.busy) {
+      stat.textContent = rjState.progress || '正在检索棋谱库…';
+      stat.classList.add('is-busy');
+      list.innerHTML = '<div class="an-search-empty is-loading"><i></i>正在检索 16 万局棋谱…</div>';
+      if (moreWrap) moreWrap.classList.add('hidden');
+      return;
+    }
+    stat.classList.remove('is-busy');
+    if (rjState.err) {
+      stat.textContent = rjState.err;
+      list.innerHTML = '<div class="an-search-empty is-err">' + esc(rjState.err) + '</div>';
+      if (moreWrap) moreWrap.classList.add('hidden');
+      return;
+    }
+    if (!rjState.ply) {
+      stat.textContent = anMoves.length
+        ? '点「搜索此局面」，只搜同一手数下完全相同的局面'
+        : '先在棋盘上摆出局面，再点「搜索此局面」';
+      list.innerHTML = '<div class="an-search-empty">' +
+        (anMoves.length ? '当前第 ' + anMoves.length + ' 手 · 规则与结果可按需筛选' : '也可先「载入对局」或输入局面代码') + '</div>';
+      if (moreWrap) moreWrap.classList.add('hidden');
+      return;
+    }
+    const c = rjState.counts || { b: 0, w: 0, d: 0 };
+    const modeTxt = (rjState.mode === 'set') ? '同盘面任意次序' : '逐手顺序';
+    let statTxt = '第 ' + rjState.ply + ' 手局面（' + modeTxt + '）· 共 ' + rjState.total.toLocaleString() + ' 局';
+    if (rjState.total) statTxt += ' · 黑胜 ' + c.b + ' / 白胜 ' + c.w + ' / 和 ' + c.d;
+    if (rjState.elapsed) statTxt += ' · ' + (rjState.elapsed / 1000).toFixed(2) + 's';
+    if (rjState.capped) statTxt += '（显示前 ' + rjState.rows.length + ' 局）';
+    if (rjState.dirty) statTxt += ' · 筛选条件已改，点搜索重新检索';
+    stat.textContent = statTxt;
+    stat.classList.toggle('is-stale', rjState.dirty || (rjState.ply !== anMoves.length));
+    if (!rjState.rows.length) {
+      list.innerHTML = '<div class="an-search-empty">第 ' + rjState.ply + ' 手没有出现这个局面。' +
+        '<br>棋谱库里 16 万局都没走到过这个局面；可以少摆几手再搜（手数必须相同）。</div>';
+      if (moreWrap) moreWrap.classList.add('hidden');
+      return;
+    }
+    const shown = rjState.rows.slice(0, rjState.shown || RJ_PAGE);
+    list.innerHTML = shown.map(rjRowHtml).join('');
+    if (moreWrap) moreWrap.classList.toggle('hidden', shown.length >= rjState.rows.length);
+    const moreBtn = $('#an-search-more');
+    if (moreBtn) moreBtn.textContent = '加载更多（还有 ' + (rjState.rows.length - shown.length) + ' 局）';
+  }
+  function rjLoadGame(id) {
+    const row = rjState.rows.find(r => String(r.id) === String(id));
+    if (!row) { toast('这条记录不在当前结果里，请重新搜索'); return; }
+    const lib = (typeof RenjuSearch !== 'undefined') ? RenjuSearch : (window.RenjuSearch || null);
+    const moves = lib && lib.decode ? lib.decode(row.code) : [];
+    if (!moves.length) { toast('这盘棋的棋谱为空，无法载入'); return; }
+    const ply = Math.max(1, Math.min(rjState.ply || anMoves.length, moves.length));
+    const resume = anRunning && anMode === 'analysis';
+    anStopAnalysis();
+    // 只载入到匹配手数：棋盘局面与用户摆的一模一样，不会跳走。
+    anMoves = moves.slice(0, ply).map(m => ({ x: m.x, y: m.y, color: m.color }));
+    // 后续真实手序放进重做栈（栈顶是下一手）：按「下一步」可沿这盘棋走完。
+    anRedo = moves.slice(ply).map(m => ({ x: m.x, y: m.y, color: m.color })).reverse();
+    anCands = []; anStats = null; anScanPoints = []; anSelCand = 0;
+    anRender(); renderAnPV();
+    const rest = moves.length - ply;
+    const bName = libCnName(row.black, row) || row.black || '黑方';
+    const wName = libCnName(row.white, row) || row.white || '白方';
+    toast('已载入 ' + bName + ' vs ' + wName + ' · 第 ' + ply + ' 手局面' + (rest ? '，后续 ' + rest + ' 手可点「下一步」走完' : ''));
+    if (resume) setTimeout(() => { if (anMode === 'analysis') anStartAnalyze(); }, 80);
+  }
+  let rjPlyCache = -1;
+  function rjSyncPly() {
+    if (rjPlyCache === anMoves.length) return;
+    rjPlyCache = anMoves.length;
+    const plyEl = $('#an-search-ply');
+    if (plyEl) plyEl.textContent = anMoves.length + ' 手';
+    const go = $('#an-search-go');
+    if (go) go.disabled = rjState.busy || !anMoves.length;
+    const stat = $('#an-search-stat');
+    if (stat && rjState.ply && !rjState.busy) stat.classList.toggle('is-stale', rjState.ply !== anMoves.length || rjState.dirty);
+  }
+  function rjInit() {
+    const ratingEl = $('#an-search-rating');
+    if (ratingEl && !ratingEl.dataset.inited) {
+      ratingEl.dataset.inited = '1';
+      let saved = 0;
+      try { saved = Number(localStorage.getItem('qj_search_rating')) || 0; } catch (e) {}
+      ratingEl.value = String(clampNum(saved, 0, 3000, 0));
+    }
+    rjRender();
+  }
+
+  // worker 事件独立分发（在 insightWorker.onmessage 顶部调用）
+  function analysisOnWorkerMessage(m) {
+    // 空闲握手内部事件不占用诊断标题，避免把刚完成的 scanboard-done 结果覆盖掉。
+    if (m.evt === 'analyze-idle') return;
+    if (m.evt==='__qj_bootstrap_ok' || m.evt==='booted' || m.evt==='bootfail' || m.evt==='workerfault' ||
+        (m.evt && m.evt.indexOf('analyze') === 0) || (m.evt && m.evt.indexOf('scanboard') === 0)) {
+      anDiag('msg ' + m.evt + ' token=' + (m.token == null ? '-' : m.token) +
+        ' cands=' + (m.candidates ? m.candidates.length : '-') +
+        ' pts=' + (m.points ? m.points.length : '-') +
+        ' depth=' + (m.stats ? m.stats.depth : (m.depth != null ? m.depth : '-')) +
+        ' book=' + (m.stats && m.stats.book ? 1 : 0) +
+        (m.multi == null ? '' : ' multi=' + (m.multi ? 1 : 0)) +
+        ' L=' + (m.linesLen == null ? '-' : m.linesLen) +
+        (m.tail && m.tail.length ? ' tail=' + String(m.tail[m.tail.length - 1]).slice(0, 40) : '') +
+        (m.bootTail && m.bootTail.length ? ' boot=' + String(m.bootTail[m.bootTail.length - 1]).slice(0, 40) : ' boot=NONE') +
+        ' real=' + (insightWorker && insightWorker._qjReal ? 1 : 0) +
+        ' want=' + (insightBootMulti ? 1 : 0) + ' allow=' + (insightAllowRealWorker ? 1 : 0) +
+        (m.message ? ' err=' + String(m.message).slice(0, 60) : '') +
+        (() => { const b = $('#qj-banner'); return (b && !b.hidden && b.textContent) ? ' BNR=' + String(b.textContent).slice(0, 60) : ''; })());
+    }
+    if (m.evt==='booted') {
+      if (anPendingStart) { const cb = anPendingStart; anPendingStart = null; setTimeout(() => { try { cb(); } catch (e) {} }, 40); }
+      return;
+    }
+    if (m.evt==='bootfail') {
+      // 脚本装载失败/多线程不可用时主线程会自动重建重试，保留挂起任务让 booted 后自动续上；
+      // 不可重试的失败（如资产下载失败）才清掉并显示错误。
+      const retryable = /装载失败|脚本加载失败/.test(m.message || '') || (insightAllowRealWorker && insightBootMulti);
+      const st = $('#analysis-status');
+      if (st) st.textContent = (retryable && anPendingStart) ? '引擎加载失败，正在重试…' : ('引擎加载失败：' + (m.message || ''));
+      if (!retryable) anPendingStart = null;
+      return;
+    }
+    if (['analyze-start', 'analyze-frame', 'analyze-done', 'analyze-fail', 'scanboard-progress', 'scanboard-done', 'scanboard-fail'].indexOf(m.evt) < 0) return;
+    if (m.token !== anToken) return;
+    if (m.evt === 'analyze-start') return;
+    if (m.evt === 'analyze-fail' || m.evt === 'scanboard-fail') {
+      anRunning = false;
+      $('#analysis-status').textContent = '分析失败：' + (m.message || '未知原因');
+      anRender(); return;
+    }
+    if (m.evt === 'scanboard-progress') {
+      if (anMode !== 'scan') return;
+      // 新协议每帧带当前已算出的全部扫描点：边算边画，不再等整轮结束才一次性铺图。
+      if (Array.isArray(m.points) && m.points.length) anScanPoints = m.points;
+      const st = $('#analysis-status');
+      if (st) st.textContent = '扫描中 ' + (anScanPoints.length || m.done || 0) + ' 个点' + (m.depth ? ' · 深度 ' + m.depth : '') + '…';
+      anDraw();
+      renderAnCandidates();
+      return;
+    }
+    if (m.evt === 'scanboard-done') {
+      if (anMode === 'scan') {
+        if (Array.isArray(m.points)) anScanPoints = m.points;
+        anRunning = false;
+        anRender(); renderAnPV();
+      }
+      return;
+    }
+    // analyze-frame / analyze-done
+    anStats = m.stats || anStats;
+    const rawCands = m.candidates || [];
+    // 单点深算（「只分析此点」）：引擎收到的是「假设焦点手已落」的局面，返回的候选是
+    // 对方应手、win/eval 是对方视角。这里合成一条焦点变化线并把胜率/分数翻回焦点手方
+    // （＝轮到方）视角，伪装成一条候选，从而复用候选圈/悬停/滚轮/变化卡的全部逻辑。
+    anCands = (anMode === 'focus') ? anFocusCandsFrom(rawCands, anFocus) : rawCands;
+    const isDone = m.evt === 'analyze-done';
+    if (isDone) {
+      anRunning = false;
+      if (anMode === 'playone' && anCands.length && anCands[0].pv && anCands[0].pv[0]) {
+        const p = anCands[0].pv[0];
+        if (anBoard()[p.y * N + p.x] === G.E) anPlace(p.x, p.y);
+      }
+      // 单点深算被 STOP 收尾时保留 focus 模式（棋盘仍显示焦点线），不要退回普通分析。
+      if (anMode !== 'focus') anMode = 'analysis';
+    }
+    // 引擎每帧都推数据：深度/节点/用时/速度一秒几十次写入 DOM，看得眼花。
+    // 数据层照常每帧更新（不丢最新结果）；显示层：结束帧立即渲染最终值，中间帧最多 5 次/秒。
+    if (isDone) { anFirstFrameShown = false; anRender(); renderAnPV(); }
+    else anThrottledRender();
+    // 定式/秒杀局面没有迭代过程，明确告诉用户引擎给了什么，避免被误认为没启动。
+    if (m.stats && m.stats.book && anCands.length && anCands[0].pv && anCands[0].pv[0]) {
+      const p = anCands[0].pv[0], st = $('#analysis-status');
+      if (st) st.textContent = '定式速算 · 引擎一手 ' + G.coord(p.x, p.y) + '（此局面无后续迭代）';
+    }
+  }
+
+  function analysisEnter() {
+    if (!anInited) {
+      anInited = true;
+      fillAnalysisRules();
+      bindAnalysisEvents();
+    }
+    anFillPerformance();
+    anRender(); renderAnPV();
+    rjInit();
+    requestAnimationFrame(anDraw);
+  }
+  function fillAnalysisRules() {
+    const sel = $('#an-rule'); if (!sel || sel.options.length) return;
+    sel.innerHTML = G.RULES.map(r => '<option value="' + r.key + '">' + r.name + '</option>').join('');
+    sel.value = 'freestyle';
+  }
+  // 悬停命中判定：优先命中候选圈首点，其次命中扫描点。返回是否命中（决定要不要重绘卡片）。
+  function anUpdateHover(x, y) {
+    const inBoard = x >= 0 && y >= 0 && x < N && y < N;
+    anHover = inBoard ? { x, y } : null;
+    let cand = -1, scan = null;
+    if (inBoard) {
+      const n = anCandCount();
+      const list = (anMode === 'scan' && anScanPoints.length) ? null : anCands;
+      if (list) {
+        const seen = new Set();
+        for (let i = 0; i < Math.min(n, list.length); i++) {
+          const c = list[i]; if (!c.pv || !c.pv[0]) continue;
+          const p0 = c.pv[0], k = p0.x + ',' + p0.y;
+          if (seen.has(k)) continue; seen.add(k);
+          if (p0.x === x && p0.y === y) { cand = i; break; }
+        }
+      }
+      if (anMode === 'scan' && anScanPoints.length) {
+        scan = anScanPoints.find(p => p.x === x && p.y === y) || null;
+      }
+    }
+    const changed = cand !== anHoverCand || (scan ? scan.x : -1) !== (anHoverScan ? anHoverScan.x : -1) || (scan ? scan.y : -1) !== (anHoverScan ? anHoverScan.y : -1);
+    anHoverCand = cand; anHoverScan = scan;
+    // 换了一条变化就从第一手重新揭示，避免停留在上一条的第 N 手造成误读
+    if (changed) anHoverStep = 1;
+    return changed;
+  }
+  function anClearHover() {
+    const changed = anHoverCand !== -1 || !!anHoverScan;
+    anHover = null; anHoverCand = -1; anHoverScan = null; anHoverStep = 1;
+    return changed;
+  }
+  // 滚轮逐步展开悬停变化：向下揭示下一手，向上退回上一手，到末/首手循环（Lizzie 同款）。
+  // 循环后永远有下一手可去，wheel 一律 preventDefault，绝不把页面往下拉。返回是否真的变了。
+  function anStepHover(deltaY) {
+    if (anHoverCand < 0) return false;
+    const cand = anCands[anHoverCand];
+    if (!cand || !cand.pv || cand.pv.length < 2) return false;
+    const max = Math.min(cand.pv.length, 19);
+    const dir = deltaY > 0 ? 1 : (deltaY < 0 ? -1 : 0);
+    if (!dir) return false;
+    // 循环：((step-1+dir) mod max + max) mod max + 1。max>=2 时每次必变，不会停在边界。
+    const next = ((anHoverStep - 1 + dir) % max + max) % max + 1;
+    if (next === anHoverStep) return false;
+    anHoverStep = next;
+    return true;
+  }
+
+  // 单点深算（Lizzie「只分析此点」）：把用户选的点当作「假设落子」加入发给引擎的局面，
+  // count=1 让引擎全部算力压在这一点的后续变化上。关键：不改 anMoves、不在真实棋盘落子，
+  // 因此可分析任意空点（含候选圈之外的点），随时悔棋/落子/重开即退出焦点模式回到普通分析。
+  function anAnalyzeFocus(x, y) {
+    if (x < 0 || y < 0 || x >= N || y >= N) return;
+    if (anBoard()[y * N + x] !== G.E) { toast('这个点已有棋子，换个空点再分析'); return; }
+    anEnsureEngineThen(() => {
+      if (!insightWorker || !insightBooted) return;
+      anStopAnalysis();               // 停掉正在进行的全盘分析，把算力让给单点
+      const color = anNextColor();
+      anFocus = { x, y, color };
+      anMode = 'focus'; anRunning = true;
+      anCands = []; anStats = null; anScanPoints = []; anSelCand = 0;
+      anFirstFrameShown = false; anLastPaintAt = 0;
+      anClearHover();
+      anToken = ++insightToken;
+      // 假设落子：把焦点手追加到局面末尾，规则/视角由它的颜色决定，引擎只算这一条线。
+      const moves = anMoves.concat([{ x, y, color }]);
+      try {
+        insightWorker.postMessage({
+          cmd: 'analyze', token: anToken, mode: 'focus', moves,
+          ruleId: anRuleId(), options: anOptions(), count: 1, movetimeMs: 0
+        });
+        anDiag('sent focus token=' + anToken + ' at ' + G.coord(x, y) + ' moves=' + moves.length);
+      } catch (e) { anRunning = false; anDiag('post focus failed: ' + e.message); }
+      anRender(); renderAnPV();
+      toast('集中算力分析 ' + G.coord(x, y) + '（假设落子，不进棋谱）');
+    });
+  }
+  function anClearFocus() { anFocus = null; if (anMode === 'focus') anMode = 'analysis'; }
+
+  // 指定颜色落子（右键菜单「插入黑子/白子」）。与 anPlace 的区别：颜色由用户指定，
+  // 不走 anNextColor——这正是摆局面/复盘拆招要的。落子后若正在分析则对新局面续算。
+  function anInsertStone(x, y, color) {
+    if (x < 0 || y < 0 || x >= N || y >= N) return;
+    if (anBoard()[y * N + x] !== G.E) { toast('这个点已有棋子'); return; }
+    const resume = anRunning && anMode === 'analysis';
+    anMoves.push({ x, y, color });
+    anRedo = [];
+    anStopAnalysis();
+    try { playStone(color); } catch (e) {}
+    anCands = []; anStats = null; anScanPoints = []; anSelCand = 0;
+    anClearHover();
+    anRender(); renderAnPV();
+    anHideCtxMenu();
+    if (resume) setTimeout(() => { anStartAnalyze(); }, 60);
+  }
+
+  // ---- 右键菜单 ----
+  const AN_CTX_ITEMS = [
+    { act: 'analyze-here', icon: '◎', label: '只分析此点', hint: '算力集中此点' },
+    { act: 'analyze-all', icon: '⊞', label: '分析所有点', hint: '全盘扫描胜率' },
+    { act: 'sep1', sep: true },
+    { act: 'insert-b', icon: '●', label: '插入黑子', hint: '' },
+    { act: 'insert-w', icon: '○', label: '插入白子', hint: '' },
+    { act: 'sep2', sep: true },
+    { act: 'toggle-numbers', icon: '1', label: '显示/隐藏手数', hint: '' },
+    { act: 'undo', icon: '↩', label: '上一手', hint: '' },
+    { act: 'redo', icon: '↪', label: '下一手', hint: '' },
+    { act: 'copy-code', icon: '⧉', label: '复制局面代码', hint: '' },
+    { act: 'restart', icon: '✕', label: '清空棋盘', hint: '' }
+  ];
+  function anBuildCtxMenu() {
+    const m = $('#an-ctx-menu'); if (!m) return;
+    m.innerHTML = AN_CTX_ITEMS.map(it => it.sep
+      ? '<div class="an-ctx-sep"></div>'
+      : '<button class="an-ctx-item" data-act="' + it.act + '"><span class="an-ctx-ico">' + it.icon + '</span><span class="an-ctx-label">' + it.label + '</span>' + (it.hint ? '<span class="an-ctx-hint">' + it.hint + '</span>' : '') + '</button>'
+    ).join('');
+  }
+  function anShowCtxMenu(x, y, clientX, clientY) {
+    const m = $('#an-ctx-menu'); if (!m) return;
+    anCtxXy = { x, y };
+    if (!m.children.length) anBuildCtxMenu();
+    m.classList.remove('hidden');
+    // 定位在视口内，靠近点击处但不越界
+    const r = m.getBoundingClientRect();
+    const left = Math.min(clientX, window.innerWidth - r.width - 8);
+    const top = Math.min(clientY, window.innerHeight - r.height - 8);
+    m.style.left = Math.max(4, left) + 'px';
+    m.style.top = Math.max(4, top) + 'px';
+  }
+  function anHideCtxMenu() {
+    const m = $('#an-ctx-menu'); if (m) m.classList.add('hidden');
+    anCtxXy = null;
+  }
+  function anCtxAction(act) {
+    const p = anCtxXy;
+    anHideCtxMenu();
+    if (act === 'analyze-here') {
+      if (!p) return;
+      // Lizzie「只分析此点」：无论是否在候选范围内，都把算力集中到这一点深算，
+      // 绝不落子（不改真实手序）。焦点手作为「假设落子」只进入引擎局面。
+      anAnalyzeFocus(p.x, p.y);
+      return;
+    }
+    if (act === 'analyze-all') { anStartScan(); return; }
+    if (act === 'insert-b') { if (p) anInsertStone(p.x, p.y, B); return; }
+    if (act === 'insert-w') { if (p) anInsertStone(p.x, p.y, W); return; }
+    if (act === 'toggle-numbers') {
+      // 独立的「手数」大按钮已从操作栏移除；棋盘下方全局设置条里的「手数」chip 仍是唯一开关，
+      // 右键菜单复用同一个开关（走 data-board-pref 委托），保证状态与其它视图同步。
+      const chip = document.querySelector('.an-board-shell [data-board-pref="numbers"]') || document.querySelector('[data-board-pref="numbers"]');
+      if (chip) chip.click();
+      return;
+    }
+    if (act === 'undo') { anUndo(); return; }
+    if (act === 'redo') { anRedoMove(); return; }
+    if (act === 'copy-code') {
+      const code = anEncode();
+      try { navigator.clipboard.writeText(code).then(() => toast('已复制：' + code)); }
+      catch (e) { toast('局面代码：' + code); }
+      return;
+    }
+    if (act === 'restart') { anRestart(); toast('棋盘已清空'); return; }
+  }
+
+  function bindAnalysisEvents() {
+    const canvas = $('#analysis-board');
+    if (canvas) {
+      const toXY = e => {
+        const rect = canvas.getBoundingClientRect();
+        const S = Math.min(rect.width, rect.height), pad = S * 0.055, cell = (S - pad * 2) / (N - 1);
+        const cx = e.clientX - rect.left, cy = e.clientY - rect.top;
+        return { x: Math.round((cx - pad) / cell), y: Math.round((cy - pad) / cell) };
+      };
+      // 棋盘点击一律落子——拆棋要能在引擎给的选点上直接走子（旧版拦截候选圈做「选中」，
+      // 导致点在候选圈上落不了子）。选候选看变化图用下方「分析路线」列表点选。
+      canvas.addEventListener('click', e => { anHideCtxMenu(); const p = toXY(e); anPlace(p.x, p.y); });
+      // 右键：弹出功能菜单（不再直接悔棋）
+      canvas.addEventListener('contextmenu', e => {
+        e.preventDefault();
+        const p = toXY(e);
+        anShowCtxMenu(p.x, p.y, e.clientX, e.clientY);
+      });
+      canvas.addEventListener('mousemove', e => {
+        const p = toXY(e);
+        if (anUpdateHover(p.x, p.y)) { anDraw(); renderAnPV(); }
+        else anDraw();
+      });
+      canvas.addEventListener('mouseleave', () => { if (anClearHover()) renderAnPV(); anDraw(); });
+      // 滚轮逐步展开悬停变化（Lizzie 同款）：命中候选时一律拦截页面滚动，变化到末手循环回首手。
+      canvas.addEventListener('wheel', e => {
+        if (anHoverCand < 0) return;              // 没命中候选就交给页面正常滚动
+        // 命中候选：无论 anStepHover 是否改变步数都拦截，页面绝不被拉下去。
+        e.preventDefault();
+        if (anStepHover(e.deltaY)) { anDraw(); renderAnPV(); }
+      }, { passive: false });
+      // 手机长按（500ms）弹右键菜单：记录触点，超时未移动则弹菜单，并阻止随后的 click 落子
+      let longTimer = null, longFired = false, touchStart = null;
+      canvas.addEventListener('touchstart', e => {
+        if (e.touches.length !== 1) return;
+        const t = e.touches[0], p = toXY(t);
+        touchStart = { x: t.clientX, y: t.clientY }; longFired = false;
+        clearTimeout(longTimer);
+        longTimer = setTimeout(() => {
+          longFired = true;
+          anShowCtxMenu(p.x, p.y, t.clientX, t.clientY);
+        }, 500);
+      }, { passive: true });
+      canvas.addEventListener('touchmove', e => {
+        if (!touchStart || !e.touches.length) return;
+        const t = e.touches[0];
+        if (Math.abs(t.clientX - touchStart.x) > 12 || Math.abs(t.clientY - touchStart.y) > 12) { clearTimeout(longTimer); longFired = false; }
+      }, { passive: true });
+      canvas.addEventListener('touchend', e => {
+        clearTimeout(longTimer);
+        if (longFired) { e.preventDefault(); longFired = false; }
+      }, { passive: false });
+    }
+    // 菜单事件（document 级委托，避免绑定失效）
+    const menu = $('#an-ctx-menu');
+    if (menu) {
+      menu.addEventListener('click', e => {
+        const btn = e.target.closest('.an-ctx-item');
+        if (btn) { e.stopPropagation(); anCtxAction(btn.dataset.act); }
+      });
+    }
+    document.addEventListener('click', e => {
+      if (menu && !menu.classList.contains('hidden') && !menu.contains(e.target)) anHideCtxMenu();
+    }, true);
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') anHideCtxMenu(); });
+    const bind = (id, fn) => { const el = $('#' + id); if (el) el.onclick = fn; };
+    bind('an-undo', anUndo); bind('an-redo', anRedoMove); bind('an-restart', anRestart);
+    // 手数开关：走全局 data-board-pref 委托（与对局/解题/复盘共用同一 showNumbers），
+    // 这里只保证绑定分析事件时 active 状态是最新的，不再单独 onclick（否则一次点击切两次）。
+    syncBoardPrefs();
+    bind('an-analyze', anStartAnalyze); bind('an-stop', () => { anStopAnalysis(); anRender(); });
+    bind('an-scan', anStartScan); bind('an-play-one', anPlayOne);
+    bind('an-load-current', () => {
+      const src = (game && game.moves && game.moves.length) ? game.moves : null;
+      if (!src) { toast('当前没有对局棋谱可载入'); return; }
+      anMoves = src.map(m => ({ x: m.x, y: m.y, color: m.color }));
+      anRedo = []; anStopAnalysis(); anCands = []; anStats = null; anScanPoints = [];
+      anRender(); renderAnPV(); toast('已载入 ' + anMoves.length + ' 手');
+    });
+    bind('an-code-toggle', () => { const b = $('#an-code-box'); if (b) b.classList.toggle('hidden'); });
+    bind('an-code-load', () => {
+      const moves = anDecode($('#an-code-input').value);
+      const msg = $('#an-code-msg');
+      if (!moves) { if (msg) msg.textContent = '局面代码无法识别'; return; }
+      anMoves = moves; anRedo = []; anStopAnalysis(); anCands = []; anStats = null; anScanPoints = [];
+      if (msg) msg.textContent = '已载入 ' + moves.length + ' 手';
+      anRender(); renderAnPV();
+    });
+    bind('an-code-copy', () => {
+      const code = anEncode(), msg = $('#an-code-msg');
+      try { navigator.clipboard.writeText(code).then(() => { if (msg) msg.textContent = '已复制：' + code; }); }
+      catch (e) { if (msg) msg.textContent = '请手动复制：' + code; }
+    });
+    const inf = $('#an-infinite');
+    if (inf) inf.onchange = () => { const b = $('#an-budget'); if (b) b.disabled = inf.checked; };
+    const ruleSel = $('#an-rule');
+    if (ruleSel) ruleSel.onchange = () => { anStopAnalysis(); anCands = []; anStats = null; anScanPoints = []; anRender(); renderAnPV(); };
+    // 棋谱库搜索：一键检索同手数局面；结果行可「载入拆棋」按真实后续走完。
+    bind('an-search-go', rjSearch);
+    const searchList = $('#an-search-list');
+    if (searchList) {
+      searchList.addEventListener('click', e => {
+        const btn = e.target.closest('[data-load]');
+        if (btn) rjLoadGame(btn.dataset.load);
+      });
+    }
+    bind('an-search-more', () => {
+      rjState.shown = Math.min(rjState.rows.length, (rjState.shown || RJ_PAGE) + RJ_PAGE);
+      rjRender();
+    });
+    ['an-search-rule', 'an-search-result', 'an-search-rating', 'an-search-mode'].forEach(id => {
+      const el = $('#' + id);
+      if (el) el.onchange = () => { rjState.dirty = true; rjRender(); };
+    });
+    bind('an-search-sort', () => {
+      rjState.sort = rjSortValue();
+      rjState.rows = rjSort(rjState.rows, rjState.sort);
+      rjState.shown = Math.min(rjState.rows.length, Math.max(rjState.shown || RJ_PAGE, RJ_PAGE));
+      rjRender();
+    });
+    window.addEventListener('resize', () => { if (!$('#view-analysis').classList.contains('hidden')) anDraw(); });
+  }
+
   /* ---------------- 首页 / 规则页 ---------------- */
+  // 房间自动过期清理：房间表按「容量×时长」持续扣云服务资源点，废弃房间不删会一直累积。
+  // 每天最多清一次（localStorage 记日期），只删超过 2 天没心跳的房间（RLS 还限制只能删 1 天以上的），
+  // 活跃对局有持续心跳、updated_at 很新，绝不会被误删。失败静默，绝不阻塞首页。
+  const ROOM_CLEAN_KEY = 'qj_room_clean_date';
+  function cleanupStaleRooms() {
+    if (!cloudReady) return;
+    const now = new Date();
+    const today = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+    try { if (localStorage.getItem(ROOM_CLEAN_KEY) === today) return; } catch (e) {}
+    const cutoff = new Date(Date.now() - 2 * 24 * 3600 * 1000).toISOString();
+    // 先写标记再发请求：即使请求失败，也不让每天反复重试白耗调用点；明天自然会再试。
+    try { localStorage.setItem(ROOM_CLEAN_KEY, today); } catch (e) {}
+    try {
+      cloud.database.from('rooms').delete().lt('updated_at', cutoff).then(() => {}, () => {});
+    } catch (e) {}
+  }
   function renderHome() {
+    cleanupStaleRooms();
     $('#rule-grid').innerHTML = G.RULES.map(r =>
       '<button class="rule-card" data-rule="' + r.key + '"><div class="rc-top"><span class="rc-icon">' + r.icon + '</span><span class="rc-tag">' + r.tag + '</span></div><h3>' + r.name + '</h3><p>' + r.short + '</p></button>').join('');
     $$('.rule-card').forEach(el => el.onclick = () => {
@@ -332,17 +2254,37 @@
       window.history.replaceState(null, '', location.pathname + location.search + '#/local/' + rule);
     });
     $('#rules-detail').innerHTML = G.RULES.map(r =>
-      '<div class="rule-detail-card"><h3>' + r.name + '<span class="detail-tag">' + (r.group === 'renju' ? '有禁手' : '无禁手') + '</span></h3><ol>' + r.detail.map(d => '<li>' + d + '</li>').join('') + '</ol></div>').join('');
+      '<div class="rule-detail-card"><h3>' + r.name + '<span class="detail-tag">' + (r.group === 'renju' || r.key === 'forbidden' ? '有禁手' : '无禁手') + '</span></h3><ol>' + r.detail.map(d => '<li>' + d + '</li>').join('') + '</ol></div>').join('');
     drawHero();
   }
 
   /* ---------------- 路由 ---------------- */
-  // 直接打开站点（或刷新带 #/insight 的旧地址）一律先落到首页，
-  // 只有带明确分享目标的链接（房间 / 对局 / 本地开局等）才直达对应页面。
+  // 首次打开一律落首页：房间/对局/本地规则这类明确分享链接仍直达目标，
+  // 但残留的 #/insight、#/records 等会把入口带偏，统一规范化为 #/home。
+  // 注意：外层有走子历史变量 history，浏览器 API 必须显式写 window.history。
   function initialRoute() {
-    const h = String(location.hash || '').replace(/^#\/?/, '').split('/')[0];
-    if (!h || h === 'home' || h === 'insight') {
-      if (h === 'insight') history.replaceState(null, '', location.pathname + location.search + '#/home');
+    const parts = String(location.hash || '').replace(/^#\/?/, '').split('/').filter(Boolean);
+    const head = parts[0] || '';
+    // analysis 也纳入深链白名单：拆棋页用户常刷新/分享当前局面，若被规范化回首页会丢失分析现场。
+    const keepDeepLink = ['room', 'game', 'local', 'ai', 'insight', 'analysis'].includes(head);
+    // 明确的分享/对局链接：新会话首次打开也直达目标（房间邀请、对局深链必须尊重）。
+    const shareDeepLink = ['room', 'game', 'local', 'ai'].includes(head);
+    // 会话首次落地标记：用 sessionStorage（刷新保留、新标签/新会话重置）。
+    // 首次打开一律进首页、清掉浏览器残留的 #/insight、#/analysis 等；
+    // 而用户在同一会话内刷新洞察/拆棋（landed=true）时仍走深链恢复现场，两者不冲突。
+    let landed = false;
+    try { landed = sessionStorage.getItem('qj_landed') === '1'; } catch (e) {}
+    try { sessionStorage.setItem('qj_landed', '1'); } catch (e) {}
+    if (!landed && !shareDeepLink) {
+      if (location.hash && location.hash !== '#/home') {
+        window.history.replaceState(null, '', location.pathname + location.search + '#/home');
+      }
+      showView('home'); renderHome(); return;
+    }
+    if (!keepDeepLink) {
+      if (head && head !== 'home') {
+        window.history.replaceState(null, '', location.pathname + location.search + '#/home');
+      }
       showView('home'); renderHome(); return;
     }
     route();
@@ -351,46 +2293,1061 @@
     const h = location.hash.replace(/^#\/?/, '') || 'home';
     const parts = h.split('/');
     closeModal();
+    // 切换页面时清掉上一页的临时提示，避免「PDF 已生成 / 请先输入棋谱」串到别的页面。
+    clearTimeout(toastTimer);
+    const toastEl = $('#toast'); if (toastEl) toastEl.classList.remove('show');
     // 离开洞察页就停掉后台分析，避免隐藏页面还在跑引擎。
-    if (insightWorker && parts[0] !== 'insight') { insightWorker.postMessage({ cmd: 'halt' }); insightToken++; }
+    // v19 审计修复：离开/切到拆棋分析页都要停洞察并转成可继续的暂停态，
+    // 不能让 insightBusy 停留在 true（返回后假进行、进度不动、暂停键禁用）。
+    // 拆棋分析复用同一 worker，二者不能同时下发搜索命令，统一在这里串行化。
+    if (parts[0] !== 'insight') {
+      if (typeof insightSuspendOnLeave === 'function') insightSuspendOnLeave();
+      else if (insightWorker) { insightWorker.postMessage({ cmd: 'halt' }); insightToken++; }
+    }
+    if (parts[0] !== 'analysis' && typeof anRunning !== 'undefined' && anRunning) { anStopAnalysis(); }
     // 离开房间/对局页就停掉轮询，避免无关页面持续请求云端。
     if (parts[0] !== 'room' && !(parts[0] === 'game' && parts[1] === 'room')) {
-      if (pollHandle) { clearInterval(pollHandle); pollHandle = null; }
+      stopPolling();
     }
     if (parts[0] === 'game' && parts[1] === 'room' && parts[2]) { openRoomGame(parts[2].toUpperCase()); return; }
     if (parts[0] === 'local') {
       const rule = parts[1] && G.RULE_MAP[parts[1]] ? parts[1] : (sessionStorage.getItem('qj_last_rule') || 'freestyle');
       showView('game'); startLocal(rule); return;
     }
+    if (parts[0] === 'ai') {
+      const rule = parts[1] && G.RULE_MAP[parts[1]] ? parts[1] : (localStorage.getItem('qj_ai_rule') || 'freestyle');
+      showView('game'); startAI(rule); return;
+    }
     if (parts[0] === 'rules') { showView('rules'); renderHome(); return; }
     if (parts[0] === 'records') { showView('records'); loadRecords(); return; }
     if (parts[0] === 'library') { showView('library'); initLibrary(); return; }
-    if (parts[0] === 'insight') { showView('insight'); fillInsightRules(); fillInsightPerformance(); insightEnter(); return; }
+    if (parts[0] === 'puzzle') { showView('puzzle'); puzzleEnter(); return; }
+    if (parts[0] === 'insight') { showView('insight'); fillInsightRules(); fillInsightPerformance(); insightEnter(true); return; }
+    if (parts[0] === 'analysis') {
+      showView('analysis'); analysisEnter();
+      // ?autoanalyze=1 供诊断使用：进页面即自动点「计算分析」，无需人工点击即可核对 worker 链路。
+      if (/[?&]autoanalyze=1(?:&|$)/.test(location.search)) setTimeout(() => { try { anStartAnalyze(); } catch (e) { anDiag('autostart failed: ' + e.message); } }, 200);
+      // ?autoscan=1 诊断全盘扫描链路：自动开始扫描，配合 ?diag=1 从标题栏核对实时推帧与收尾。
+      if (/[?&]autoscan=1(?:&|$)/.test(location.search)) setTimeout(() => { try { anStartScan(); } catch (e) { anDiag('autoscan failed: ' + e.message); } }, 200);
+      return;
+    }
     if (parts[0] === 'room') {
-      let code = parts[1];
-      if (!code) { code = Math.random().toString(36).slice(2, 6).toUpperCase(); location.replace('#/room/' + code); return; }
-      showView('room'); enterRoom(code); return;
+      let code = parts[1], requestedMode = 'single';
+      if (code === 'team') { code = null; requestedMode = 'team'; }
+      else if (parts[2] === 'team') requestedMode = 'team';
+      if (!code) {
+        code = Math.random().toString(36).slice(2, 6).toUpperCase();
+        location.replace('#/room/' + code + (requestedMode === 'team' ? '/team' : ''));
+        return;
+      }
+      showView('room'); enterRoom(code, requestedMode); return;
     }
     showView('home'); renderHome();
   }
   function showView(name) {
-    ['home', 'rules', 'room', 'records', 'game', 'insight', 'library'].forEach(v => $('#view-' + v).classList.toggle('hidden', v !== name));
-    $$('#site-nav a').forEach(a => a.classList.toggle('active', a.dataset.nav === name || (name === 'rules' && a.dataset.nav === 'rules')));
+    ['home', 'rules', 'room', 'records', 'game', 'analysis', 'insight', 'puzzle', 'library'].forEach(v => $('#view-' + v).classList.toggle('hidden', v !== name));
+    // 人机对弈面板只在 AI 模式显示；离开对局页停掉引擎后台搜索。
+    const aiPanel = $('#ai-panel');
+    if (aiPanel) aiPanel.classList.toggle('hidden', !(name === 'game' && mode === 'ai'));
+    if (name !== 'game' && mode === 'ai') aiThinking = false;
+    $('#view-game').classList.toggle('is-ai', name === 'game' && mode === 'ai');
+    $$('#site-nav a').forEach(a => a.classList.toggle('active', a.dataset.nav === name ||
+      (name === 'game' && a.dataset.nav === (mode === 'ai' ? 'ai' : 'local'))));
+    $$('#mobile-nav a').forEach(a => a.classList.toggle('active', a.dataset.nav === name ||
+      (name === 'game' && a.dataset.nav === 'game') ||
+      (name === 'room' && a.dataset.nav === 'game')));
     window.scrollTo({ top: 0, behavior: 'instant' });
     requestAnimationFrame(redraw);
+    if (name === 'insight') requestAnimationFrame(() => requestAnimationFrame(insightDrawCurve));
+    if (name === 'puzzle') requestAnimationFrame(() => requestAnimationFrame(puzzleRender));
   }
+  // route() / 规则卡片都是先 showView('game') 再 startLocal/startAI，
+  // showView 跑的时候 mode 还是上一页的旧值，AI 面板、is-ai 布局类、导航高亮都会算错。
+  // 这里按新 mode 重算一遍，AI→本地不再残留面板，本地→AI 导航不再高亮错位。
+  function syncGameModeChrome() {
+    const aiPanel = $('#ai-panel');
+    if (aiPanel) aiPanel.classList.toggle('hidden', mode !== 'ai');
+    $('#view-game').classList.toggle('is-ai', mode === 'ai');
+    $$('#site-nav a').forEach(a => a.classList.toggle('active',
+      a.dataset.nav === 'game' || a.dataset.nav === (mode === 'ai' ? 'ai' : 'local')));
+  }
+
+  /* ================= 解题训练（2026-12-11） =================
+   * 题库 window.QJ_PUZZLES（puzzles-data.js）：
+   *   静态答案题 mode:'answer'：item={b:[[x,y]],w:[[x,y]],s:'b'/'w',l:[[x,y,player?]]}
+   *   网站题 mode:'engine'：从网站拉 stones，交替还原题面。
+   * 对弈口径：玩家执题面待走方，Rapfi 执另一方作为对手自动应手。
+   * 玩家先连五 = 解出；引擎连五 / 棋盘满 = 失败并收进错题本。
+   * 提示仍由 Rapfi 给当前局面的玩家一选；预设答案只作题库数据，不再逐手比对。
+   */
+  let puzzleReady = false, puzzleSet = null, puzzleSource = [], puzzleItems = [], puzzleIdx = 0;
+  let puzzleState = null, puzzleSolved = 0, puzzleMode = 'answer';
+  let puzzleWebCache = {}, puzzleToken = 900000, puzzleBusy = false;
+  let puzzleDiagLog = []; // ?puzdiag=1 用：记录引擎请求/回包，定位不应手环节
+  let puzzleBookMode = null; // 'wrong' | 'fav' | null：当前是否在错题本/收藏列表里练题
+
+  /* ---- 错题本 / 收藏：按题面内容生成稳定 ID，快照进 localStorage ---- */
+  const PUZZLE_FAV_KEY = 'qj_puzzle_fav_v1', PUZZLE_WRONG_KEY = 'qj_puzzle_wrong_v1';
+  function puzzleStorageKey(kind) { return kind === 'fav' ? PUZZLE_FAV_KEY : PUZZLE_WRONG_KEY; }
+  function puzzleBookLoad(kind) {
+    try {
+      const o = JSON.parse(localStorage.getItem(puzzleStorageKey(kind)) || '{}');
+      return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {};
+    } catch (e) { return {}; }
+  }
+  function puzzleBookSave(kind, obj) {
+    try { localStorage.setItem(puzzleStorageKey(kind), JSON.stringify(obj)); } catch (e) {}
+  }
+  // 同一道题（无论顺序/来源刷新）都得到同一个 key：题集 ID + 题面内容哈希。
+  function puzzleKeyOf(it, set) {
+    const sid = (it && it._originSetId) || (set && set.id) || 'x';
+    const core = it ? JSON.stringify([it.b || [], it.w || [], it.s || '', it.l || [], it.ans || null]) : '';
+    const str = sid + '|' + core;
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return (h >>> 0).toString(36);
+  }
+  function puzzleCurrentKey() {
+    return puzzleItems.length ? puzzleKeyOf(puzzleItems[puzzleIdx], puzzleSet) : null;
+  }
+  function puzzleBookCount(kind) { return Object.keys(puzzleBookLoad(kind)).length; }
+  function puzzleBookRemove(kind, key) {
+    if (key === undefined) key = puzzleCurrentKey();
+    if (!key) return false;
+    const book = puzzleBookLoad(kind);
+    if (!book[key]) return false;
+    delete book[key];
+    puzzleBookSave(kind, book);
+    puzzleUpdateBookUI();
+    return true;
+  }
+  function puzzleBookHas(kind, key) { return !!puzzleBookLoad(kind)[key]; }
+  function puzzleBookAdd(kind) {
+    if (!puzzleItems.length) return false;
+    const key = puzzleCurrentKey(), it = puzzleItems[puzzleIdx];
+    const book = puzzleBookLoad(kind);
+    const rec = {
+      k: key,
+      setId: it._originSetId || (puzzleSet && puzzleSet.id) || '',
+      setName: it._originName || (puzzleSet && puzzleSet.name) || '',
+      mode: it._originMode || puzzleMode,
+      item: { b: it.b, w: it.w, s: it.s, l: it.l, ans: it.ans },
+      ts: Date.now(),
+      n: (book[key] && Number(book[key].n)) || 0
+    };
+    if (kind === 'wrong') rec.n += 1;
+    book[key] = rec;
+    puzzleBookSave(kind, book);
+    puzzleUpdateBookUI();
+    return true;
+  }
+  function puzzleToggleFav() {
+    const key = puzzleCurrentKey();
+    if (!key) { toast('请先选择题集'); return; }
+    if (puzzleBookHas('fav', key)) { puzzleBookRemove('fav', key); toast('已取消收藏'); }
+    else { puzzleBookAdd('fav'); toast('已加入收藏'); }
+    puzzleUpdateBookUI();
+  }
+  function puzzleStartBook(kind) {
+    const book = puzzleBookLoad(kind);
+    const recs = Object.keys(book).map(k => book[k]).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+    if (!recs.length) { toast(kind === 'wrong' ? '错题本还是空的，答错一道题会自动收录' : '还没有收藏，点「收藏本题」即可加入'); return; }
+    puzzleSet = { id: 'book-' + kind, name: kind === 'wrong' ? '错题本' : '我的收藏', count: recs.length };
+    puzzleBookMode = kind;
+    puzzleSource = recs.map(r => Object.assign({}, r.item, {
+      _originSetId: r.setId, _originName: r.setName, _originMode: r.mode,
+      _key: r.k, _wrongCount: r.n
+    }));
+    puzzleItems = puzzleSource.slice();
+    puzzleMode = 'answer'; puzzleIdx = 0; puzzleSolved = 0;
+    puzzleApplyFilter(true);
+  }
+  function puzzleUpdateBookUI() {
+    const favBtn = $('#puzzle-fav'), unWrong = $('#puzzle-unwrong');
+    const key = puzzleCurrentKey();
+    if (favBtn) {
+      const on = !!(key && puzzleBookHas('fav', key));
+      favBtn.textContent = on ? '★ 已收藏' : '☆ 收藏本题';
+      if (favElClass(favBtn)) favBtn.classList.toggle('on', on);
+    }
+    if (unWrong) {
+      const inWrong = !!(key && puzzleBookHas('wrong', key));
+      unWrong.style.display = inWrong ? '' : 'none';
+    }
+    const wCard = $('#pz-book-wrong'), fCard = $('#pz-book-fav');
+    const setMeta = (card, text) => {
+      if (!card || typeof card.querySelector !== 'function') return;
+      const meta = card.querySelector('.pz-set-meta');
+      if (meta) meta.textContent = text;
+    };
+    setMeta(wCard, puzzleBookCount('wrong') + ' 道错题 · 点此重做');
+    setMeta(fCard, puzzleBookCount('fav') + ' 道题目 · 点此重做');
+  }
+  function favElClass(el) { return !!(el && el.classList); }
+
+  function puzzleInit() {
+    if (puzzleReady) return;
+    const P = window.QJ_PUZZLES;
+    if (!P || !P.sets) { $('#puzzle-head-stat').textContent = '题库未加载'; return; }
+    const total = P.answerCount || P.sets.reduce((a, s) => a + s.count, 0);
+    const webTotal = P.engineCount || 0;
+    $('#puzzle-head-stat').textContent = '题库 ' + total + ' 道 + 网站题 ' + webTotal + ' 道 · 引擎当对手';
+    // 题集卡片：错题本 / 收藏置顶
+    const cards = [
+      '<button class="pz-set book wrong" id="pz-book-wrong" data-book="wrong" type="button">' +
+        '<span class="pz-set-badge">自动收录</span>' +
+        '<div class="pz-set-name">📕 错题本</div>' +
+        '<div class="pz-set-meta">— 道错题 · 点此重做</div></button>',
+      '<button class="pz-set book fav" id="pz-book-fav" data-book="fav" type="button">' +
+        '<span class="pz-set-badge">手动收藏</span>' +
+        '<div class="pz-set-name">⭐ 我的收藏</div>' +
+        '<div class="pz-set-meta">— 道题目 · 点此重做</div></button>'
+    ];
+    (P.sets || []).forEach(s => {
+      cards.push('<button class="pz-set" data-set="' + s.id + '" type="button">' +
+        '<span class="pz-set-badge">引擎对手</span>' +
+        '<div class="pz-set-name">' + s.name + '</div>' +
+        '<div class="pz-set-meta">' + s.count + ' 题 · 难度 ' + s.level + '/5 · 连珠</div></button>');
+    });
+    (P.webSets || []).forEach(s => {
+      cards.push('<button class="pz-set engine" data-web="' + s.id + '" type="button">' +
+        '<span class="pz-set-badge">引擎对手</span>' +
+        '<div class="pz-set-name">' + s.name + '</div>' +
+        '<div class="pz-set-meta">' + s.count + ' 题 · renju.pages.dev</div></button>');
+    });
+    $('#puzzle-sets').innerHTML = cards.join('');
+    $('#puzzle-sets').querySelectorAll('.pz-set').forEach(btn => {
+      btn.onclick = () => {
+        if (btn.dataset.book) puzzleStartBook(btn.dataset.book);
+        else if (btn.dataset.set) puzzleStartSet(btn.dataset.set);
+        else puzzleStartWeb(btn.dataset.web);
+      };
+    });
+    // 下拉
+    const opts = ['<option value="">选择题集…</option>'];
+    (P.sets || []).forEach(s => opts.push('<option value="' + s.id + '">' + s.name + '（' + s.count + '）</option>'));
+    (P.webSets || []).forEach(s => opts.push('<option value="web:' + s.id + '">' + s.name + ' · 引擎（' + s.count + '）</option>'));
+    $('#puzzle-set-select').innerHTML = opts.join('');
+    $('#puzzle-set-select').onchange = e => {
+      const v = e.target.value; if (!v) return;
+      if (v.indexOf('web:') === 0) puzzleStartWeb(v.slice(4)); else puzzleStartSet(v);
+    };
+    $('#puzzle-level-select').onchange = () => puzzleApplyFilter();
+    $('#puzzle-random').onchange = () => puzzleApplyFilter();
+    $('#puzzle-hint').onclick = puzzleHint;
+    $('#puzzle-retry').onclick = puzzleRetry;
+    $('#puzzle-next').onclick = puzzleNext;
+    $('#puzzle-fav').onclick = puzzleToggleFav;
+    $('#puzzle-unwrong').onclick = () => puzzleBookRemove('wrong');
+    puzzleReady = true;
+  }
+
+  // 题库约 1.9MB，以前跟着首页一起加载；改为首次进解题页时按需拉取。
+  // 托管对静态资源做分享码校验，动态脚本同样带上 sharecode。
+  let puzzleDataPromise = null;
+  function puzzleLoadData() {
+    if (window.QJ_PUZZLES) return Promise.resolve();
+    if (puzzleDataPromise) return puzzleDataPromise;
+    let shareCode = '';
+    try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
+    puzzleDataPromise = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'puzzles-data.js?v=2' + (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : '');
+      s.onload = () => (window.QJ_PUZZLES ? resolve() : reject(new Error('题库脚本内容异常')));
+      s.onerror = () => reject(new Error('题库脚本加载失败'));
+      document.head.appendChild(s);
+    });
+    return puzzleDataPromise;
+  }
+
+  function puzzleEnter() {
+    puzzleUpdateBookUI(); requestAnimationFrame(puzzleRender);
+    puzzleLoadData().then(() => { puzzleInit(); puzzleUpdateBookUI(); })
+      .catch(err => { $('#puzzle-head-stat').textContent = '题库加载失败：' + ((err && err.message) || '网络异常'); });
+  }
+
+  function puzzleStartSet(id) {
+    const P = window.QJ_PUZZLES, s = P.sets.find(x => x.id === id);
+    if (!s) return;
+    puzzleBookMode = null;
+    puzzleSet = s; puzzleMode = 'answer'; puzzleSource = s.items.slice(); puzzleItems = puzzleSource.slice(); puzzleIdx = 0; puzzleSolved = 0;
+    puzzleApplyFilter(true);
+  }
+
+  function puzzleStartWeb(id) {
+    const P = window.QJ_PUZZLES, s = P.webSets.find(x => x.id === id);
+    if (!s) return;
+    puzzleBookMode = null;
+    puzzleSet = s; puzzleMode = 'engine'; puzzleSource = []; puzzleItems = []; puzzleIdx = 0; puzzleSolved = 0;
+    $('#puzzle-status').className = 'puzzle-status';
+    $('#puzzle-status').textContent = '正在加载网站题集「' + s.name + '」…';
+    puzzleLoadWeb(s).then(items => {
+      if (!items.length) { $('#puzzle-status').textContent = '该网站题集暂无可解题目'; return; }
+      puzzleSource = items.slice(); puzzleItems = puzzleSource.slice(); puzzleApplyFilter(true);
+    }).catch(err => {
+      $('#puzzle-status').textContent = '网站题集加载失败：' + (err && err.message || '网络异常');
+    });
+  }
+
+  // 从网站拉题集，把 stones 交替还原成题面：第 0/2/4… 手为先方、1/3/5… 为对方。
+  // 取前 (len-1) 手为题面，最后一手作为引擎答案参照（不直接显示）。
+  async function puzzleLoadWeb(s) {
+    if (puzzleWebCache[s.id]) return puzzleWebCache[s.id];
+    const url = 'https://renju.pages.dev/' + encodeURI(s.file);
+    const r = await fetch(url);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    const items = [];
+    (j.puzzles || []).forEach(p => {
+      // renju.pages.dev 的 mode=0 是「习题封面」（puzzleCoder.MODE.COVER），不是可解题：
+      // 它没有正解、只是题集说明页。题集标题写「黑先五手詰」却出现白先封面题，就是这题混进来了。
+      // 正式题 mode>=6（MODE.BASE），一并过滤掉其它非解题模式保留的纯展示项。
+      if (p.mode === 0) return;
+      if (typeof p.stones !== 'string') return;
+      const ms = p.stones.match(/[A-Oa-o]\d{1,2}/g) || [];
+      const pts = ms.map(t => {
+        const c = t.toUpperCase().charCodeAt(0) - 65, row = 15 - Number(t.slice(1));
+        return (c >= 0 && c < 15 && row >= 0 && row < 15) ? [c, row] : null;
+      }).filter(Boolean);
+      if (pts.length < 3) return;
+      // 网站 side=1 玩家执黑、side=2 玩家执白，且直接决定 firstColor（第1手颜色）：
+      // main.js: set playerSide(side){ firstColor = ["black","white"][side] }。
+      // 所以 side=2 的题第1手就是白（白先），与「执白」一致，不是 bug。
+      const firstBlack = p.side !== 2;
+      const b = [], w = [];
+      pts.slice(0, -1).forEach((pt, i) => {
+        const isBlack = (i % 2 === 0) ? firstBlack : !firstBlack;
+        (isBlack ? b : w).push(pt);
+      });
+      if (!b.length || !w.length) return;
+      const nextBlack = (pts.length - 1) % 2 === 0 ? firstBlack : !firstBlack;
+      // rule: 0 无禁、2 有禁（网站 puzzleCoder 定义）。带上去在界面明确标注，避免规则口径含糊。
+      items.push({ b, w, s: nextBlack ? 'b' : 'w', ans: pts[pts.length - 1], rule: p.rule === 0 ? 'free' : 'forbidden' });
+    });
+    puzzleWebCache[s.id] = items;
+    return items;
+  }
+
+  function puzzleApplyFilter(reset) {
+    if (!puzzleSet) return;
+    const lvl = Number($('#puzzle-level-select').value || 0);
+    // 必须从全量题集 puzzleSource 过滤：早先每次都拿上一次筛完的 puzzleItems 再筛，
+    // 从「难度1」切到「难度3」时高难度题早已被删掉，永远显示不出。
+    let items = puzzleSource;
+    if (!puzzleBookMode && puzzleMode === 'answer' && lvl > 0) items = items.filter(it => {
+      const n = (it.p || (it.l || []).filter(x => !x[2] || x[2] === it.s).length);
+      return n <= lvl * 2 + 2;
+    });
+    if (!items.length) { $('#puzzle-status').textContent = '当前筛选下没有题目'; puzzleItems = []; puzzleRender(); return; }
+    puzzleItems = items.slice();
+    if (reset || puzzleIdx >= puzzleItems.length) puzzleIdx = 0;
+    puzzleLoadCurrent();
+  }
+
+  function puzzleLoadCurrent() {
+    if (!puzzleItems.length) return;
+    const it = puzzleItems[puzzleIdx];
+    puzzleBusy = false; puzzlePending = null; puzzleHintToken = null; puzzleToken++;
+    const st = G.createState('renju');
+    const E = (G.E !== undefined ? G.E : 0);
+    st.board = new Array(N * N).fill(E);
+    st.rule = 'forbidden'; // 连珠禁手口径：黑方三三/四四/长连无效，恰好五连才算胜
+    st.winner = 0; st.winLine = [];
+    // 题面黑白各自成组存储，按「黑先交替」重建连续手数 n，并同步写入棋盘供胜负判定。
+    {
+      const bs = it.b || [], ws = it.w || [];
+      const seed = (x, y, color) => {
+        // 题面坐标来自 localStorage 错题本与外部题集，可能越界或重复。
+        // 越界写进 board 会让 moves 里出现盘外一手，worker 重建棋盘直接失真；
+        // 重复落点则会造成同一格双色。这里直接丢弃非法子。
+        if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= N || y >= N) return;
+        if (st.board[y * N + x] !== E) return;
+        st.board[y * N + x] = color;
+        const s = { x, y, color, n: st.moves.length + 1 };
+        st.moves.push(s); st.lastMove = s;
+      };
+      // 按真实先后手还原题面顺序：白先题必须 W0,B0,W1,B1…，不能默认黑先。
+      // worker 重建棋盘依赖 moves 顺序与每手 color，顺序错了引擎会看到另一盘棋。
+      const firstWhite = ws.length > bs.length;
+      for (let i = 0; i < bs.length || i < ws.length; i++) {
+        if (firstWhite) {
+          if (i < ws.length) seed(ws[i][0], ws[i][1], W);
+          if (i < bs.length) seed(bs[i][0], bs[i][1], B);
+        } else {
+          if (i < bs.length) seed(bs[i][0], bs[i][1], B);
+          if (i < ws.length) seed(ws[i][0], ws[i][1], W);
+        }
+      }
+    }
+    st.turn = it.s === 'w' ? W : B;
+    st.status = 'playing';
+    const badSeeds = ((it.b || []).length + (it.w || []).length) - st.moves.length;
+    puzzleState = st;
+    puzzleMyColor = st.turn;
+    // 错题本/收藏里的题记住原题集来源，重做时沿用同一题面。
+    if (it._originMode) puzzleMode = it._originMode;
+    const side = puzzleMyColor === B ? '黑' : '白', foe = G.other(puzzleMyColor) === B ? '黑' : '白';
+    // 规则与先手明确标注。规则直接从 st.rule（实际判定口径）派生，保证「说的」与「做的」同源：
+    // 本地 st.rule='forbidden'、引擎 ruleId=4 都是有禁，界面就必须写「连珠有禁手」，不能各写各的。
+    // 先手方取题面第 1 手真实颜色（还原后 st.moves[0]），不能靠题集标题猜「黑先/白先」——
+    // 那正是「黑先五手詰题集里出现白先题」让人困惑的根因。
+    const ruleText = st.rule === 'forbidden' ? '连珠有禁手' : '无禁手';
+    const firstText = st.moves.length ? (st.moves[0].color === B ? '黑先' : '白先') : '—';
+    $('#puzzle-status').className = 'puzzle-status';
+    $('#puzzle-status').textContent = '第 ' + (puzzleIdx + 1) + ' 题 · 你执' + side + '，引擎执' + foe + ' · ' + firstText + ' · 请落子' +
+      (badSeeds ? '（题面有 ' + badSeeds + ' 颗非法子已忽略）' : '');
+    $('#puzzle-my-side').textContent = side;
+    $('#puzzle-set-name').textContent = (it._originName || puzzleSet.name) +
+      (puzzleBookMode ? ' · ' + (puzzleBookMode === 'wrong' ? '错题重做' : '收藏重做') : '');
+    $('#puzzle-meta').textContent = ruleText + ' · ' + firstText + ' · 你执' + side + ' · 题面 ' +
+      ((it.b || []).length + (it.w || []).length) + ' 手' +
+      (puzzleBookMode && it._wrongCount ? ' · 曾错 ' + it._wrongCount + ' 次' : '');
+    $('#puzzle-result').className = 'puzzle-result';
+    $('#puzzle-result').textContent = '你走一步，引擎立即应手；你先连五即解出';
+    puzzleRefreshAnswerLine();
+    puzzleRender();
+  }
+  let puzzleMyColor = B;
+
+  function puzzleRender() {
+    const canvas = $('#puzzle-board');
+    if (!canvas || !canvas.offsetParent) return;
+    if (!puzzleState) { drawBoard(canvas, G.createState('renju'), { insight: true, candidates: [] }); return; }
+    drawBoard(canvas, puzzleState, { insight: true, candidates: [] });
+    const done = puzzleSolved, total = puzzleItems.length;
+    $('#puzzle-count').textContent = '已解 ' + done + ' / 本轮 ' + total + ' 题 · 当前第 ' + (puzzleIdx + 1) + ' 题';
+    $('#puzzle-progress-bar').style.width = (total ? (done / total * 100) : 0) + '%';
+  }
+
+  // ---- 棋盘落子 / 胜负 / 禁手：题面与后续对弈共用同一套状态 ----
+  function puzzleAt(x, y) {
+    if (!puzzleState || !puzzleState.board || x < 0 || y < 0 || x >= N || y >= N) return -1;
+    return puzzleState.board[y * N + x];
+  }
+  function puzzleIllegalFor(x, y, color) {
+    if (color !== B || typeof G.forbiddenMove !== 'function' || !puzzleState || !puzzleState.board) return null;
+    puzzleState.board[y * N + x] = B;
+    try { return G.forbiddenMove(puzzleState.board, x, y); }
+    finally { puzzleState.board[y * N + x] = (G.E !== undefined ? G.E : 0); }
+  }
+  function puzzlePlace(x, y, color) {
+    if (!puzzleState || !puzzleState.board) return null;
+    const E = (G.E !== undefined ? G.E : 0);
+    puzzleState.board[y * N + x] = color;
+    const mv = { x, y, color, n: puzzleState.moves.length + 1 };
+    puzzleState.moves.push(mv); puzzleState.lastMove = mv;
+    puzzleState.turn = G.other(color);
+    const wr = (typeof G.winResult === 'function') ? G.winResult(puzzleState.board, x, y, 'forbidden') : null;
+    if (wr) { puzzleState.status = 'finished'; puzzleState.winner = wr.color; puzzleState.winLine = wr.line; }
+    else if (puzzleState.moves.length >= N * N) { puzzleState.status = 'finished'; puzzleState.winner = 3; }
+    return mv;
+  }
+
+  // 提示卡只说明规则；预设答案坐标不再显示，避免与引擎实时一选矛盾。
+  function puzzleRefreshAnswerLine() {
+    const el = $('#puzzle-answer-line');
+    if (!el) return;
+    el.textContent = '提示由引擎给当前一选；你的对手也由引擎实时应手';
+  }
+  function puzzleShowEngineBest(best) {
+    const el = $('#puzzle-answer-line');
+    if (el) el.textContent = best ? ('引擎一选：' + G.coord(best.x, best.y)) : '引擎未给出可用落点';
+  }
+
+  function puzzleFail(msg, addWrong) {
+    if (addWrong) puzzleBookAdd('wrong');
+    $('#puzzle-status').className = 'puzzle-status bad';
+    $('#puzzle-status').textContent = '❌ ' + msg;
+    $('#puzzle-result').className = 'puzzle-result bad';
+    $('#puzzle-result').textContent = msg;
+    puzzleRefreshAnswerLine();
+  }
+
+  function renderPuzzleResult(ok, msg) {
+    $('#puzzle-result').className = 'puzzle-result' + (ok ? ' ok' : ' bad');
+    $('#puzzle-result').textContent = msg;
+    if (ok) {
+      $('#puzzle-status').className = 'puzzle-status ok';
+      $('#puzzle-status').textContent = '✓ ' + msg;
+      puzzleRefreshAnswerLine();
+    }
+  }
+
+  function puzzleClearWrongIfSolved() {
+    const key = puzzleCurrentKey();
+    if (key && puzzleBookRemove('wrong', key)) toast('已赢下引擎，本题从错题本移出');
+  }
+
+  function puzzleWin() {
+    puzzleSolved++;
+    puzzleClearWrongIfSolved();
+    $('#puzzle-result').className = 'puzzle-result ok';
+    $('#puzzle-result').textContent = '🎉 你连成五子，赢下引擎！本题解出，可点「下一题」继续。';
+    $('#puzzle-status').className = 'puzzle-status ok';
+    $('#puzzle-status').textContent = '✓ 赢下引擎 · 累计 ' + puzzleSolved + ' 题';
+    puzzleRender();
+  }
+
+  // 引擎作为对手：玩家落子后调用 Rapfi 求对手一选并直接落子。
+  function puzzleSendAi(token, aiColor, extra) {
+    return () => {
+      if (token !== puzzleToken) return;
+      const w = puzzleEnsureWorker();
+      if (!w) {
+        puzzleBusy = false; puzzlePending = null; puzzleHintToken = null;
+        $('#puzzle-status').textContent = '引擎不可用';
+        return;
+      }
+      const payload = {
+        cmd: 'ai', token: token, moves: puzzleState.moves.map(m => ({ x: m.x, y: m.y, color: m.color })),
+        // 题面按连珠禁手口径判胜负（见 puzzleLoadCurrent 的 st.rule = 'forbidden'），
+        // 引擎必须用同一口径：ruleId 4 = 禁手，否则黑方会被引擎给出三三/四四/长连，
+        // 只能靠下面的禁点重试兜底，白白多跑几轮甚至直接判负。
+        ruleId: 4, budgetMs: 1500, aiColor: aiColor, options: { threads: 2, hashMb: 128 }
+      };
+      if (extra) Object.keys(extra).forEach(k => { if (extra[k] !== undefined) payload[k] = extra[k]; });
+      puzzleDiagLog.push((payload.purpose || 'ai') + '#SEND t=' + token + ' color=' + aiColor);
+      if (puzzleDiagLog.length > 12) puzzleDiagLog.shift();
+      w.postMessage(payload);
+    };
+  }
+  function puzzleWhenEngineReady(send) {
+    // 关键：解题页必须自己把 worker 拉起来。以前只等 insightBooted，
+    // 用户直接进解题页时 worker 从未创建，于是无限等待、CPU 完全不动。
+    if (!puzzleEngineBooted()) {
+      puzzleEnsureWorker();
+      $('#puzzle-status').textContent = '引擎首次加载中（需下载约 38MB 权重），就绪后自动应手…';
+    } else {
+      send();
+      return;
+    }
+    const wait = () => {
+      if (puzzleEngineBooted()) { send(); return; }
+      if (typeof insightBootFailed !== 'undefined' && insightBootFailed) {
+        puzzlePending = null; puzzleHintToken = null; puzzleBusy = false;
+        $('#puzzle-status').textContent = '引擎加载失败，请检查网络后点「重做本题」';
+        return;
+      }
+      setTimeout(wait, 200);
+    };
+    setTimeout(wait, 200);
+  }
+  function puzzleEngineRespond(banned) {
+    if (!puzzleState || puzzleState.status === 'finished') return;
+    puzzleBusy = true; puzzleToken++;
+    const token = puzzleToken, foe = G.other(puzzleMyColor);
+    const list = Array.isArray(banned) ? banned.slice() : [];
+    puzzlePending = { kind: 'opponent', token: token, banned: list };
+    $('#puzzle-status').className = 'puzzle-status';
+    $('#puzzle-status').textContent = '引擎（执' + (foe === B ? '黑' : '白') + '）正在应手…';
+    puzzleWhenEngineReady(puzzleSendAi(token, foe, { purpose: 'puzzle-opponent', banned: list }));
+  }
+  let puzzlePending = null;
+
+  function puzzleHandleEngineDone(msg) {
+    if (!puzzlePending || msg.token !== puzzlePending.token) return;
+    const req = puzzlePending; puzzlePending = null; puzzleBusy = false;
+    const m = msg.move, foe = G.other(puzzleMyColor), E = (G.E !== undefined ? G.E : 0);
+    if (!m || !Number.isInteger(m.x) || !Number.isInteger(m.y) || m.x < 0 || m.y < 0 || m.x >= N || m.y >= N) {
+      puzzleFail('引擎未给出可用应手，请点「重做本题」再试');
+      return;
+    }
+    if (puzzleAt(m.x, m.y) !== E || puzzleIllegalFor(m.x, m.y, foe)) {
+      if (req.banned.length < 3) { puzzleEngineRespond(req.banned.concat([{ x: m.x, y: m.y }])); return; }
+      puzzleFail('引擎连续给出非法应手，请换一题再试');
+      return;
+    }
+    puzzlePlace(m.x, m.y, foe);
+    if (puzzleState.status === 'finished') {
+      if (puzzleState.winner === foe) {
+        puzzleFail('引擎（执' + (foe === B ? '黑' : '白') + '）连成五子，本题失败，已收入错题本', true);
+      } else {
+        puzzleFail('棋盘下满仍未分胜负，本题失败，已收入错题本', true);
+      }
+      puzzleRender();
+      return;
+    }
+    renderPuzzleResult(true, '引擎应手 ' + G.coord(m.x, m.y) + '，轮到你继续进攻');
+    puzzleRender();
+  }
+
+  // 复用洞察页引擎 worker（boot/ai 命令），不另开实例。
+  function puzzleEnsureWorker() {
+    if (typeof insightEnsureWorker === 'function') return insightEnsureWorker();
+    return null;
+  }
+  function puzzleEngineBooted() {
+    return typeof insightBooted !== 'undefined' && insightBooted;
+  }
+
+  function puzzleHint() {
+    if (!puzzleItems.length || !puzzleState) { toast('请先选择题集'); return; }
+    if (puzzleBusy) { toast('引擎正在应手或计算提示'); return; }
+    puzzleBusy = true; puzzleToken++; puzzlePending = null;
+    const token = puzzleToken;
+    $('#puzzle-answer-line').textContent = '引擎正在计算提示…';
+    puzzleWhenEngineReady(puzzleSendAi(token, puzzleMyColor, { purpose: 'puzzle-hint', hintOnly: true }));
+    puzzleHintToken = token;
+  }
+  let puzzleHintToken = null;
+
+  function puzzleRetry() { if (puzzleItems.length) puzzleLoadCurrent(); else toast('请先选择题集'); }
+  function puzzleNext() {
+    if (!puzzleItems.length) { toast('请先选择题集'); return; }
+    puzzleIdx = (puzzleIdx + 1) % puzzleItems.length;
+    puzzleLoadCurrent();
+  }
+
+  // 玩家落子：本地立即生效，未连五就交给引擎应对；不再是「点一步判一步一选」。
+  function puzzleBoardClick(x, y) {
+    if (!puzzleItems.length || !puzzleState) { toast('请先选择题集'); return; }
+    if (puzzleBusy) { toast('引擎正在应手，请稍候'); return; }
+    if (puzzleState.status === 'finished') { toast('本题已结束，请点「重做本题」或「下一题」'); return; }
+    const E = (G.E !== undefined ? G.E : 0);
+    if (puzzleAt(x, y) !== E) return;
+    const bad = puzzleIllegalFor(x, y, puzzleMyColor);
+    if (bad) { puzzleFail('这里对你是' + bad + '，请换一个落点'); return; }
+    puzzlePlace(x, y, puzzleMyColor);
+    if (puzzleState.status === 'finished') {
+      if (puzzleState.winner === puzzleMyColor) puzzleWin();
+      else puzzleFail('棋盘下满仍未连五，本题失败，已收入错题本', true);
+      puzzleRender();
+      return;
+    }
+    renderPuzzleResult(true, '已落 ' + G.coord(x, y) + '，引擎正在应手…');
+    puzzleRender(); // 立即显示玩家这一手，不等引擎应手回包
+    puzzleEngineRespond();
+  }
+
+  // 绑定棋盘点击（与对局棋盘同款坐标换算）。
+  function puzzleBindBoard() {
+    const canvas = $('#puzzle-board'); if (!canvas || canvas._pzBound) return;
+    canvas._pzBound = true;
+    const locate = e => {
+      const rect = canvas.getBoundingClientRect(), S = Math.min(rect.width, rect.height), pad = S * .055, cell = (S - pad * 2) / (N - 1);
+      const cx = e.clientX - rect.left, cy = e.clientY - rect.top;
+      const x = Math.round((cx - pad) / cell), y = Math.round((cy - pad) / cell);
+      return x >= 0 && y >= 0 && x < N && y < N && Math.abs(cx - (pad + x * cell)) < cell * .62 && Math.abs(cy - (pad + y * cell)) < cell * .62 ? { x, y } : null;
+    };
+    canvas.addEventListener('click', e => { const p = locate(e); if (p) puzzleBoardClick(p.x, p.y); });
+  }
+
+  // 引擎回包钩子：在现有 worker 消息处理里分流解题提示与对手应手。
+  function puzzleOnWorkerMessage(d) {
+    if (!d) return;
+    if (d.evt && /^ai-/.test(d.evt)) {
+      puzzleDiagLog.push(d.evt + '#RECV t=' + d.token +
+        (d.move ? (' mv=' + d.move.x + ',' + d.move.y) : '') +
+        (d.message ? (' msg=' + String(d.message).slice(0, 24)) : ''));
+      if (puzzleDiagLog.length > 12) puzzleDiagLog.shift();
+    }
+    if (d.evt === 'ai-done') {
+      if (puzzleHintToken === d.token) {
+        puzzleHintToken = null; puzzleBusy = false;
+        if (d.move) $('#puzzle-answer-line').textContent = '提示：引擎一选 ' + G.coord(d.move.x, d.move.y);
+        else $('#puzzle-answer-line').textContent = '引擎未给出可用落点';
+      } else if (puzzlePending && puzzlePending.token === d.token) {
+        puzzleHandleEngineDone(d);
+      }
+    } else if (d.evt === 'ai-fail') {
+      if (puzzleHintToken === d.token) { puzzleHintToken = null; puzzleBusy = false; $('#puzzle-answer-line').textContent = '引擎提示失败：' + (d.message || '未知'); }
+      else if (puzzlePending && puzzlePending.token === d.token) { puzzlePending = null; puzzleBusy = false; puzzleFail('引擎应手失败：' + (d.message || '未知')); }
+    }
+  }
+
 
   /* ---------------- 本地对局 ---------------- */
   function startLocal(rule) {
     mode = 'local'; room = null; mySeat = null;
+    // 人机对局里引擎可能正在思考或等候选点，切到本地局必须作废，
+    // 否则状态栏一直停在「引擎思考中」。
+    aiThinking = false; aiBanned = []; aiLastInfo = '';
+    aiCandidatePending = false; aiCandidateCtx = null;
+    syncGameModeChrome();
     sessionStorage.setItem('qj_last_rule', rule);
-    game = G.createState(rule, { timerEnabled: false });
+    const cfg = getLocalTimerConfig();
+    game = G.createState(rule, Object.assign({ timerEnabled: !!cfg.timerEnabled }, gameTimeOpts(cfg)));
     game.startedAt = Date.now();
     history = []; pendingCandidates = []; hover = null; lastRecordKey = ''; localRecordKey = '';
     $('#game-subtitle').textContent = '本地对战';
     $('#game-back').href = '#/home';
     $('#board-overlay').classList.add('hidden');
     updateGameUI(); startTimer();
+  }
+
+  /* ---------------- 人机对弈（Rapfi 本地引擎） ---------------- */
+  function humanActor() { return aiHumanColor === B ? 0 : 1; }
+  function aiActor() { return aiHumanColor === B ? 1 : 0; }
+  // 交换规则可能改变座位执色，因此 AI 执色始终从座位实时读取。
+  function aiColor() { return game ? G.colorBySeat(game, aiActor()) : G.other(aiHumanColor); }
+  function loadAIConfig() {
+    const lv = Number(localStorage.getItem('qj_ai_level'));
+    if (AI_LEVELS[lv]) aiLevel = lv;
+    const st = localStorage.getItem('qj_ai_style');
+    if (AI_STYLES[st]) aiStyle = st;
+    const hc = Number(localStorage.getItem('qj_ai_color'));
+    if (hc === B || hc === W) aiHumanColor = hc;
+    const mins = Number(localStorage.getItem('qj_ai_minutes'));
+    if (Number.isFinite(mins) && mins >= AI_TIME_MIN && mins <= AI_TIME_MAX) aiGameMinutes = mins;
+  }
+  // 动态时间：按本方剩余时间与预计剩余手数算出基础预算，交给 worker 用局面明显度再调节。
+  // 只决定"想多久"，不决定"下哪里"——落子仍完全由引擎正式搜索给出。
+  // 单手思考上限：局时再长也不能让一步吞掉几分钟，否则观感就是「等半天一个子都不下」。
+  // 局时仍有意义：1 分钟约 1.2s、10 分钟约 6s、60 分钟约 10s、600 分钟约 12s（对数曲线）。
+  const AI_MOVE_BUDGET_CAP = 12000;
+  function aiTimeBudget() {
+    const pliesLeft = Math.max(6, AI_PLY_ESTIMATE - (game ? game.moves.length : 0));
+    const remainMs = Math.max(0, aiClock);
+    const scaled = Math.round(Math.log2(1 + aiGameMinutes) / Math.log2(11) * 6000);
+    const cap = Math.max(1200, Math.min(AI_MOVE_BUDGET_CAP, scaled));
+    const base = Math.min(cap, remainMs / Math.max(4, pliesLeft / 2));
+    return Math.max(600, Math.round(Math.min(base, remainMs * 0.3, AI_MOVE_BUDGET_CAP)));
+  }
+  function fmtAiClock(ms) {
+    const s = Math.max(0, Math.round(ms / 1000));
+    return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  }
+  function aiEngineOptions() {
+    const caps = insightCaps || detectInsightCaps();
+    // 前 15 手统一满血一选（不限节点）；之后按档位。
+    // 档位棋力不再靠「砍引擎深度」（砍到 depth 9 会连定式和基本防守都走错，变弱智）：
+    // 引擎全程满强度 strength 100，2500 / 2800 只携带 slipRate / slipLoss——
+    // 在候选胜率损失 ≤ slipLoss 的范围内按 slipRate 概率改走次优（见 worker aiMove）。
+    if (aiIsFullPower()) {
+      const p = engineProfile('full');
+      return {
+        caution: 5, threads: p.threads, hashMb: p.hashMb,
+        cutoff: 'nodes', nodesCap: 0, movetimeMs: 0,
+        ttClear: 'game', expectMs: p.expectMs, watchdogMs: p.watchdogMs,
+        strength: 100, reset: game.moves.length <= 1
+      };
+    }
+    const p = engineProfile(aiLevel === 2500 ? 'ai2500' : (aiLevel === 2800 ? 'ai2800' : 'ai3000'));
+    return {
+      caution: 5, threads: p.threads, hashMb: p.hashMb,
+      cutoff: p.cutoff, nodesCap: p.nodes, movetimeMs: p.movetimeMs,
+      ttClear: 'game', expectMs: p.expectMs, watchdogMs: p.watchdogMs,
+      strength: (typeof p.strength === 'number' ? p.strength : 100),
+      slipRate: (typeof p.slipRate === 'number' ? p.slipRate : 0),
+      slipLoss: (typeof p.slipLoss === 'number' ? p.slipLoss : 0),
+      reset: game.moves.length <= 1
+    };
+  }
+  function renderAIPanel() {
+    const panel = $('#ai-panel');
+    if (!panel) return;
+    $$('#ai-levels button').forEach(b => b.classList.toggle('active', Number(b.dataset.level) === aiLevel));
+    $$('#ai-styles button').forEach(b => b.classList.toggle('active', b.dataset.style === aiStyle));
+    const colorSel = $('#ai-color'); if (colorSel) colorSel.value = String(aiHumanColor);
+    const ruleSel = $('#ai-rule'); if (ruleSel) ruleSel.value = game ? game.rule : (localStorage.getItem('qj_ai_rule') || 'freestyle');
+    const timeInput = $('#ai-time');
+    if (timeInput && document.activeElement !== timeInput) timeInput.value = String(aiGameMinutes);
+    const clockEl = $('#ai-clock');
+    if (clockEl) {
+      clockEl.textContent = 'AI 用时 ' + fmtAiClock(aiClock) + ' / ' + aiGameMinutes + '分' + (aiBudgetLast ? ' · 上步预算 ' + (aiBudgetLast / 1000).toFixed(1) + 's' : '');
+      clockEl.classList.toggle('low', mode === 'ai' && aiClock > 0 && aiClock < 60000);
+    }
+    const info = $('#ai-panel-status');
+    if (info) {
+      let infoText = aiLastInfo || (aiThinking ? '引擎思考中…' : '引擎待命中');
+      if (mode === 'ai' && game && game.status === 'playing') {
+        const humanColorNow = G.colorBySeat(game, humanActor());
+        if (humanColorNow !== aiHumanColor && !/交换/.test(infoText)) {
+          infoText = '已交换 · 你执' + colorName(humanColorNow) + (infoText ? ' · ' + infoText : '');
+        }
+      }
+      info.textContent = infoText;
+      info.classList.toggle('busy', !!aiThinking);
+    }
+    const openingEl = $('#ai-opening');
+    if (openingEl) {
+      const label = (mode === 'ai' && game) ? aiOpeningSummary() : '';
+      openingEl.textContent = label ? '开局 · ' + label : '开局 · 由对局过程决定';
+      openingEl.classList.toggle('hidden', !label);
+    }
+    const lv = AI_LEVELS[aiLevel], st = AI_STYLES[aiStyle];
+    $('#game-subtitle').textContent = '人机对弈 · ' + lv.label + ' ' + lv.rating + ' · ' + st.label;
+  }
+  function startAI(rule) {
+    mode = 'ai'; room = null; mySeat = null;
+    aiThinking = false; aiBanned = []; aiLastInfo = '';
+    aiCandidatePending = false; aiCandidateCtx = null;
+    loadAIConfig();
+    aiClock = aiGameMinutes * 60 * 1000; aiBudgetLast = 0; aiLastMoveMs = 0;
+    if (!G.RULE_MAP[rule]) rule = 'freestyle';
+    localStorage.setItem('qj_ai_rule', rule);
+    const cfg = getLocalTimerConfig();
+    // 人机对弈不启用倒计时：引擎思考不应偷走玩家时钟。
+    game = G.createState(rule, Object.assign({ timerEnabled: false }, gameTimeOpts(cfg)));
+    game.startedAt = Date.now();
+    aiOpening = null; aiOpeningMatch = null;
+    // 连珠规则下 AI 若坐在假先方，按指南选一个符合该规则平衡打数的开局
+    if (window.AIOpening && AIOpening.RENJU.includes(rule) && aiActor() === game.firstSeat) {
+      aiOpening = AIOpening.pickOpening(rule, Date.now());
+      if (aiOpening && rule === 'yamaguchi') game.n = AIOpening.numberFor(rule, aiOpening, 1, 1, 30);
+      if (aiOpening && rule === 'sosof8') game.n = AIOpening.numberFor(rule, aiOpening, 1, 1, 8);
+    }
+    history = []; pendingCandidates = []; hover = null; lastRecordKey = ''; localRecordKey = '';
+    $('#board-overlay').classList.add('hidden');
+    const panel = $('#ai-panel'); if (panel) panel.classList.remove('hidden');
+    $('#view-game').classList.add('is-ai');
+    syncGameModeChrome();
+    renderAIPanel(); updateGameUI(); startTimer();
+    aiMaybeMove();
+  }
+  function aiAbort() {
+    if (insightWorker) { insightWorker.postMessage({ cmd: 'halt' }); insightToken++; }
+    aiThinking = false;
+  }
+  function aiPlayPoint(x, y) {
+    pushHistory();
+    const res = G.playMove(game, x, y, aiActor());
+    if (!res.ok) { toast('AI 开局落点无效：' + res.reason + '，已交由引擎选择'); return aiDecision(); }
+    applyState(res.state, true); playTap(); aiMaybeMove();
+  }
+  function aiMaybeMove() {
+    if (mode !== 'ai' || !game || game.status !== 'playing' || aiThinking || aiCandidatePending) return;
+    if ($('#view-game').classList.contains('hidden')) return;
+    const step = G.currentStep(game);
+    if (step) {
+      // 开局流程中的 move 步骤可能按角色指定落子方，turn 不一定等于 AI 执色。
+      if (actorOf(game) !== aiActor()) return;
+      if (step.t === 'move') {
+        // 一手交换：AI 坐先手方时黑 1 必须走边角平衡点，绝不能让引擎下天元/强点送掉先手。
+        if (game.rule === 'oneswap' && game.moves.length === 0) {
+          const p = aiOneSwapFirstPoint();
+          aiLastInfo = '一手交换 · 黑 1 边角平衡点 ' + G.coord(p.x, p.y);
+          aiPlayPoint(p.x, p.y); return;
+        }
+        // 连珠开局一律先按《漱星阁开局指南》的定式手走：无论 AI 是假先方摆前三手，
+        // 还是后手交换成黑方后的黑 3、白 4、黑 5，都不能让引擎直接算「最强点」——
+        // 引擎最强手会开出黑必胜局，对手一交换就能拿走大优势。匹配不到定式才交给引擎。
+        const AO = window.AIOpening;
+        let pt = null;
+        if (AO && AO.RENJU.includes(game.rule)) {
+          // 假先方：优先沿用自己选定的那一个变例（前几手一致时才用）
+          if (aiOpening && game.moves.length < aiOpening.moves.length &&
+              aiOpening.moves.slice(0, game.moves.length).every((p, i) => p[0] === game.moves[i].x && p[1] === game.moves[i].y)) {
+            pt = { x: aiOpening.moves[game.moves.length][0], y: aiOpening.moves[game.moves.length][1] };
+          }
+          if (!pt) pt = AO.guideMovePoint(G, game, step, game.rule);
+          if (pt) {
+            if (step.area === 'center' && (pt.x !== 7 || pt.y !== 7)) pt = null;
+            else if (typeof step.area === 'number' && (Math.abs(pt.x - 7) > step.area || Math.abs(pt.y - 7) > step.area)) pt = null;
+            else if (game.board[pt.y * G.N + pt.x] !== G.E) pt = null;
+          }
+        }
+          if (pt) {
+            if (aiOpening || aiLastInfo !== '') aiLastInfo = '开局定式 · ' + aiOpeningSummary();
+            aiPlayPoint(pt.x, pt.y); return;
+          }
+        // 非连珠规则或指南无记载的开局手才交给引擎算点。
+        aiEngineMove(); return;
+      }
+      aiDecision(); return;
+    }
+    if (game.turn !== aiColor()) return;
+    aiEngineMove();
+  }
+  function aiEngineMove() {
+    if (mode !== 'ai' || !game || game.status !== 'playing' || aiThinking) return;
+    aiThinking = true;
+    const fullPower = aiIsFullPower();
+    // 前 15 手统一满血一选：强制均衡风格（worker 里 balanced 直通引擎最佳手），
+    // 不走保守/激进的多候选微调，避免开局偏离一选。
+    const moveStyle = fullPower ? 'balanced' : aiStyle;
+    const powerLabel = aiPowerLabel(fullPower);
+    aiLastInfo = '引擎思考中 · ' + powerLabel;
+    renderAIPanel(); updateGameUI();
+    const token = ++insightToken;
+    if (!insightBooted) {
+      // 首次调用先启动引擎；booted 事件回来后会重新调度这一手。
+      if (!insightEnsureWorker()) { aiThinking = false; toast('引擎启动失败'); renderAIPanel(); }
+      return;
+    }
+    const lv = AI_LEVELS[aiLevel];
+    const opts = aiEngineOptions();
+    aiBudgetLast = aiTimeBudget();
+    // ★ 显示与执行必须同源：面板显示的是玩家自定义局时分到的动态预算，
+    // 引擎也按这个预算截止（worker 用 budgetMs 覆盖档位写死的 movetime/节点）。
+    // 旧版这里读档位固定值（3000 档正好 3 秒），玩家设多少局时都显示/执行 3 秒。
+    const budgetText = (aiBudgetLast / 1000).toFixed(1) + 's/手 · 自定义局时 ' + aiGameMinutes + ' 分';
+    aiLastInfo = '引擎思考中 · ' + powerLabel + ' · ' + budgetText + ' · 余 ' + fmtAiClock(aiClock);
+    renderAIPanel();
+    insightWorker.postMessage({
+      cmd: 'ai', token: token,
+      moves: game.moves.map(m => ({ x: m.x, y: m.y, color: m.color })),
+      ruleId: INSIGHT_RULE_ID[game.rule] === undefined ? 0 : INSIGHT_RULE_ID[game.rule],
+      options: opts, style: moveStyle, aiColor: aiColor(),
+      banned: aiBanned.slice(), budgetMs: aiBudgetLast,
+      // 看门狗随动态预算放宽，否则档位固定的 12s 看门狗会先 STOP，长局时照样卡死。
+      watchdogMs: Math.max(opts.watchdogMs, Math.round(aiBudgetLast * 1.7) + 3000), candCount: lv.candCount
+    });
+  }
+  function aiOpeningSummary() {
+    const AO = window.AIOpening;
+    const o = (aiOpeningMatch && aiOpeningMatch.opening) || aiOpening;
+    if (!AO || !o) return '';
+    return '开局 ' + AO.openingLabel(o, game && game.rule);
+  }
+  function aiDecision() {
+    const step = G.currentStep(game);
+    if (!step) return;
+    const AO = window.AIOpening;
+    const renju = AO && AO.RENJU.includes(game.rule);
+    if (renju) {
+      const k = Math.min(4, Math.max(2, game.moves.length));
+      if (!aiOpeningMatch || aiOpeningMatch.k !== k) {
+        const hint = game.moves.map(m => ({ x: m.x, y: m.y, color: m.color }));
+        aiOpeningMatch = AO.matchBoard(game.board, k, hint) || null;
+        if (aiOpeningMatch) {
+          aiOpeningMatch.k = k;
+          // 前几手相同会有多个变例，假先方优先沿用自己选定的那一个
+          if (aiOpening && aiOpeningMatch.opening.moves.slice(0, k).every((p, i) => p[0] === hint[i].x && p[1] === hint[i].y)) {
+            aiOpeningMatch.opening = aiOpening; aiOpeningMatch.t = 0;
+          }
+        }
+      }
+    }
+    const matched = aiOpeningMatch;
+    const chosen = matched ? matched.opening : aiOpening;
+    const myColor = G.colorBySeat(game, aiActor());
+    let payload = null, swapChoice = null;
+    if (step.t === 'swap') {
+      // 对手摆出不平衡开局：直接按指南倾向选择执黑 / 执白；平衡开局保持原色。
+      let sw = false;
+      if (chosen) {
+        const n = game.rule === 'rif' ? 2 : (game.rule === 'taraguchi10' ? 10 : (game.n || 0));
+        sw = AO.swapByOpening(chosen, myColor, n);
+      } else if (game.rule === 'oneswap') {
+        sw = aiOneSwapChooseColor(game) !== myColor;
+      }
+      payload = { swap: sw };
+      swapChoice = sw;
+    } else if (step.t === 'chooseColor') {
+      if (game.rule === 'oneswap') {
+        const want = aiOneSwapChooseColor(game);
+        payload = { color: want };
+        swapChoice = want === B;
+      } else payload = { color: aiColor() };
+    }
+    else if (step.t === 'chooseOption') {
+      let opt = aiColor() === B ? 'takeBlack' : 'takeWhite';
+      if (chosen) {
+        const favor = AO.balanceInfo(chosen).favor;
+        if (favor === B) opt = 'takeBlack'; else if (favor === W) opt = 'takeWhite';
+      } else if (game.moves.length === 3) {
+        const near = game.moves.filter(m => Math.abs(m.x - 7) <= 2 && Math.abs(m.y - 7) <= 2).length;
+        opt = aiColor() === W && near === 3 ? 'takeBlack' : opt;
+      }
+      payload = { option: opt };
+      if (chosen) aiLastInfo = aiOpeningSummary() + ' · ' + opt;
+    } else if (step.t === 'number') {
+      const o = chosen || aiOpening;
+      payload = { value: AO ? AO.numberFor(game.rule, o, step.min, 1, step.max) : 1 };
+      if (o) aiLastInfo = '山口' + payload.value + '打 · ' + aiOpeningSummary();
+    } else if (step.t === 'branch') {
+      // 只要能给出 10 个合法候选，就走山口 10 打：塔拉交换末尾会再给白方一次交换，
+      // 黑方一旦开出优势局，对手能直接换走黑棋。宁可少一次交换也不把胜势送出去。
+      const ten = AO && AO.candidatePoints(G, game, step, matched, 10).length >= 10;
+      payload = { option: ten ? 'yamaguchi' : 'tarala' };
+      aiLastInfo = payload.option === 'yamaguchi' ? '塔十 · 山口 10 打' : '塔十 · 塔拉交换（不足 10 候选）';
+    } else if (step.t === 'candidates') {
+      const count = step.count === 'n' ? game.n : step.count;
+      const guideMatch = matched || (aiOpening ? { opening: aiOpening, t: 0 } : null);
+      // 优先用指南记载的 a 打点；没有记载时交给引擎算，绝不用随机空点凑数。
+      const guide = AO ? AO.guidePoints(G, game, guideMatch, count) : [];
+      if (guide.length < count) {
+        aiEngineCandidates(count, guide, guideMatch);
+        return;
+      }
+      payload = { points: guide };
+      if (chosen) aiLastInfo = payload.points.length + ' 打候选 · ' + aiOpeningSummary();
+    }
+    if (!payload) {
+      // pick 步骤：白方按指南剔除黑方强点，留下对黑最弱的一手。
+      const p = (AO ? AO.pickCandidate(G, game, matched) : null) || (game.candidates && game.candidates[0]);
+      if (!p) { toast('AI 无可用候选点'); return; }
+      pushHistory();
+      const res = G.playMove(game, p.x, p.y, aiActor());
+      if (res.ok) { applyState(res.state, true); renderAIPanel(); aiMaybeMove(); }
+      else toast(res.reason);
+      return;
+    }
+    const res = G.decide(game, aiActor(), payload);
+    if (!res.ok) { toast('AI 开局决策失败：' + res.reason); return; }
+    pushHistory(); applyState(res.state, false); playTap();
+    if (swapChoice !== null) {
+      const aiNow = G.colorBySeat(res.state, aiActor());
+      const label = (swapChoice ? '交换' : '不交换') + ' · Rapfi 执' + colorName(aiNow) + '，你执' + colorName(G.other(aiNow));
+      aiLastInfo = label + (aiOpeningSummary() ? ' · ' + aiOpeningSummary() : '') +
+        (game.rule === 'oneswap' && game.moves[0] ? ' · 黑 1 ' + G.coord(game.moves[0].x, game.moves[0].y) : '');
+    }
+    renderAIPanel();
+    aiMaybeMove();
+  }
+
+  // 指南没有这条分支的定式打点时，让引擎按真实规则给出候选点。
+  // 候选点代表黑方第 5 手，白方会挑对黑最弱的一手，因此必须来自引擎搜索而非随机空点。
+  function aiEngineCandidates(count, prefer, matched) {
+    if (!insightBooted) {
+      if (!insightEnsureWorker()) { aiCandidateFallback(count, prefer, matched); return; }
+      aiCandidatePending = true;
+      aiCandidateCtx = { count, prefer, matched };
+      aiLastInfo = '等待引擎就绪后给出候选点…'; renderAIPanel();
+      return;
+    }
+    aiCandidatePending = true;
+    aiCandidateCtx = { count, prefer, matched };
+    aiThinking = true;
+    const token = ++insightToken;
+    aiLastInfo = '引擎正在给出第 5 手候选点…'; renderAIPanel();
+    insightWorker.postMessage({
+      cmd: 'ai-candidates', token: token,
+      moves: game.moves.map(m => ({ x: m.x, y: m.y, color: m.color })),
+      ruleId: INSIGHT_RULE_ID[game.rule] === undefined ? 0 : INSIGHT_RULE_ID[game.rule],
+      options: aiEngineOptions(), aiColor: aiColor(), count: count,
+      budgetMs: Math.max(1200, Math.min(3000, aiTimeBudget())),
+      watchdogMs: aiEngineOptions().watchdogMs, banned: aiBanned.slice()
+    });
+  }
+  function aiCandidateFallback(count, prefer, matched) {
+    const AO = window.AIOpening;
+    let pts = AO ? AO.candidatePoints(G, game, { t: 'candidates', count }, matched, count) : [];
+    const seen = new Set();
+    pts = pts.filter(p => {
+      const k = p.x + ',' + p.y;
+      if (seen.has(k)) return false;
+      seen.add(k); return true;
+    });
+    if (pts.length < count) { toast('AI 无法给出足够候选点，请换用无禁手规则'); aiCandidatePending = false; aiThinking = false; return; }
+    aiCandidateApply(pts, matched);
+  }
+  function aiCandidateApply(points, matched) {
+    if (!aiCandidatePending) return;
+    const ctx = aiCandidateCtx || { count: points.length, matched };
+    aiCandidatePending = false; aiCandidateCtx = null; aiThinking = false;
+    const AO = window.AIOpening;
+    const seen = new Set(), sigs = new Set(), pts = [];
+    for (const p of points) {
+      if (!p || p.x < 0 || p.y < 0 || p.x >= N || p.y >= N) continue;
+      const k = p.x + ',' + p.y;
+      if (seen.has(k) || game.board[p.y * N + p.x] !== G.E) continue;
+      const tmp = game.board.slice(); tmp[p.y * N + p.x] = B;
+      if (G.forbiddenMove(tmp, p.x, p.y)) continue;
+      const sig = AO ? AO.pointSignature(G, game.board, p.x, p.y) : '';
+      if (sig && sigs.has(sig)) continue;
+      seen.add(k); if (sig) sigs.add(sig);
+      pts.push({ x: p.x, y: p.y });
+      if (pts.length >= ctx.count) break;
+    }
+    if (pts.length < ctx.count) { toast('AI 候选点不足，请重开对局'); renderAIPanel(); return; }
+    const res = G.decide(game, aiActor(), { points: pts });
+    if (!res.ok) { toast('AI 开局决策失败：' + res.reason); renderAIPanel(); return; }
+    pushHistory(); applyState(res.state, false); playTap();
+    aiLastInfo = pts.length + ' 打候选 · 引擎实算 · ' + aiOpeningSummary();
+    renderAIPanel();
+    aiMaybeMove();
   }
 
   /* ---------------- 云端房间 ---------------- */
@@ -402,6 +3359,14 @@
     incrementSec: 5,              // 加秒制每步加秒（秒）
     timerSeconds: 120
   };
+  function getLocalTimerConfig() {
+    if (!localTimerConfig) {
+      let saved = {};
+      try { saved = JSON.parse(localStorage.getItem('qj_local_timer') || '{}') || {}; } catch (e) { saved = {}; }
+      localTimerConfig = Object.assign({}, DEFAULT_CONFIG, saved);
+    }
+    return localTimerConfig;
+  }
   function timeOptions(cfg) {
     const gm = Number(cfg.gameMinutes) > 0 ? Number(cfg.gameMinutes) : 10;
     const mode = cfg.timeMode === 'increment' ? 'increment' : 'cumulative';
@@ -426,17 +3391,31 @@
       timerSeconds: t.moveSeconds || 30
     };
   }
-  function newRoomState(code) {
-    const name = localStorage.getItem('qj_name') || ('玩家' + Math.floor(Math.random() * 90 + 10));
+  function newRoomState(code, roomMode) {
+    const name = (authUser && authUser.name) || localStorage.getItem('qj_name') || ('玩家' + Math.floor(Math.random() * 90 + 10));
+    const team = roomMode === 'team';
+    const members = { 0: { id: clientId, name, lastSeen: Date.now() }, 1: null };
+    // 2v2 联棋：座位 0/2 为黑队，1/3 为白队；同队两人交替落子。
+    if (team) { members[2] = null; members[3] = null; }
     return {
       code,
-      members: { 0: { id: clientId, name, lastSeen: Date.now() }, 1: null },
+      roomMode: team ? 'team' : 'single',
+      members,
       config: Object.assign({}, DEFAULT_CONFIG),
       game: null,
       history: [],
       pendingUndo: null
     };
   }
+  function roomSeatCount(r) { return r && r.roomMode === 'team' ? 4 : 2; }
+  function teamOfSeat(seat) {
+    if (seat === 0 || seat === 2) return 0; // 黑队
+    if (seat === 1 || seat === 3) return 1; // 白队
+    return null;
+  }
+  function sameTeam(a, b) { return a !== null && b !== null && teamOfSeat(a) === teamOfSeat(b); }
+  function seatLabel(seat) { return seat === 0 ? '黑队 1' : seat === 1 ? '白队 1' : seat === 2 ? '黑队 2' : '白队 2'; }
+  function allySeatOf(seat) { return seat === 0 ? 2 : seat === 2 ? 0 : seat === 1 ? 3 : 1; }
   function parseRoomRow(row) {
     if (!row) return null;
     const s = typeof row.state === 'string' ? JSON.parse(row.state) : row.state;
@@ -445,7 +3424,7 @@
   function cloudFail(e) {
     const msg = e && (e.message || e.code);
     if (msg) console.warn('[cloud]', msg);
-    toast('云端同步异常，请检查网络后重试');
+    toast('本机房间同步异常，请刷新页面重试');
   }
 
   /* ---------------- 登录（名字 + 密码） ---------------- */
@@ -469,7 +3448,8 @@
     const a = new Uint8Array(24); crypto.getRandomValues(a);
     return Array.from(a).map(b => b.toString(16).padStart(2, '0')).join('');
   }
-  function persistAuth(u) { authUser = u; localStorage.setItem('qj_auth', JSON.stringify(u)); updateAuthUI(); }
+  // 存储可能被禁用或写满：写失败不能让登录流程卡在弹窗里，登录态照常进内存。
+  function persistAuth(u) { authUser = u; try { localStorage.setItem('qj_auth', JSON.stringify(u)); } catch (e) {} updateAuthUI(); }
   async function restoreAuth() {
     try {
       const saved = JSON.parse(localStorage.getItem('qj_auth') || 'null');
@@ -541,16 +3521,20 @@
     catch { localRecords = []; }
   }
   function saveLocalRecord() {
-    // 本地对战也记战绩，但只存本设备，不上传、不计入联机战绩。
+    // 本地对战与人机对弈都记战绩，但只存本设备，不上传、不计入联机战绩。
     if (!game || game.status !== 'finished') return;
-    const key = [game.startedAt || '', game.rule, game.moves.length, game.winner, game.endReason || ''].join('|');
+    const isAI = mode === 'ai';
+    const key = [mode, isAI ? aiLevel + ':' + aiStyle + ':' + aiHumanColor : '', game.startedAt || '', game.rule, game.moves.length, game.winner, game.endReason || ''].join('|');
     if (key === localRecordKey) return;
     localRecordKey = key;
-    const result = game.winner === 3 ? 'draw' : (game.winner === B ? 'win' : 'lose');
+    // 交换后实际执色会变，战绩必须按当前座位颜色判定胜负。
+    const myColor = isAI ? G.colorBySeat(game, humanActor()) : B;
+    const result = game.winner === 3 ? 'draw' : (game.winner === myColor ? 'win' : 'lose');
     localRecords.unshift({
-      result: result, rule: game.rule, my_color: B, moves: game.moves.length,
+      result: result, rule: game.rule, my_color: myColor, moves: game.moves.length,
       code: game.moves.map(m => G.coord(m.x, m.y)).join(''),
-      created_at: new Date().toISOString(), opponent: '本地白方',
+      created_at: new Date().toISOString(),
+      opponent: isAI ? ('Rapfi ' + AI_LEVELS[aiLevel].rating + ' · ' + AI_STYLES[aiStyle].label) : '本地白方',
       end_reason: game.endReason || '', local: true
     });
     if (localRecords.length > 300) localRecords.length = 300;
@@ -576,6 +3560,7 @@
   function closeRecordReplay() {
     const modal = $('#replay-modal');
     if (modal) modal.classList.add('hidden');
+    if ($('#modal').classList.contains('hidden')) document.body.classList.remove('modal-open');
     replayState = null;
   }
   function replayRender() {
@@ -589,7 +3574,7 @@
       s.moves.push(stone); s.board[mv.y * N + mv.x] = stone.color; s.lastMove = stone;
     }
     if (st.pos === total && st.detail && Array.isArray(st.detail.winLine)) s.winLine = st.detail.winLine;
-    drawBoard(canvas, s, { insight: true, hover: null, candidates: [], numbers: true });
+    drawBoard(canvas, s, { insight: true, hover: null, candidates: [] });
     const posEl = $('#replay-pos');
     if (posEl) posEl.textContent = st.pos + ' / ' + total;
     const list = $('#replay-move-list');
@@ -598,8 +3583,15 @@
         '<span class="rm-n">' + (i + 1) + '.</span>' +
         '<span class="rm-stone ' + (i % 2 === 0 ? 'b' : 'w') + '"></span>' +
         '<span class="rm-coord">' + G.coord(mv.x, mv.y) + '</span></div>').join('');
+      // 只滚动列表容器内部，不用 scrollIntoView——后者会连带滚动整个页面/弹窗，
+      // 把顶部的双方名字、等级分等信息顶出可视区。
       const active = list.querySelector('.replay-move.active');
-      if (active) active.scrollIntoView({ block: 'nearest' });
+      if (active) {
+        const top = active.offsetTop - list.offsetTop;
+        const bottom = top + active.offsetHeight;
+        if (top < list.scrollTop) list.scrollTop = Math.max(0, top - 4);
+        else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight + 4;
+      }
     }
   }
   function bindRecordReplay() {
@@ -641,7 +3633,7 @@
     const code = recordCode(r);
     if (!code) { toast('这局没有保存棋谱代码，只有更新后完成的对局才能复盘'); return; }
     const parsed = parseInsightMoves(code);
-    if (parsed.error) { toast(parsed.error); return; }
+    if (!parsed || parsed.error) { toast((parsed && parsed.error) || '这局棋谱代码为空，无法复盘'); return; }
     bindRecordReplay();
     const rule = G.RULE_MAP[r.rule] ? r.rule : 'freestyle';
     replayState = { code, moves: parsed.moves, rule, pos: parsed.moves.length, detail: r.detail || {} };
@@ -669,6 +3661,10 @@
       }
     }
     $('#replay-modal').classList.remove('hidden');
+    document.body.classList.add('modal-open');
+    // 打开时从弹窗顶部看起，确保双方名字/等级分等头部信息可见。
+    const card = $('#replay-modal .replay-card');
+    if (card) card.scrollTop = 0;
     requestAnimationFrame(replayRender);
   }
   function renderRecords(rows) {
@@ -1074,8 +4070,13 @@
     if (renjuLib) { fillLibraryFilters(); applyLibraryFilter(); return; }
     if (src) src.textContent = '正在加载棋谱库…';
     try {
-      const res = await fetch('renju-library.json');
+      // 托管对静态资源做分享码校验：不带 sharecode 会拿到 HTML 外壳或 403。
+      let shareCode = '';
+      try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
+      const res = await fetch('renju-library.json' + (shareCode ? '?sharecode=' + encodeURIComponent(shareCode) : ''));
       if (!res.ok) throw new Error('HTTP ' + res.status);
+      // 68MB 的 JSON.parse 会把主线程卡死好几秒，先让「正在加载」画出来。
+      await new Promise(r => setTimeout(r, 0));
       renjuLib = await res.json();
       if (src) src.textContent = 'RenjuNet 公开棋谱 · ' + renjuLib.games.length.toLocaleString() + ' 局 · 更新于 ' + String(renjuLib.fetchedAt || '').slice(0, 10);
       fillLibraryFilters(); bindLibraryEvents(); applyLibraryFilter();
@@ -1175,7 +4176,7 @@
     if (!g) return;
     const code = String(g.code || '').toUpperCase();
     const parsed = parseInsightMoves(code);
-    if (parsed.error || !parsed.moves) { toast('棋谱解析失败：' + (parsed.error || '空棋谱')); return; }
+    if (!parsed || parsed.error || !parsed.moves) { toast('棋谱解析失败：' + ((parsed && parsed.error) || '空棋谱')); return; }
     const fake = {
       detail: { movesCode: code, winLine: [], libGame: g },
       rule: G.RULE_MAP[g.rule] ? g.rule : 'rif',
@@ -1199,11 +4200,19 @@
     if (mode !== 'room') return;
     if (!authUser || !game || game.status !== 'finished') return;
     let myColor, opponent;
+    const isTeam = mode === 'room' && room.roomMode === 'team';
     if (mode === 'room') {
       if (mySeat === null) return;
       myColor = G.colorBySeat(game, mySeat);
-      const otherSeat = G.seatByColor(game, G.other(myColor));
-      opponent = room.members[otherSeat] ? room.members[otherSeat].name : '对手';
+      const enemyColor = G.other(myColor);
+      if (isTeam) {
+        // 联棋记两人名字，避免把队友错记成对手
+        opponent = [0, 1, 2, 3].filter(s => G.colorBySeat(game, s) === enemyColor)
+          .map(s => room.members[s] ? room.members[s].name : '玩家').join(' / ');
+      } else {
+        const otherSeat = G.seatByColor(game, enemyColor);
+        opponent = room.members[otherSeat] ? room.members[otherSeat].name : '对手';
+      }
     } else { myColor = B; opponent = '本地白方'; }
     const key = [room ? room.code : 'local', game.startedAt || '', game.rule, game.moves.length, game.winner, myColor].join('|');
     if (key === lastRecordKey) return;
@@ -1221,7 +4230,14 @@
         p_room_code: room ? room.code : null,
         p_detail: {
           winner: game.winner, winLine: game.winLine || [],
-          movesCode: game.moves.map(m => G.coord(m.x, m.y)).join('')
+          movesCode: game.moves.map(m => G.coord(m.x, m.y)).join(''),
+          teamMode: isTeam,
+          mySeat: mode === 'room' ? mySeat : null,
+          playerNames: mode === 'room' && game.playerNames ? game.playerNames : null,
+          teams: isTeam ? {
+            black: [0, 2].map(s => room.members[s] ? room.members[s].name : '玩家'),
+            white: [1, 3].map(s => room.members[s] ? room.members[s].name : '玩家')
+          } : null
         }
       });
       if (error) {
@@ -1251,10 +4267,10 @@
     if (error) throw error;
     return parseRoomRow(data);
   }
-  async function cloudEnsure(code) {
+  async function cloudEnsure(code, roomMode) {
     let got = await cloudFetch(code);
     if (got) return got;
-    const state = newRoomState(code);
+    const state = newRoomState(code, roomMode);
     const { data, error } = await cloud.database.from('rooms').insert({ code, rev: 1, state }).select('state, rev');
     if (error) {
       if (error.code === '23505') {
@@ -1265,9 +4281,31 @@
     }
     return { state, rev: 1 };
   }
-  // 乐观锁写入：先取最新版本，在本地副本上执行修改，再按 rev 条件更新
-  async function cloudSave(mutator) {
+  // 乐观锁写入：优先用本地已知 rev 直接提交（省一次往返，落子更跟手）；
+  // 若 rev 已过期则冲突，回退到「先取最新版本再合并」的完整重试。
+  async function cloudSave(mutator, opts) {
     if (!room || !cloudReady) return false;
+    opts = opts || {};
+    // 快路径：本地副本上执行修改，按已知 rev 条件更新。rev 条件保证不会覆盖他人写入。
+    // 注意：这里绝不能顺手写 lastSeen——本地副本里的成员状态可能已经过期，
+    //  heartbeat 必须走 fresh 路径，只改自己的 lastSeen，否则会把对方的落子/心跳覆盖掉。
+    if (!opts.fresh) {
+      const next = JSON.parse(JSON.stringify(room));
+      if (mutator(next) === false) { room = next; return false; }
+      const rev = roomRev + 1;
+      let data = null, error = null;
+      // 网络异常必须接住：否则是一次 unhandledrejection，且本地已乐观更新、
+      // roomRev 却没前进，pollRoom 会因 rev 不变而一直丢弃远端响应，棋盘与云端永久不一致。
+      try {
+        ({ data, error } = await cloud.database.from('rooms')
+          .update({ state: next, rev, updated_at: new Date().toISOString() })
+          .eq('code', room.code).eq('rev', roomRev).select('rev'));
+      } catch (e) { error = e; }
+      if (!error && data && data.length) {
+        room = next; roomRev = rev; mySeat = mySeatInRoom(); return true;
+      }
+      // rev 冲突或写入失败 → 落入下方完整路径重新对齐
+    }
     for (let i = 0; i < 6; i++) {
       let fresh;
       try { fresh = await cloudFetch(room.code); } catch (e) { cloudFail(e); return false; }
@@ -1275,36 +4313,94 @@
         try { await cloudEnsure(room.code); } catch (e) { cloudFail(e); return false; }
         continue;
       }
+      // 基线校验：整份覆盖 draft.game 的修改（落子/悔棋/认输/超时）必须基于同一局面。
+      // 冲突期间对方若已落子，再把本地旧快照写回去会静默吃掉对方那一手，
+      // 所以这里直接放弃本次写入、对齐到最新状态，让调用方重试。
+      if (opts.baseGameKey !== undefined && gameBaseKey(fresh.state.game) !== opts.baseGameKey) {
+        adoptRoom(fresh);
+        toast('对方刚刚落子，已同步最新局面，请重试'); return false;
+      }
       const next = JSON.parse(JSON.stringify(fresh.state));
-      // 任何写操作都顺带刷新自己的在线时间，避免额外写请求。
-      const ownSeat = mySeatInRoom();
-      if (ownSeat !== null && next.members[ownSeat]) next.members[ownSeat].lastSeen = Date.now();
       if (mutator(next) === false) { room = next; roomRev = fresh.rev; return false; }
       const rev = fresh.rev + 1;
-      const { data, error } = await cloud.database.from('rooms')
-        .update({ state: next, rev, updated_at: new Date().toISOString() })
-        .eq('code', room.code).eq('rev', fresh.rev).select('rev');
+      let data = null, error = null;
+      try {
+        ({ data, error } = await cloud.database.from('rooms')
+          .update({ state: next, rev, updated_at: new Date().toISOString() })
+          .eq('code', room.code).eq('rev', fresh.rev).select('rev'));
+      } catch (e) { error = e; }
       if (!error && data && data.length) {
         room = next; roomRev = rev; mySeat = mySeatInRoom(); return true;
       }
     }
+    // 重试耗尽：本地可能已乐观更新过，必须拉回服务端状态，否则棋盘会停在假局面上。
+    try { const fresh = await cloudFetch(room.code); if (fresh) adoptRoom(fresh); } catch (e) {}
     toast('同步冲突，请稍后重试'); return false;
   }
-  function saveRoom(mutator) { return cloudSave(mutator || (() => true)); }
+  // 局面基线标识：同一局（startedAt）+ 手数与最后一手，用来判断「对方是否已经走过」。
+  function gameBaseKey(g) { return g ? (g.startedAt || 0) + '|' + moveKey(g) : 'none'; }
+  function adoptRoom(fresh) {
+    room = fresh.state; roomRev = fresh.rev; history = room.history || [];
+    knownGameStart = room.game ? room.game.startedAt || 0 : 0;
+    mySeat = mySeatInRoom();
+    if (mode === 'room' && room.game && !$('#view-game').classList.contains('hidden')) { game = room.game; updateGameUI(); }
+  }
+  function saveRoom(mutator, opts) { return cloudSave(mutator || (() => true), opts); }
   function moveKey(s) { return s && s.lastMove ? s.moves.length + ':' + s.lastMove.x + ',' + s.lastMove.y : ''; }
+  // 自适应轮询：对局进行中且轮到对方时高频拉取（≈350ms），显著降低落子延迟；
+  // 等待自己落子时中频（900ms），非对局/后台时低频，兼顾实时性与请求量。
+  // 资源点治理：联机轮询是唯一持续扣点的调用源（每 tick 一次云端 SELECT）。
+  // 在不牺牲跟手感的前提下整体降频，落子延迟从 ~350ms 放宽到 ~800ms 仍远快于人类反应；
+  // 心跳 8s（在线判定 PRESENCE_TTL=45s，留 5 倍以上余量），后台页进一步拉到 6s。
+  function pollInterval() {
+    if (document.hidden) return 6000;
+    if (mode === 'room' && game && game.status === 'playing' && !$('#view-game').classList.contains('hidden')) {
+      const actor = actorOf(game);
+      const waitingForOther = mySeat === null || actor !== mySeat;
+      return waitingForOther ? 800 : 1200;
+    }
+    return 2000;
+  }
   function startPolling() {
-    if (pollHandle) clearInterval(pollHandle);
-    pollHandle = setInterval(pollRoom, 1200);
+    stopPolling();
+    const gen = pollGen;
+    const tick = async () => {
+      if (gen !== pollGen) return;
+      try { await pollRoom(); } catch (e) { /* 静默 */ }
+      if (gen === pollGen) pollHandle = setTimeout(tick, pollInterval());
+    };
+    pollHandle = setTimeout(tick, 80);
+  }
+  function stopPolling() {
+    pollGen++;
+    if (pollHandle) { clearTimeout(pollHandle); pollHandle = null; }
   }
   async function pollRoom() {
     if (!room || !cloudReady || document.hidden) return;
     try {
       const got = await cloudFetch(room.code);
-      if (!got || got.rev === roomRev) return;
+      // 拉取期间本地可能刚完成落子/心跳写入；旧 rev 的响应必须丢弃，
+      // 否则会把已经落下的棋和棋谱重新覆盖成旧局面。
+      if (!got || got.rev <= roomRev) return;
       const beforeMoves = room.game ? room.game.moves.length : 0;
       const beforeMembers = JSON.stringify(room.members);
+      const beforePending = JSON.stringify({ undo: room.pendingUndo || null, draw: room.pendingDraw || null });
+      const prevStart = room.game && room.game.startedAt || 0;
+      const newStart = got.state.game && got.state.game.startedAt || 0;
+      const newlyStarted = !!newStart && newStart !== prevStart && newStart !== knownGameStart;
+      const prevSeat = mySeat;
       room = got.state; roomRev = got.rev; history = room.history || [];
+      // 房主可能刚打乱过座位，成员表一换座位号就失效；不重算会让 canAct() 恒假、无法落子。
+      mySeat = mySeatInRoom();
+      knownGameStart = newStart;
+      if (newlyStarted && !$('#view-room').classList.contains('hidden') && room.game) {
+        window.history.replaceState(null, '', location.pathname + location.search + '#/game/room/' + room.code);
+        enterGameView();
+        toast('对局已开始，黑方先行');
+        return;
+      }
       const membersChanged = JSON.stringify(room.members) !== beforeMembers;
+      const pendingChanged = JSON.stringify({ undo: room.pendingUndo || null, draw: room.pendingDraw || null }) !== beforePending;
       if (mode === 'room' && !$('#view-game').classList.contains('hidden')) {
         if (room.game) {
           const changed = JSON.stringify(game) !== JSON.stringify(room.game);
@@ -1326,29 +4422,34 @@
             lastPlayedKey = k;
             $('#board-overlay').classList.add('hidden');
           }
-          if (changed) updateGameUI();
+          if (changed || mySeat !== prevSeat) updateGameUI();
+          else if (pendingChanged) renderAction();
           else if (membersChanged) renderPresenceOnly();
         }
       }
       if (!$('#view-room').classList.contains('hidden')) renderRoom();
     } catch (e) { /* 轮询失败静默，下次重试 */ }
   }
-  async function enterRoom(code) {
+  async function enterRoom(code, requestedMode) {
     code = code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) || code;
-    if (!cloudReady) { toast('云服务未就绪，暂无法联机'); return; }
+    if (!cloudReady) { toast('本机房间未就绪，暂无法对战'); return; }
     let got;
-    try { got = await cloudEnsure(code); } catch (e) { cloudFail(e); return; }
+    try { got = await cloudEnsure(code, requestedMode); } catch (e) { cloudFail(e); return; }
     room = got.state; roomRev = got.rev; history = room.history || [];
+    knownGameStart = room.game ? room.game.startedAt || 0 : 0;
     mySeat = mySeatInRoom();
     mode = 'room'; game = null;
     $('#board-overlay').classList.add('hidden');
     renderRoom(); startPolling();
   }
-  function mySeatInRoom() {
-    if (!room) return null;
-    for (const s of [0, 1]) if (room.members[s] && room.members[s].id === clientId) return s;
+  function seatInState(st) {
+    if (!st) return null;
+    for (let s = 0; s < roomSeatCount(st); s++) {
+      if (st.members[s] && st.members[s].id === clientId) return s;
+    }
     return null;
   }
+  function mySeatInRoom() { return seatInState(room); }
 
   /* 在线状态：每个客户端顺带写 lastSeen，超过 15 秒未更新视为离线 */
   const PRESENCE_TTL = 45000;
@@ -1361,14 +4462,30 @@
     if (!m) return '空位';
     return memberOnline(m) ? '在线' : '离线';
   }
+  // 自己永远按在线显示；只有对方才需要根据 lastSeen 判断，避免心跳抖动把自己标离线。
+  function seatOnline(seat) {
+    if (mode !== 'room') return true;
+    if (seat === mySeat) return true;
+    return memberOnline(room && room.members[seat]);
+  }
   function heartbeat(force) {
     if (!room || !cloudReady) return;
     if ($('#view-room').classList.contains('hidden') && $('#view-game').classList.contains('hidden')) return;
     const s = mySeatInRoom();
     if (s === null) return;
     const last = room.members[s] && room.members[s].lastSeen || 0;
-    if (!force && Date.now() - last < 5000) return;
-    saveRoom(() => true).catch(() => {});
+    // 资源点治理：心跳写入是 fresh 路径（一次云端读 + 一次写），从 5s 放宽到 8s。
+    // PRESENCE_TTL=45s，8s 心跳仍有 5 倍以上余量，不会把在线玩家误判离线。
+    if (!force && Date.now() - last < 8000) return;
+    // 心跳必须先拉取云端最新状态，再只改自己的 lastSeen。
+    // 用本地旧快照直接写会覆盖对手刚落的棋，是联机掉线/棋谱不更新的根因。
+    saveRoom(next => {
+      // 座位必须按「即将写入的这份状态」算：房主打乱座位后，全局 room 里的成员顺序
+      // 可能已经过期，照它取座会把心跳写到别人头上。
+      const seat = seatInState(next);
+      if (seat === null || !next.members[seat]) return false;
+      next.members[seat] = Object.assign({}, next.members[seat], { lastSeen: Date.now() });
+    }, { fresh: true }).catch(() => {});
   }
   function refreshPresenceUI() {
     if (!room) return;
@@ -1380,35 +4497,58 @@
     mySeat = mySeatInRoom();
     const active = !!(room.game && room.game.status === 'playing');
     const finished = !!(room.game && room.game.status === 'finished');
+    // 对手可能通过心跳写入先拿到新局状态（此时 rev 已被更新，pollRoom 不会再触发），
+    // 所以只要房间页看到一个新的 startedAt，就直接把已入座玩家带进对局页。
+    if (active && room.game.startedAt && room.game.startedAt !== knownGameStart && mySeat !== null) {
+      knownGameStart = room.game.startedAt;
+      setTimeout(() => {
+        if ($('#view-room').classList.contains('hidden') || !room || !room.game) return;
+        window.history.replaceState(null, '', location.pathname + location.search + '#/game/room/' + room.code);
+        enterGameView();
+        toast('对局已开始，黑方先行');
+      }, 0);
+      return;
+    }
     $('#room-code-display').textContent = room.code;
-    $('#room-member-count').textContent = [0, 1].filter(s => memberOnline(room.members[s])).length;
-    [0, 1].forEach(s => {
+    const seats = roomSeatCount(room), isTeam = room.roomMode === 'team';
+    $('#room-mode-badge').textContent = isTeam ? '双人联棋 2v2' : '单人对弈 1v1';
+    $('#room-mode-tip').textContent = isTeam ? '同队两人交替落子 · 队友共享棋色与计时' : '两人轮流落子';
+    [2, 3].forEach(s => $('#seat-' + s).classList.toggle('hidden', !isTeam));
+    $$('.team-label').forEach(el => el.classList.toggle('hidden', !isTeam));
+    const seated = Array.from({ length: seats }, (_, s) => s);
+    $('#room-member-count').textContent = seated.filter(s => !!room.members[s] && seatOnline(s)).length;
+    seated.forEach(s => {
       const card = $('#seat-' + s), m = room.members[s];
-      const online = memberOnline(m);
+      const online = seatOnline(s);
       card.classList.toggle('occupied', !!m); card.classList.toggle('mine', mySeat === s);
       card.classList.toggle('offline', !!m && !online);
+      card.classList.toggle('ally', isTeam && mySeat !== null && sameTeam(mySeat, s));
       card.querySelector('.seat-avatar').textContent = m ? (m.name || '玩').slice(0, 1) : String(s + 1);
       card.querySelector('.seat-info b').textContent = m ? m.name : '玩家 ' + (s + 1);
       card.querySelector('.seat-info span').textContent = m
-        ? (s === 0 ? '房主 · 先手' : '已入座') + (mySeat === s ? '（我）' : '') + ' · ' + (online ? '在线' : '离线')
-        : '等待加入';
+        ? (s === 0 ? '房主 · ' : '') + (isTeam ? seatLabel(s) + ' · ' : '') + (mySeat === s ? '（我） · ' : '') + (online ? '在线' : '离线')
+        : (isTeam ? seatLabel(s) + ' · 等待加入' : '等待加入');
       const btn = card.querySelector('.seat-btn');
-      btn.textContent = mySeat === s ? '改名' : (m ? '座位已满' : '加入');
+      btn.textContent = mySeat === s ? '改名' : (m ? (active ? '对局中' : '已入座') : '加入');
       btn.disabled = !!m && mySeat !== s;
     });
-    if (mySeat === null) $('#room-status').textContent = '选择座位加入游戏，也可仅观战';
+    const allSeated = seated.every(s => !!room.members[s]);
+    const readyText = isTeam ? '四人已就位 · 等待房主开始' : '双方已就位 · 等待房主开始';
+    if (mySeat === null) $('#room-status').textContent = allSeated && !active && !finished
+      ? readyText : '选择座位加入游戏，也可仅观战';
     else if (active) $('#room-status').textContent = '对局进行中 · ' + (mySeat === 0 ? '你是房主' : '你已入座');
     else if (finished) $('#room-status').textContent = '上一局已结束 · 可改规则后开下一局';
-    else $('#room-status').textContent = '已入座，等待双方准备';
-    $('#my-identity').textContent = mySeat === null ? '当前身份：观战者' : '当前身份：' + room.members[mySeat].name + ' · ' + (mySeat === 0 ? '房主 / 先手' : '后手');
-    const both = !!(room.members[0] && room.members[1]);
-    const canStart = both && mySeat === 0 && !active;
+    else if (allSeated) $('#room-status').textContent = readyText;
+    else $('#room-status').textContent = isTeam ? '已入座，等待其他玩家加入（满 4 人开始）' : '已入座，等待对方加入';
+    $('#my-identity').textContent = mySeat === null ? '当前身份：观战者' : '当前身份：' + room.members[mySeat].name + ' · ' +
+      (mySeat === 0 ? '房主 / ' + (isTeam ? '黑队先手' : '先手') : isTeam ? seatLabel(mySeat) : '后手');
+    const canStart = allSeated && mySeat === 0 && !active;
     $('#room-start').disabled = !canStart;
     $('#room-start').textContent = finished ? '开始下一局' : '开始游戏';
     $('#room-shuffle').disabled = !canStart;
-    $('#room-shuffle').textContent = finished ? '打乱再开' : '打乱座位并开始';
+    $('#room-shuffle').textContent = isTeam ? (finished ? '队内换位再开' : '队内换位并开始') : (finished ? '打乱再开' : '打乱座位并开始');
     $('#room-continue').hidden = !room.game;
-    $('#room-continue').textContent = finished ? '查看上一局' : '观战 / 继续对局';
+    $('#room-continue').textContent = finished ? '查看上一局' : (active ? (mySeat === null ? '观战对局' : '进入对局') : '继续对局');
     $('#room-leave').hidden = mySeat === null;
 
     // 对局进行时锁定配置，避免中途换规则导致双方理解不一致；结束后解锁下一局配置。
@@ -1423,7 +4563,7 @@
     $('#room-config-role').textContent = mySeat === 0 ? '房主可修改' : '仅房主可修改';
     $('#room-config-hint').textContent = active
       ? '对局进行中，规则与计时已锁定；本局结束后可修改并开下一局。'
-      : (finished ? '上一局已结束：在此修改规则/计时，再点「开始下一局」。' : '房主可修改本局规则与计时；双方入座后开始。');
+      : (finished ? '上一局已结束：在此修改规则/计时，再点「开始下一局」。' : '房主可修改本局规则与计时；' + (isTeam ? '四人入座后开始。' : '双方入座后开始。'));
 
     const cfg = room.config || DEFAULT_CONFIG;
     tsw.classList.toggle('on', !!cfg.timerEnabled); tsw.setAttribute('aria-checked', String(!!cfg.timerEnabled));
@@ -1469,11 +4609,12 @@
   // 指向的 #/room/CODE 与当前地址不同，hashchange 才会真正触发。
   async function openRoomGame(code) {
     code = code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) || code;
-    if (!cloudReady) { toast('云服务未就绪，暂无法联机'); location.replace('#/room/' + code); return; }
+    if (!cloudReady) { toast('本机房间未就绪，暂无法对战'); location.replace('#/room/' + code); return; }
     if (!room || room.code !== code) {
       try {
         const got = await cloudEnsure(code);
         room = got.state; roomRev = got.rev; history = room.history || [];
+        knownGameStart = room.game ? room.game.startedAt || 0 : 0;
         mySeat = mySeatInRoom();
       } catch (e) { cloudFail(e); return; }
     }
@@ -1484,8 +4625,12 @@
   }
   function enterGameView() {
     mode = 'room'; game = room.game; history = room.history || []; pendingCandidates = [];
+    // 进对局页前按当前成员表重算座位：房主「打乱座位并开始」会换掉成员顺序，
+    // 沿用旧座位号会让客人整局都无法落子。
+    mySeat = mySeatInRoom();
+    knownGameStart = game && game.startedAt || 0;
     lastPlayedKey = moveKey(game);
-    $('#game-subtitle').textContent = '房间 ' + room.code;
+    $('#game-subtitle').textContent = '房间 ' + room.code + (room.roomMode === 'team' ? ' · 双人联棋 2v2' : '');
     $('#game-back').href = '#/room/' + room.code;
     $('#board-overlay').classList.add('hidden');
     showView('game'); updateGameUI(); startTimer();
@@ -1493,17 +4638,29 @@
   async function startRoomGame(shuffle) {
     if (!room || mySeat !== 0) return;
     const cfg = room.config;
-    const nextGame = G.createState(cfg.rule, Object.assign({ firstSeat: 0, secondSeat: 1, timerEnabled: cfg.timerEnabled }, gameTimeOpts(cfg)));
+    const isTeam = room.roomMode === 'team';
+    const count = isTeam ? 4 : 2;
+    const nextGame = G.createState(cfg.rule, Object.assign({ firstSeat: 0, secondSeat: 1, timerEnabled: cfg.timerEnabled, seatCount: count }, gameTimeOpts(cfg)));
     nextGame.startedAt = Date.now();
+    nextGame.roomMode = isTeam ? 'team' : 'single';
     const ok = await saveRoom(draft => {
-      if (shuffle && Math.random() < .5) { const m = draft.members[0]; draft.members[0] = draft.members[1]; draft.members[1] = m; }
-      draft.game = nextGame; draft.history = []; draft.pendingUndo = null;
+      if (shuffle) {
+        // 联棋只在同一队内换位，避免打乱黑/白队座位映射
+        if (isTeam) {
+          if (Math.random() < .5) { const m = draft.members[0]; draft.members[0] = draft.members[2]; draft.members[2] = m; }
+          if (Math.random() < .5) { const m = draft.members[1]; draft.members[1] = draft.members[3]; draft.members[3] = m; }
+        } else if (Math.random() < .5) { const m = draft.members[0]; draft.members[0] = draft.members[1]; draft.members[1] = m; }
+      }
+      nextGame.playerNames = {};
+      for (let s = 0; s < count; s++) nextGame.playerNames[s] = draft.members[s] ? draft.members[s].name : '玩家 ' + (s + 1);
+      draft.game = nextGame; draft.history = []; draft.pendingUndo = null; draft.pendingDraw = null;
     });
     if (!ok) return;
+    knownGameStart = nextGame.startedAt;
     history = []; lastRecordKey = '';
     window.history.replaceState(null, '', location.pathname + location.search + '#/game/room/' + room.code);
     enterGameView();
-    toast('对局开始，黑方先行');
+    toast(room.roomMode === 'team' ? '联棋开始，黑队先手' : '对局开始，黑方先行');
   }
 
   /* ---------------- 对局控制 ---------------- */
@@ -1513,17 +4670,23 @@
     if (step.t === 'move') return step.actorByRole ? (step.actorByRole === 'first' ? s.firstSeat : s.secondSeat) : G.seatByColor(s, step.color);
     return G.stepChooser(s, step);
   }
-  function myActor() { return mode === 'local' ? actorOf(game) : mySeat; }
-  function canAct() { return game && game.status === 'playing' && (mode === 'local' || mySeat === actorOf(game)); }
+  function myActor() { return mode === 'ai' ? humanActor() : (mode === 'local' ? actorOf(game) : mySeat); }
+  function canAct() {
+    if (!game || game.status !== 'playing') return false;
+    if (mode === 'ai') return !aiThinking && actorOf(game) === humanActor();
+    return mode === 'local' || mySeat === actorOf(game);
+  }
   function colorName(c) { return c === B ? '黑方' : '白方'; }
   function memberName(seat) {
     if (mode === 'local') return colorName(seat === 0 ? B : W);
-    return room && room.members[seat] ? room.members[seat].name : (seat === 0 ? '玩家 1' : '玩家 2');
+    if (room && room.members[seat] && room.members[seat].name) return room.members[seat].name;
+    if (game && game.playerNames && game.playerNames[seat]) return game.playerNames[seat];
+    return '玩家 ' + (seat + 1);
   }
 
   function statusText(s) {
     if (s.status === 'finished') {
-      if (s.winner === 3) return '和棋 · 棋盘已满';
+      if (s.winner === 3) return s.endReason === '协商和棋' ? '和棋 · 双方同意' : '和棋 · 棋盘已满';
       if (s.endReason) return colorName(s.winner) + '胜 · ' + colorName(G.other(s.winner)) + s.endReason;
       return colorName(s.winner) + '胜 · 五子连珠';
     }
@@ -1533,33 +4696,67 @@
       const who = step.t === 'move' ? colorName(step.color) : (chooser === null ? '' : memberName(chooser));
       return (who ? who + '：' : '') + step.label;
     }
+    if (mode === 'ai') return colorName(s.turn) + '落子 · ' + (G.seatByColor(s, s.turn) === humanActor() ? '你' : 'Rapfi');
     const seat = G.seatByColor(s, s.turn);
     return colorName(s.turn) + '落子 · ' + memberName(seat);
   }
 
   function updateGameUI() {
     if (!game) return;
+    // 交换会改变座位执色；人机面板的“你 / Rapfi”必须按当前执色显示，
+    // 不能沿用开局时选定的 aiHumanColor，否则交换后会误以为 AI 卡住。
+    const humanColorNow = mode === 'ai' ? G.colorBySeat(game, humanActor()) : aiHumanColor;
     const r = G.RULE_MAP[game.rule];
     $('#game-rule-badge').textContent = r.name;
     const sel = $('#local-rule-select');
+    // 本地对战已有规则下拉，隐藏徽标避免同一规则名出现两次。
+    $('#game-rule-badge').classList.toggle('hidden', mode === 'local');
     sel.classList.toggle('hidden', mode !== 'local');
     if (mode === 'local' && sel.value !== game.rule) sel.value = game.rule;
+    const ltBtn = $('#btn-local-timer');
+    if (ltBtn) {
+      ltBtn.classList.toggle('hidden', mode !== 'local');
+      const lcfg = getLocalTimerConfig();
+      ltBtn.textContent = lcfg.timerEnabled ? '计时 ' + (lcfg.gameMinutes || 10) + '分' : '计时';
+    }
     const actorSeat = actorOf(game), actorColor = G.colorBySeat(game, actorSeat);
     let st = statusText(game);
-    if (mode === 'room' && game.status === 'playing' && !memberOnline(room && room.members[actorSeat])) st += ' · 对方离线，等待重连';
+    if (mode === 'room' && game.status === 'playing' && actorSeat !== null && actorSeat !== mySeat && !seatOnline(actorSeat)) st += ' · ' + memberName(actorSeat) + ' 离线，等待重连';
+    const stepNow = G.currentStep(game);
+    if (mode === 'ai' && game.status === 'playing' && stepNow && stepNow.t === 'move' && actorSeat === humanActor()) {
+      st += ' · 你执' + colorName(humanColorNow) + '，请落子';
+    }
     $('#board-status').textContent = st;
     const spectator = mode === 'room' && mySeat === null;
-    ['#btn-undo', '#btn-resign', '#btn-restart'].forEach(id => { const el = $(id); if (el) el.disabled = spectator; });
+    ['#btn-undo', '#btn-draw', '#btn-resign', '#btn-restart'].forEach(id => { const el = $(id); if (el) el.disabled = spectator; });
     [B, W].forEach(c => {
       const card = $(c === B ? '#player-top' : '#player-white');
       if (!card) return;
       const seat = G.seatByColor(game, c);
       const member = mode === 'room' && room ? room.members[seat] : null;
-      const online = mode !== 'room' || memberOnline(member);
+      const online = seatOnline(seat);
       card.classList.toggle('active', game.status === 'playing' && actorColor === c);
       card.classList.toggle('offline', !online);
-      card.querySelector('.player-name').innerHTML = (c === B ? '黑方' : '白方') + ' <span class="turn-pill">' + (mode === 'room' ? memberName(seat) : '思考中') + '</span>';
-      card.querySelector('.player-sub').textContent = (c === B ? '先手' : '后手') + ' · ' + (mode === 'room' ? (seat === 0 ? '玩家 1' : '玩家 2') + ' · ' + presenceLabel(member) : (c === B ? 'BLACK' : 'WHITE'));
+      card.classList.toggle('is-timed', !!game.timerEnabled);
+      const isAI = mode === 'ai', isHumanSide = c === humanColorNow;
+      const who = isAI ? (isHumanSide ? '你' : 'Rapfi') : (c === B ? '黑方' : '白方');
+      const pill = isAI ? (isHumanSide ? '玩家' : '引擎') : (mode === 'room' ? memberName(seat) : '思考中');
+      // 昵称来自房间成员，可由他人写入，必须转义后再拼 HTML。
+      card.querySelector('.player-name').innerHTML = esc(who) + ' <span class="turn-pill">' + esc(pill) + '</span><span class="player-nick"></span>';
+      const nickEl = card.querySelector('.player-nick');
+      if (nickEl) nickEl.textContent = isAI ? (isHumanSide ? '' : AI_LEVELS[aiLevel].rating + ' · ' + AI_STYLES[aiStyle].label) : (mode === 'room' ? (memberName(seat) || '') : '');
+      const isTeam = mode === 'room' && room.roomMode === 'team';
+      let sub;
+      if (isTeam) {
+        const ally = allySeatOf(seat);
+        sub = (c === B ? '黑队' : '白队') + ' · 队友 ' + memberName(ally) + (seatOnline(ally) ? '' : '（离线）') + ' · ' + (online ? '在线' : '离线');
+      } else if (mode === 'ai') {
+        sub = (c === B ? '先手' : '后手') + ' · ' + (isHumanSide ? '你' : 'Rapfi ' + AI_LEVELS[aiLevel].rating + ' · ' + AI_STYLES[aiStyle].label);
+      } else {
+        sub = (c === B ? '先手' : '后手') + ' · ' + (mode === 'room' ? (seat === 0 ? '玩家 1' : '玩家 2') + ' · ' + (online ? '在线' : '离线') : (c === B ? 'BLACK' : 'WHITE'));
+      }
+      card.querySelector('.player-sub').textContent = sub;
+      card.classList.toggle('is-team', isTeam);
       const total = game.gameSeconds || 600, left = game.clocks[c] || 0;
       card.querySelector('.clock-time').textContent = game.timerEnabled ? fmtTime(left) : '--:--';
       const mvEl = card.querySelector('.clock-move');
@@ -1575,27 +4772,37 @@
     if (!game) return;
     const actorSeat = actorOf(game);
     let st = statusText(game);
-    if (mode === 'room' && game.status === 'playing' && !memberOnline(room && room.members[actorSeat])) st += ' · 对方离线，等待重连';
+    if (mode === 'room' && game.status === 'playing' && actorSeat !== null && actorSeat !== mySeat && !seatOnline(actorSeat)) st += ' · ' + memberName(actorSeat) + ' 离线，等待重连';
     $('#board-status').textContent = st;
     [B, W].forEach(c => {
       const card = $(c === B ? '#player-top' : '#player-white');
       if (!card) return;
       const seat = G.seatByColor(game, c);
-      const member = mode === 'room' && room ? room.members[seat] : null;
-      const online = mode !== 'room' || memberOnline(member);
+      const online = seatOnline(seat);
+      const isTeam = mode === 'room' && room.roomMode === 'team';
       card.classList.toggle('offline', !online);
-      card.querySelector('.player-sub').textContent = (c === B ? '先手' : '后手') + ' · ' +
-        (mode === 'room' ? (seat === 0 ? '玩家 1' : '玩家 2') + ' · ' + presenceLabel(member) : (c === B ? 'BLACK' : 'WHITE'));
+      card.classList.toggle('is-timed', !!game.timerEnabled);
+      const nickEl = card.querySelector('.player-nick');
+      if (nickEl) nickEl.textContent = mode === 'room' ? (memberName(seat) || '') : '';
+      if (isTeam) {
+        const ally = allySeatOf(seat);
+        card.querySelector('.player-sub').textContent = (c === B ? '黑队' : '白队') + ' · 队友 ' + memberName(ally) + (seatOnline(ally) ? '' : '（离线）') + ' · ' + (online ? '在线' : '离线');
+      } else {
+        card.querySelector('.player-sub').textContent = (c === B ? '先手' : '后手') + ' · ' +
+          (mode === 'room' ? (seat === 0 ? '玩家 1' : '玩家 2') + ' · ' + (online ? '在线' : '离线') : (c === B ? 'BLACK' : 'WHITE'));
+      }
     });
   }
 
   function renderAction() {
     const box = $('#action-body'), title = $('#action-title'), desc = $('#action-desc');
+    const actorSeat = actorOf(game);
+    const waitName = mode === 'room' && actorSeat !== null ? memberName(actorSeat) : '对方';
     box.innerHTML = ''; title.textContent = '准备落子'; desc.textContent = '当前轮到 ' + colorName(game.turn);
     if (game.status === 'finished') { title.textContent = '对局结束'; desc.textContent = statusText(game); return; }
     if (mode === 'room' && room.pendingUndo) {
-      if (room.pendingUndo.by === mySeat) {
-        title.textContent = '悔棋请求'; desc.textContent = '已向对方发送悔棋请求，等待回应…';
+      if (sameTeam(room.pendingUndo.by, mySeat)) {
+        title.textContent = '悔棋请求'; desc.textContent = '已向对方队伍发送悔棋请求，等待回应…';
         // 对方可能已离线，必须允许请求方撤回，否则操作区永久卡死。
         box.innerHTML = '<button class="btn btn-secondary" id="undo-cancel">撤回请求</button>';
         $('#undo-cancel').onclick = async () => {
@@ -1606,7 +4813,7 @@
         };
         return;
       } else if (mySeat !== null) {
-        title.textContent = '对方请求悔棋'; desc.textContent = '是否撤回上一手棋？';
+        title.textContent = '对方队伍请求悔棋'; desc.textContent = '是否撤回上一手棋？';
         box.innerHTML = '<button class="btn btn-primary" id="undo-agree">同意悔棋</button><button class="btn btn-secondary" id="undo-deny">拒绝</button>';
         $('#undo-agree').onclick = () => { doUndo(true); playTap(); };
         $('#undo-deny').onclick = async () => {
@@ -1621,18 +4828,48 @@
         return;
       }
     }
+    if (mode === 'room' && room.pendingDraw) {
+      if (sameTeam(room.pendingDraw.by, mySeat)) {
+        title.textContent = '提和请求'; desc.textContent = '已向对方队伍提出和棋，等待回应…';
+        box.innerHTML = '<button class="btn btn-secondary" id="draw-cancel">撤回请求</button>';
+        $('#draw-cancel').onclick = async () => {
+          const ok = await saveRoom(draft => { if (draft.pendingDraw && draft.pendingDraw.by === mySeat) draft.pendingDraw = null; });
+          if (ok) { toast('已撤回提和请求'); playTap(); }
+          else toast('撤回失败，请重试');
+          updateGameUI();
+        };
+        return;
+      } else if (mySeat !== null) {
+        title.textContent = '对方队伍请求和棋'; desc.textContent = '对方提议本局作和，是否同意？';
+        box.innerHTML = '<button class="btn btn-primary" id="draw-agree">同意和棋</button><button class="btn btn-secondary" id="draw-deny">拒绝</button>';
+        $('#draw-agree').onclick = () => { doDraw(true); playTap(); };
+        $('#draw-deny').onclick = async () => {
+          const ok = await saveRoom(draft => { draft.pendingDraw = null; });
+          toast(ok ? '已拒绝和棋' : '操作失败，请重试');
+          updateGameUI();
+        };
+        return;
+      } else {
+        title.textContent = '和棋请求中'; desc.textContent = '对方正在提议和棋，等待对局玩家回应…';
+        return;
+      }
+    }
     const step = G.currentStep(game);
     if (!step) {
+      if (mode === 'ai' && G.seatByColor(game, game.turn) !== humanActor()) {
+        title.textContent = aiThinking ? '引擎思考中' : '引擎即将落子';
+        desc.textContent = 'Rapfi 正在推演最佳着法，请稍候…';
+        return;
+      }
       title.textContent = '轮到 ' + colorName(game.turn);
       desc.textContent = mode === 'local' ? '双方共用同一棋盘，请在棋盘上落子。'
-        : (canAct() ? '请在棋盘上落子。' : (memberOnline(room && room.members[actorSeat]) ? '等待对方落子…' : '对方当前离线，可稍等或返回房间。'));
+        : (mode === 'ai' ? '请在棋盘上落子。' : (canAct() ? '请在棋盘上落子。' : (seatOnline(actorSeat) ? '等待 ' + waitName + ' 落子…' : waitName + ' 当前离线，可稍等或返回房间。')));
       return;
     }
     title.textContent = step.label;
     desc.textContent = mode === 'local' ? '按规则完成当前步骤'
-      : (canAct() ? '由你完成当前步骤' : (memberOnline(room && room.members[actorSeat]) ? '等待对方操作…' : '对方当前离线，可稍等或返回房间。'));
-    const actorSeat = actorOf(game);
-    if (mode === 'room' && mySeat !== actorSeat) { desc.textContent = '等待 ' + (actorSeat !== null ? memberName(actorSeat) : '对方') + ' 操作…'; return; }
+      : (canAct() ? '由你完成当前步骤' : (seatOnline(actorSeat) ? '等待 ' + waitName + ' 操作…' : waitName + ' 当前离线，可稍等或返回房间。'));
+    if (mode === 'room' && mySeat !== actorSeat) { desc.textContent = '等待 ' + waitName + ' 操作…'; return; }
 
     if (step.t === 'swap') {
       box.innerHTML = '<button class="btn btn-secondary" id="act-no">不交换，继续对局</button><button class="btn btn-primary" id="act-yes">交换黑白</button>';
@@ -1677,12 +4914,13 @@
   }
 
   function showResult() {
-    if (mode === 'local') saveLocalRecord(); else saveMatchRecord();
+    if (mode === 'local' || mode === 'ai') saveLocalRecord(); else saveMatchRecord();
     const overlay = $('#board-overlay');
     if (!overlay.classList.contains('hidden')) return;
     const win = game.winner === 3 ? '和棋' : colorName(game.winner) + '胜';
     $('#overlay-title').textContent = win;
-    $('#overlay-desc').textContent = game.winner === 3 ? '棋盘已满，握手言和'
+    $('#overlay-desc').textContent = game.winner === 3
+      ? (game.endReason === '协商和棋' ? '双方同意和棋 · 共 ' + game.moves.length + ' 手' : '棋盘已满，握手言和')
       : (game.endReason ? colorName(G.other(game.winner)) + game.endReason + '，' + colorName(game.winner) + '获胜 · 共 ' + game.moves.length + ' 手'
         : '五子连珠，胜局已定 · 共 ' + game.moves.length + ' 手');
     const host = mode !== 'room' || mySeat === 0;
@@ -1703,17 +4941,21 @@
 
   function pushHistory() { history.push(G.clone(game)); if (history.length > 300) history.shift(); }
   function applyState(s, sound) {
+    const baseGameKey = gameBaseKey(game);
     game = s; pendingCandidates = [];
     if (mode === 'room') {
       lastPlayedKey = moveKey(s);
-      saveRoom(draft => { draft.game = s; draft.history = history; });
+      // 先乐观更新本地房间快照，保证落子方自己的棋谱立刻刷新；
+      // 云端写入仍走乐观锁，冲突时由 pollRoom 重新对齐。
+      room = Object.assign({}, room, { game: s, history: history.slice() });
+      saveRoom(draft => { draft.game = s; draft.history = history; }, { baseGameKey });
     }
     updateGameUI();
     if (sound) playStone(s.lastMove && s.lastMove.color);
   }
   function handleBoardClick(x, y) {
     if (!game || game.status === 'finished') return;
-    if (!canAct()) { toast(mode === 'room' ? '等待对方操作' : '当前步骤不可落子'); return; }
+    if (!canAct()) { toast(mode === 'room' ? '等待轮到你落子' : '当前步骤不可落子'); return; }
     const step = G.currentStep(game);
     if (step && step.t === 'candidates') {
       const count = step.count === 'n' ? game.n : step.count;
@@ -1725,14 +4967,30 @@
     const res = G.playMove(game, x, y, myActor());
     if (!res.ok) { toast(res.reason); return; }
     pushHistory(); applyState(res.state, true);
+    if (mode === 'ai') aiMaybeMove();
   }
   function applyDecision(payload) {
     const res = G.decide(game, myActor(), payload);
     if (!res.ok) { toast(res.reason); return; }
     pushHistory(); applyState(res.state, false); playTap();
+    if (mode === 'ai') aiMaybeMove();
+    if (mode === 'room') {
+      lastPlayedKey = moveKey(res.state);
+      room = Object.assign({}, room, { game: res.state, history: history.slice() });
+    }
   }
   async function doUndo(agreed) {
     if (!history.length) { toast('没有可悔的棋'); return; }
+    if (mode === 'ai') {
+      aiAbort();
+      const steps = Math.min(2, history.length);
+      for (let i = 0; i < steps; i++) game = history.pop();
+      aiBanned = []; aiLastInfo = '';
+      $('#board-overlay').classList.add('hidden');
+      updateGameUI(); toast(steps === 2 ? '已撤回你与引擎各一手' : '已悔棋');
+      aiMaybeMove();
+      return;
+    }
     if (mode === 'room') {
       if (mySeat === null) { toast('观战者不能悔棋'); return; }
       if (!agreed) {
@@ -1741,55 +4999,106 @@
         if (ok) updateGameUI();
         return;
       }
-      // 同意方必须是收到请求的一方，且请求确实存在，避免观战者或 stale 状态替人同意。
-      if (!room.pendingUndo || room.pendingUndo.by === null || room.pendingUndo.by === mySeat) {
+      // 同意方必须是对方队伍成员，且请求确实存在，避免观战者/队友或 stale 状态替人同意。
+      if (!room.pendingUndo || room.pendingUndo.by === null || sameTeam(room.pendingUndo.by, mySeat)) {
         toast('没有待你处理的悔棋请求'); updateGameUI(); return;
       }
     }
+    const baseGameKey = gameBaseKey(game);
     game = history.pop(); pendingCandidates = [];
     if (mode === 'room') {
       lastPlayedKey = moveKey(game);
-      saveRoom(draft => { draft.game = game; draft.history = history; draft.pendingUndo = null; });
+      saveRoom(draft => { draft.game = game; draft.history = history; draft.pendingUndo = null; }, { baseGameKey });
     }
     $('#board-overlay').classList.add('hidden');
     updateGameUI(); toast('已悔棋');
   }
+  function finishAsDraw() {
+    // 协商和棋：棋盘未满但双方同意，复用 winner=3 的和棋结算通道（战绩记 draw）。
+    if (!game || game.status !== 'playing') return;
+    const baseGameKey = gameBaseKey(game);
+    game = G.clone(game);
+    game.status = 'finished'; game.winner = 3; game.winLine = []; game.endReason = '协商和棋';
+    if (mode === 'room') saveRoom(draft => { draft.game = game; draft.pendingUndo = null; draft.pendingDraw = null; }, { baseGameKey });
+    $('#board-overlay').classList.add('hidden');
+    updateGameUI();
+  }
+  async function doDraw(agreed) {
+    if (!game || game.status !== 'playing') { toast('对局未在进行中'); return; }
+    if (mode === 'ai') { toast('人机对弈不支持提和，落子或认输结束本局'); return; }
+    if (mode === 'local') {
+      // 本地对弈无对手，弹窗确认后直接判和。
+      openModal('确认和棋', '双方同意结束本局并记为和棋，确定吗？', [
+        { label: '取消' },
+        { label: '同意和棋', primary: true, onClick: () => { finishAsDraw(); toast('双方和棋'); } }
+      ]);
+      return;
+    }
+    if (mySeat === null) { toast('观战者不能提和'); return; }
+    if (!agreed) {
+      if (room.pendingDraw) { toast('已有和棋请求在处理中'); return; }
+      const ok = await saveRoom(draft => { draft.pendingDraw = { by: mySeat }; draft.pendingUndo = null; });
+      toast(ok ? '已发送提和请求' : '发送失败，请重试');
+      if (ok) updateGameUI();
+      return;
+    }
+    // 同意方必须是对方队伍成员，且请求确实存在，避免观战者/队友或 stale 状态替人同意。
+    if (!room.pendingDraw || room.pendingDraw.by === null || sameTeam(room.pendingDraw.by, mySeat)) {
+      toast('没有待你处理的和棋请求'); updateGameUI(); return;
+    }
+    finishAsDraw();
+    toast('双方同意和棋');
+  }
   function resign() {
     if (!game || game.status !== 'playing') return;
+    if (mode === 'ai') aiAbort();
     if (mode === 'room' && mySeat === null) { toast('观战者不能认输'); return; }
     const seat = myActor();
     const c = G.colorBySeat(game, seat);
+    const baseGameKey = gameBaseKey(game);
     game = G.clone(game); game.status = 'finished'; game.winner = G.other(c); game.winLine = []; game.endReason = '认输';
-    if (mode === 'room') saveRoom(draft => { draft.game = game; draft.pendingUndo = null; });
+    if (mode === 'room') saveRoom(draft => { draft.game = game; draft.pendingUndo = null; }, { baseGameKey });
     updateGameUI(); toast(colorName(c) + '认输');
   }
   function restart() {
     if (!game) return;
+    if (mode === 'ai') { aiAbort(); startAI(game.rule); toast('新局开始'); return; }
+    let count = 2;
     if (mode === 'room') {
       if (mySeat !== 0) { toast('仅房主可以重开，请等待房主操作'); return; }
-      if (!room.members[0] || !room.members[1]) { toast('需要双方都在座位上才能重开'); return; }
+      count = roomSeatCount(room);
+      const seats = Array.from({ length: count }, (_, s) => s);
+      if (!seats.every(s => !!room.members[s])) { toast(count === 4 ? '需要四人都在座位上才能重开' : '需要双方都在座位上才能重开'); return; }
     }
-    const cfg = mode === 'room' ? room.config : { rule: game.rule, timerEnabled: false };
-    game = G.createState(cfg.rule, Object.assign({ firstSeat: 0, secondSeat: 1, timerEnabled: cfg.timerEnabled }, gameTimeOpts(cfg)));
+    const cfg = mode === 'room' ? room.config : Object.assign({}, getLocalTimerConfig(), { rule: game.rule });
+    game = G.createState(cfg.rule, Object.assign({ firstSeat: 0, secondSeat: 1, timerEnabled: cfg.timerEnabled, seatCount: count }, gameTimeOpts(cfg)));
     game.startedAt = Date.now();
     history = []; pendingCandidates = []; lastRecordKey = '';
     if (mode === 'room') {
       lastPlayedKey = '';
-      saveRoom(draft => { draft.game = game; draft.history = []; draft.pendingUndo = null; });
+      game.playerNames = {};
+      for (let s = 0; s < count; s++) game.playerNames[s] = room.members[s] ? room.members[s].name : '玩家 ' + (s + 1);
+      saveRoom(draft => { draft.game = game; draft.history = []; draft.pendingUndo = null; draft.pendingDraw = null; });
     }
     $('#board-overlay').classList.add('hidden'); updateGameUI(); startTimer(); toast('新局开始');
   }
   function startTimer() {
     if (timerHandle) clearInterval(timerHandle);
-    let lastSync = 0;
+    let lastSync = 0, lastTickAt = 0;
     timerHandle = setInterval(() => {
+      // 每跳固定扣 0.25 秒的话，主线程一被占住（导出 PDF、跑分析）或浏览器节流，
+      // 时钟就会比真实时间走得慢。改成按真实间隔扣减；
+      // 上限 1.5 秒是防止页面被系统冻结后一恢复就把整局时间一次扣光。
+      const now = Date.now();
+      const dt = lastTickAt ? Math.min(1.5, Math.max(0, (now - lastTickAt) / 1000)) : 0.25;
+      lastTickAt = now;
       if (!game || game.status !== 'playing' || !game.timerEnabled) return;
       // 离开对局页或切到后台就不要继续扣时间，避免回到房间时时钟已被偷走。
       if ($('#view-game').classList.contains('hidden') || !$('#modal').classList.contains('hidden') || document.hidden) return;
       const actor = actorOf(game);
       const c = G.colorBySeat(game, actor);
-      game.clocks[c] = Math.max(0, game.clocks[c] - .25);
-      if (game.moveClocks) game.moveClocks[c] = Math.max(0, game.moveClocks[c] - .25);
+      game.clocks[c] = Math.max(0, game.clocks[c] - dt);
+      if (game.moveClocks) game.moveClocks[c] = Math.max(0, game.moveClocks[c] - dt);
       const card = $(c === B ? '#player-top' : '#player-white');
       if (card) {
         card.querySelector('.clock-time').textContent = fmtTime(game.clocks[c]);
@@ -1801,7 +5110,7 @@
       // 每 2 秒把时钟同步到云端：只有当前行棋方写，避免双方同时写同一份时钟互相覆盖。
       // 行棋方离线时由另一方接管写入，保证计时不会因离线而停摆。
       if (mode === 'room' && Date.now() - lastSync >= 2000) {
-        const actorOnline = memberOnline(room && room.members[actor]);
+        const actorOnline = seatOnline(actor);
         const iAmActor = mySeat === actor;
         const takeOver = !actorOnline && mySeat !== null;
         if (iAmActor || takeOver) {
@@ -1817,8 +5126,9 @@
       }
       if (game.clocks[c] <= 0 || (game.moveClocks && game.moveClocks[c] <= 0)) {
         const reason = game.clocks[c] <= 0 ? '局时' : '步时';
+        const baseGameKey = gameBaseKey(game);
         game = G.clone(game); game.status = 'finished'; game.winner = G.other(c); game.winLine = []; game.endReason = reason + '超时';
-        if (mode === 'room') saveRoom(draft => { draft.game = game; draft.pendingUndo = null; });
+        if (mode === 'room') saveRoom(draft => { draft.game = game; draft.pendingUndo = null; }, { baseGameKey });
         showResult(); toast(colorName(c) + game.endReason);
       }
     }, 250);
@@ -1857,21 +5167,88 @@
     saveTimePatch({ incrementSec: Math.round(s) }, '加秒设置失败');
   }
 
+  // 本地对战计时入口：复用同一套时间语义，但配置只保存在本设备。
+  function openLocalTimer() {
+    if (mode !== 'local') return;
+    const cfg = Object.assign({}, getLocalTimerConfig());
+    $('#modal-card').innerHTML =
+      '<h3>本地对战计时</h3><p>设置后立即按新配置重新开局。包干制可设无限步时，加秒制每步自动补回基础时间。</p>' +
+      '<div class="local-timer-form">' +
+      '<label class="lt-row"><span>计时</span><select id="lt-enabled"><option value="0">关闭</option><option value="1">开启</option></select></label>' +
+      '<label class="lt-row"><span>计时方式</span><select id="lt-mode"><option value="cumulative">包干制</option><option value="increment">加秒制</option></select></label>' +
+      '<label class="lt-row"><span>局时 / 基础时间</span><span class="lt-input"><input type="number" id="lt-game" min="1" max="180" step="1" value="' + (cfg.gameMinutes || 10) + '"><i>分钟</i></span></label>' +
+      '<label class="lt-row" id="lt-move-row"><span>步时（0 = 无限）</span><span class="lt-input"><input type="number" id="lt-move" min="0" max="30" step="0.5" value="' + (cfg.moveMinutes == 0 ? 0 : (cfg.moveMinutes || 2)) + '"><i>分钟</i></span></label>' +
+      '<label class="lt-row hidden" id="lt-inc-row"><span>每步加秒</span><span class="lt-input"><input type="number" id="lt-inc" min="1" max="120" step="1" value="' + (cfg.incrementSec || 5) + '"><i>秒</i></span></label>' +
+      '</div><div class="modal-actions"><button class="btn btn-secondary" id="lt-cancel">取消</button><button class="btn btn-primary" id="lt-save">保存并重新开局</button></div>';
+    $('#modal').classList.remove('hidden');
+    document.body.classList.add('modal-open');
+    $('#lt-enabled').value = cfg.timerEnabled ? '1' : '0';
+    $('#lt-mode').value = cfg.timeMode === 'increment' ? 'increment' : 'cumulative';
+    const syncRows = () => {
+      const inc = $('#lt-mode').value === 'increment';
+      $('#lt-move-row').classList.toggle('hidden', inc);
+      $('#lt-inc-row').classList.toggle('hidden', !inc);
+    };
+    syncRows();
+    $('#lt-mode').onchange = syncRows;
+    $('#lt-cancel').onclick = closeModal;
+    $('#lt-save').onclick = () => {
+      const gm = Number($('#lt-game').value), mm = Number($('#lt-move').value), inc = Number($('#lt-inc').value);
+      if (!Number.isFinite(gm) || gm < 1 || gm > 180) { toast('局时需在 1–180 分钟之间'); return; }
+      if (!Number.isFinite(mm) || (mm !== 0 && (mm < 0.1 || mm > 30))) { toast('步时需在 0.1–30 分钟之间，或填 0 表示无限'); return; }
+      if (!Number.isFinite(inc) || inc < 1 || inc > 120) { toast('加秒需在 1–120 秒之间'); return; }
+      const next = Object.assign({}, cfg, {
+        timerEnabled: $('#lt-enabled').value === '1',
+        timeMode: $('#lt-mode').value,
+        gameMinutes: gm,
+        moveMinutes: Math.round(mm * 10) / 10,
+        timerSeconds: Math.round(mm * 60),
+        incrementSec: Math.round(inc)
+      });
+      localTimerConfig = next;
+      try { localStorage.setItem('qj_local_timer', JSON.stringify(next)); } catch (e) { }
+      closeModal();
+      startLocal((game && game.rule) || sessionStorage.getItem('qj_last_rule') || 'freestyle');
+      toast(next.timerEnabled ? '计时已开启并重新开局' : '计时已关闭并重新开局');
+    };
+  }
+
   /* ---------------- 棋局洞察（Rapfi 引擎复盘） ---------------- */
-  let insightWorker = null, insightBooted = false, insightToken = 0;
-  let insightMoves = [], insightRows = [], insightPos = 0, insightBusy = false;
+  let insightWorker = null, insightBooted = false, insightBootFailed = false, insightToken = 0;
+  let insightWorkerObjectUrl = null; // Blob 引导 worker 的 objectURL，重建时回收
+  let insightProgressAt = 0, insightBootStartedAt = 0;
+  // worker 顶层加载失败（onerror message 常为空）时自动重建重试，避免"进度 0/N 卡死却无可挽回"。
+  let insightWorkerRetries = 0, insightPendingReplay = '', insightRebuilding = false;
+  // 跨源隔离时用真实 Worker URL（em-pthread 子线程才能从真实脚本派生 → 多线程可用）；
+  // 真实 Worker 若加载失败则回退 Blob 引导（单线程降级）。false 表示已回退，不再重试真实路径。
+  let insightAllowRealWorker = true;
+  let insightBootMulti = false, insightBootThreads = 1, insightBootHash = 256;
+  let insightMoves = [], insightRows = [], insightPos = 0, insightBusy = false, insightCurveDirty = false;
   let insightGameMeta = null; // 棋谱库导入时携带的对局元数据，展示在洞察页并写入导出的 PDF
   let insightRuleKey = 'freestyle', insightSkipOpening = false, insightCaps = null;
-  let insightOptions = null, insightAnalysis = null;
+  let insightScanStartedAt = 0; // B7：本轮分析起始时间，用于完成时显示耗时与 nps
+  let insightLastProgressAt = 0; // 上一手完成时刻：用于显示"每手实际耗时"，确认深度复盘真的跑满设定时间
+  function setInsightLastMove(text) {
+    ['insight-last-move', 'insight-last-move-work'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text;
+    });
+  }
+  let insightAnalyzedRule = 'freestyle'; // 结果页展示「本次实际使用的规则」，与当前对局规则区分
+  let insightOptions = null, insightAnalysis = null, insightTerminal = null, insightLastNodesCap = 0;
+  // 同一个 requestId 的终局消息只写回一次，防止暂停/切手后旧搜索覆盖新结果。
+  const insightAppliedTokens = new Set();
+  let insightOnlyMistakes = false, insightPaused = false, insightPausedAt = 0, insightActiveCacheKey = '';
+  const INSIGHT_CACHE_KEY = 'qj_insight_cache_v1';
   // 复盘摆棋：独立的一组落子（黑先白后），与棋谱输入框互不影响，可一键导入
   let setupMoves = [], setupHover = null, setupBound = false;
 
-  // 强度档位：标准较快；上限强度使用 Rapfi 满强度 + 全盘候选 + 不限节点数
+  // 强度档位：与 engine-profiles.js 的配置表一一对应。
+  // quick=快速预览，review=复盘最强（不清哈希），rating=纯节点可复现。
   const INSIGHT_PROFILES = {
-    standard: { caution: 3, label: '标准分析' },
-    max: { caution: 5, label: '上限强度' },
-    // 评级协议 v7：沿用用户选择的线程/哈希（默认用满 CPU），仅固定每手节点上限，结果可累计等级。
-    rating: { caution: 5, label: '评级模式 v12', nodesCap: 20000000 }
+    standard: { caution: 3, label: '快速预览', profile: 'quick' },
+    max: { caution: 5, label: '复盘·最强', profile: 'review' },
+    rating: { caution: 5, label: '评级·可复现', profile: 'rating', nodesCap: 300000 }
   };
 
   // 本站规则 → Rapfi 规则编号（0 自由 / 1 标准长连不胜 / 4 连珠黑禁手 / 5 自由一手交换）
@@ -1908,12 +5285,42 @@
     const rule = G.RULE_MAP[key];
     return !!(rule && rule.group === 'renju');
   }
+  // 连珠开局基本合法性提示（不阻断分析）：天元 / 3×3 / 5×5 是最低要求。
+  // 五手两打等打点选择无法由线性棋谱完整表达，仍按用户录入的摆子结果处理并明确提示。
+  function renjuOpeningWarning(moves, key) {
+    if (!isRenjuInsightRule(key) || moves.length < 1) return '';
+    const ch = G.coord;
+    const a = moves[0];
+    const b = moves.length >= 2 ? moves[1] : null;
+    const c = moves.length >= 3 ? moves[2] : null;
+    // RIF / 山口 / 索索夫8 / 塔十：黑 1 必须在天元 H8。
+    if (a.x !== 7 || a.y !== 7) return '第 1 手 ' + ch(a.x, a.y) + ' 不在允许的开局首点（天元 H8）';
+    if (b) {
+      const d = Math.max(Math.abs(b.x - 7), Math.abs(b.y - 7));
+      if (d > 1) return '第 2 手 ' + ch(b.x, b.y) + ' 不在白 2 允许的天元 3×3 邻域';
+      if (d === 0) return '第 2 手 ' + ch(b.x, b.y) + ' 落在天元（已被黑 1 占据），不合法';
+    }
+    if (c) {
+      const d = Math.max(Math.abs(c.x - 7), Math.abs(c.y - 7));
+      // 黑 3 限制：RIF/索索夫8 为天元 5×5 内且禁一手双三双四；
+      // 山口/塔十的黑 3 同样须落在 5×5 指定区域。这里做统一的区域下限校验，
+      // 双三/双四等形状限制由引擎与摆棋规则层处理，线性棋谱无法完整表达时仅提示核对。
+      if (d > 2) return '第 3 手 ' + ch(c.x, c.y) + ' 不在黑 3 允许的天元 5×5 区域';
+      if (c.x === 7 && c.y === 7) return '第 3 手 ' + ch(c.x, c.y) + ' 落在天元（已被黑 1 占据），不合法';
+      if (b && c.x === b.x && c.y === b.y) return '第 3 手与白 2 重复落点';
+    }
+    return '';
+  }
   function detectInsightCaps() {
     const cores = Math.max(1, Number(navigator.hardwareConcurrency) || 4);
     // 站点以 Node HTTP 服务部署并注入 COOP/COEP，crossOriginIsolated=true、
     // SharedArrayBuffer 可用，Rapfi pthread 多线程版可真正并行。线程上限按逻辑核心数。
-    const isolated = (typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated)
-      && (typeof SharedArrayBuffer !== 'undefined');
+    // 部分移动内核不暴露 crossOriginIsolated 属性但仍兑现 COOP/COEP 并给出 SAB；
+    // 此时以 SAB 为准尝试多线程，worker 启动失败会自动回退单线程，不会把用户白锁在 1 线程。
+    const coi = typeof crossOriginIsolated !== 'undefined' ? !!crossOriginIsolated
+      : (typeof SharedArrayBuffer !== 'undefined');
+    const sab = typeof SharedArrayBuffer !== 'undefined';
+    const isolated = coi && sab;
     const threadCap = isolated ? Math.max(1, Math.min(16, cores)) : 1;
     const memGB = navigator.deviceMemory
       ? Number(navigator.deviceMemory)
@@ -1921,125 +5328,714 @@
     // wasm 线性内存上限 2GB，预留给权重/栈/堆，哈希表最高给 1536MB。
     // 按设备内存分级：4GB→1024MB，6GB+→1536MB；最低 256MB。
     const hashCap = Math.max(256, Math.min(1536, Math.floor((Number(memGB) || 4) * 256)));
-    return { cores, threadCap, hashCap };
+    return { cores, threadCap, hashCap, isolated, coi, sab, memGB: Number(memGB) || 4 };
+  }
+  // 每个档位独立记住用户的线程/哈希设置；没改过就沿用配置表推荐值。
+  function insightCustomThreads(profileKey) {
+    const v = Number(localStorage.getItem('qj_insight_threads_' + profileKey));
+    return Number.isFinite(v) && v >= 1 ? v : null;
+  }
+  function insightCustomHash(profileKey) {
+    const v = Number(localStorage.getItem('qj_insight_hash_' + profileKey));
+    return Number.isFinite(v) && v >= 128 ? v : null;
+  }
+  function clampInsightThreads(v) {
+    const caps = insightCaps || detectInsightCaps();
+    const n = Math.round(Number(v));
+    return Math.max(1, Math.min(caps.threadCap, Number.isFinite(n) ? n : 1));
+  }
+  function clampInsightHash(v) {
+    const caps = insightCaps || detectInsightCaps();
+    const n = Math.round(Number(v) / 128) * 128;
+    return Math.max(128, Math.min(caps.hashCap, Number.isFinite(n) && n > 0 ? n : 256));
+  }
+  // 每手思考秒数：0.1–600，默认 10 秒（深度复盘可用）；只在「复盘·最强」档生效。
+  function clampInsightBudget(v) {
+    // v19 审计修复：全新环境没有 qj_insight_budget 时，Number(null)=0 会被钳到 0.1 秒，
+    // 于是默认成了「极浅扫描」。没有有效值（null/空/NaN）一律回落到 10 秒。
+    if (v === null || v === undefined || v === '') return 10;
+    const n = Number(v);
+    if (!Number.isFinite(n)) return 10;
+    return Math.round(Math.min(600, Math.max(0.1, n)) * 10) / 10;
+  }
+  function syncBudgetPresets(v) {
+    $$('#insight-budget-presets button').forEach(b => b.classList.toggle('active', Number(b.dataset.sec) === v));
   }
   function fillInsightPerformance() {
     insightCaps = detectInsightCaps();
     const threadsEl = $('#insight-threads'), hashEl = $('#insight-hash'), profileEl = $('#insight-profile');
     if (!threadsEl || !hashEl || !profileEl) return;
-    let threads = Number(localStorage.getItem('qj_insight_threads')) || insightCaps.threadCap;
-    const defaultHash = Math.min(1024, insightCaps.hashCap);
-    let hash = Number(localStorage.getItem('qj_insight_hash')) || defaultHash;
     let profile = localStorage.getItem('qj_insight_profile') || 'max';
-    threads = Math.max(1, Math.min(insightCaps.threadCap, Math.round(threads)));
-    hash = Math.max(128, Math.min(insightCaps.hashCap, Math.round(hash)));
     if (!INSIGHT_PROFILES[profile]) profile = 'max';
-    threadsEl.max = String(insightCaps.threadCap);
-    threadsEl.value = String(threads);
-    hashEl.min = '128';
-    hashEl.max = String(insightCaps.hashCap);
-    hashEl.step = '128';
-    hashEl.value = String(hash);
     profileEl.value = profile;
-    const cap = $('#insight-cap-info');
-    if (cap) cap.textContent = '设备 ' + insightCaps.cores + ' 逻辑线程 · 线程上限 ' + insightCaps.threadCap + ' · 哈希表上限 ' + insightCaps.hashCap + ' MB';
-    const note = $('#insight-perf-note');
-    if (note) note.textContent = (insightCaps.threadCap > 1
-      ? '已启用 Rapfi 多线程版：线程数可在 1–' + insightCaps.threadCap + ' 间调节，默认用满 ' + insightCaps.threadCap + ' 线程。哈希表默认 ' + defaultHash + ' MB，可在 128–' + insightCaps.hashCap + ' MB 间调节。线程越多棋力越强，但占用 CPU 也越高。'
-      : '当前浏览器未启用跨源隔离（crossOriginIsolated=false），SharedArrayBuffer 不可用，引擎只能用 1 线程。哈希表默认 ' + defaultHash + ' MB。请在支持 COOP/COEP 的环境下访问以启用多线程。')
-      + ' 评级模式 v12 沿用当前线程与哈希表设置（默认用满 CPU），仅固定每手 2000 万节点上限，只在该模式下累计棋手等级；其它档位视为自定义复盘，不计入评级。';
-    const bindOnce = (el, key, parse) => {
+    // 上限全部来自设备自检：线程受跨源隔离与逻辑核心数约束，哈希受设备内存约束。
+    threadsEl.min = '1'; threadsEl.max = String(insightCaps.threadCap); threadsEl.step = '1';
+    hashEl.min = '128'; hashEl.max = String(insightCaps.hashCap); hashEl.step = '128';
+    threadsEl.disabled = false; hashEl.disabled = false;
+    const capText = '自检：' + insightCaps.cores + ' 逻辑核心 · 线程上限 ' + insightCaps.threadCap
+      + (insightCaps.isolated ? '（跨源隔离已启用）' : '（未启用跨源隔离，强制 1 线程）')
+      + ' · 哈希上限 ' + insightCaps.hashCap + ' MB（设备内存约 ' + insightCaps.memGB + 'GB）';
+    const cap = $('#insight-cap-info'); if (cap) cap.textContent = capText;
+    const tLimit = $('#insight-threads-limit'); if (tLimit) tLimit.textContent = '上限 ' + insightCaps.threadCap + ' 线程';
+    const hLimit = $('#insight-hash-limit'); if (hLimit) hLimit.textContent = '上限 ' + insightCaps.hashCap + ' MB';
+    const budgetEl = $('#insight-budget');
+    // 历史遗留：有人把每手思考存成 0.1 秒（浅到没有任何复盘价值），发版时一次性提到 10 秒。
+    const storedBudget = Number(localStorage.getItem('qj_insight_budget'));
+    let budgetMigrated = false;
+    let budget = clampInsightBudget(localStorage.getItem('qj_insight_budget'));
+    if (storedBudget > 0 && storedBudget < 1) {
+      budget = 10; budgetMigrated = true;
+      localStorage.setItem('qj_insight_budget', '10');
+    }
+    if (budgetEl) budgetEl.value = String(budget);
+    syncBudgetPresets(budget);
+    const currentProfileKey = () => INSIGHT_PROFILES[profileEl.value] ? profileEl.value : 'max';
+    const recommended = () => {
+      const meta = INSIGHT_PROFILES[currentProfileKey()] || INSIGHT_PROFILES.max;
+      const p = engineProfile(meta.profile);
+      return { threads: clampInsightThreads(p.threads), hashMb: clampInsightHash(p.hashMb) };
+    };
+    const updatePerfNote = () => {
+      const note = $('#insight-perf-note');
+      if (!note) return;
+      const sec = clampInsightBudget(budgetEl && budgetEl.value);
+      const key = currentProfileKey();
+      const t = clampInsightThreads(threadsEl.value);
+      const h = clampInsightHash(hashEl.value);
+      const ratingNodes = engineProfile('rating').nodes;
+      const modeNote = key === 'rating'
+        ? (t === 1 && ratingNodes === INSIGHT_PROFILES.rating.nodesCap
+          ? ' 评级档维持单线程 + ' + (INSIGHT_PROFILES.rating.nodesCap / 1000) + 'K 纯节点 + 每手清哈希，结果可复现并计入等级。'
+          : ' 评级档当前 ' + t + ' 线程 / ' + ratingNodes + ' 节点，不满足可复现验收，本局不计等级；需单线程且节点预算未被低配自适应折半。')
+        : (key === 'max'
+          ? ' 复盘·最强当前每手 ' + sec + ' 秒（0.1–600 可调，纯时间截止、不设节点上限）'
+            + (sec < 1 ? '。⚠ 当前不足 1 秒，属于极浅扫描，深度复盘建议至少 10 秒' : '')
+            + '。' + (insightMoves.length
+              ? '按本局 ' + insightMoves.length + ' 手估算约 ' + Math.round(insightMoves.length * sec / 60) + ' 分钟。'
+              : '深度复盘可选 30 / 60 / 120 / 300 秒。')
+          : ' 快速预览按固定节点预算，不使用时间；要自定义秒数会自动切到「复盘·最强」。');
+      note.textContent = capText + ' 当前档位 ' + t + ' 线程 / ' + h + ' MB（可在上限内自定义，切换档位会恢复该档上次设置）。'
+        + ' 评级·可复现要求单线程 / 纯 300K 节点 / 每手清哈希，同局三次结果必须一致。' + modeNote
+        + (budgetMigrated ? ' 已将历史遗留的 0.1 秒设置自动调整为 10 秒。' : '');
+    };
+    const syncValues = () => {
+      const key = currentProfileKey(), rec = recommended();
+      const customT = insightCustomThreads(key), customH = insightCustomHash(key);
+      const legacyT = Number(localStorage.getItem('qj_insight_threads'));
+      const legacyH = Number(localStorage.getItem('qj_insight_hash'));
+      const t = customT !== null ? customT : (Number.isFinite(legacyT) && legacyT >= 1 ? legacyT : rec.threads);
+      const h = customH !== null ? customH : (Number.isFinite(legacyH) && legacyH >= 128 ? legacyH : rec.hashMb);
+      threadsEl.value = String(clampInsightThreads(t));
+      hashEl.value = String(clampInsightHash(h));
+      threadsEl.disabled = false; hashEl.disabled = false;
+      updatePerfNote();
+    };
+    // 改每手思考时自动切到「复盘·最强」：其它档位是按节点算的，秒数不生效。
+    function ensureDeepProfile() {
+      const sel = $('#insight-profile');
+      if (!sel || sel.value === 'max') return;
+      sel.value = 'max';
+      localStorage.setItem('qj_insight_profile', 'max');
+      syncValues();
+      toast('已自动切换到「复盘·最强」，自定义每手时间才会真正生效');
+    }
+    const bindNumber = (el, parse, apply) => {
       if (!el || el.dataset.bound) return;
       el.dataset.bound = '1';
       el.addEventListener('change', () => {
         const v = parse(el.value);
-        localStorage.setItem(key, String(v));
         el.value = String(v);
+        apply(v);
+        updatePerfNote();
       });
     };
-    bindOnce(threadsEl, 'qj_insight_threads', v => Math.max(1, Math.min(insightCaps.threadCap, Math.round(Number(v) || 1))));
-    bindOnce(hashEl, 'qj_insight_hash', v => Math.max(128, Math.min(insightCaps.hashCap, Math.round(Number(v) || defaultHash))));
-    bindOnce(profileEl, 'qj_insight_profile', v => INSIGHT_PROFILES[v] ? v : 'max');
-    const syncProfileUI = () => {
-      const p = INSIGHT_PROFILES[profileEl.value] || INSIGHT_PROFILES.max;
-      const fixed = !!(p.threads && p.hashMb);
-      threadsEl.disabled = fixed; hashEl.disabled = fixed;
-      if (fixed) { threadsEl.value = String(p.threads); hashEl.value = String(p.hashMb); }
-      else { threadsEl.value = String(threads); hashEl.value = String(hash); }
-    };
-    if (!profileEl.dataset.sync) {
-      profileEl.dataset.sync = '1';
-      profileEl.addEventListener('change', syncProfileUI);
-      syncProfileUI();
+    bindNumber(threadsEl, clampInsightThreads, v => {
+      localStorage.setItem('qj_insight_threads_' + currentProfileKey(), String(v));
+      localStorage.setItem('qj_insight_threads', String(v));
+    });
+    bindNumber(hashEl, clampInsightHash, v => {
+      localStorage.setItem('qj_insight_hash_' + currentProfileKey(), String(v));
+      localStorage.setItem('qj_insight_hash', String(v));
+    });
+    if (!profileEl.dataset.boundProfile) {
+      profileEl.dataset.boundProfile = '1';
+      profileEl.addEventListener('change', () => {
+        localStorage.setItem('qj_insight_profile', profileEl.value);
+        syncValues();
+      });
     }
+    if (budgetEl && !budgetEl.dataset.bound) {
+      budgetEl.dataset.bound = '1';
+      budgetEl.addEventListener('change', () => {
+        budget = clampInsightBudget(budgetEl.value);
+        budgetEl.value = String(budget);
+        localStorage.setItem('qj_insight_budget', String(budget));
+        syncBudgetPresets(budget);
+        ensureDeepProfile();
+        updatePerfNote();
+      });
+    }
+    $$('#insight-budget-presets button').forEach(btn => {
+      if (btn.dataset.bound) return;
+      btn.dataset.bound = '1';
+      btn.addEventListener('click', () => {
+        budget = clampInsightBudget(btn.dataset.sec);
+        if (budgetEl) budgetEl.value = String(budget);
+        localStorage.setItem('qj_insight_budget', String(budget));
+        syncBudgetPresets(budget);
+        ensureDeepProfile();
+        updatePerfNote();
+      });
+    });
+    syncValues();
+  }
+  function engineProfile(id) {
+    const caps = insightCaps || detectInsightCaps();
+    const api = window.ENGINE_PROFILES || { adapt: () => ({ key: id, label: id, threads: 1, hashMb: 256, cutoff: 'nodes', nodes: 0, movetimeMs: 0, ttClear: 'game', expectMs: 5000, watchdogMs: 15000, deterministic: false }) };
+    return api.adapt(id, {
+      cores: caps.cores, threadCap: caps.threadCap, hashCap: caps.hashCap,
+      isolated: !!caps.isolated,
+      isMobile: document.documentElement.classList.contains('is-mobile'),
+      deviceMemory: navigator.deviceMemory || 0
+    });
   }
   function readInsightOptions() {
-    const caps = insightCaps || detectInsightCaps();
     const profileKey = ($('#insight-profile') && $('#insight-profile').value) || 'max';
-    const profile = INSIGHT_PROFILES[profileKey] || INSIGHT_PROFILES.max;
-    let threads = Number(($('#insight-threads') && $('#insight-threads').value) || 1);
-    const defaultHash = Math.min(1024, caps.hashCap);
-    let hashMb = Number(($('#insight-hash') && $('#insight-hash').value) || defaultHash);
-    threads = Math.max(1, Math.min(caps.threadCap, Math.round(threads) || 1));
-    hashMb = Math.max(128, Math.min(caps.hashCap, Math.round(hashMb) || defaultHash));
-    const ratingMode = profileKey === 'rating';
+    const meta = INSIGHT_PROFILES[profileKey] || INSIGHT_PROFILES.max;
+    const p = engineProfile(meta.profile);
+    // 用户在设备自检上限内自定义的计算线程 / 哈希表覆盖档位推荐值。
+    const threadsEl = $('#insight-threads'), hashEl = $('#insight-hash');
+    if (threadsEl) p.threads = clampInsightThreads(threadsEl.value);
+    if (hashEl) p.hashMb = clampInsightHash(hashEl.value);
+    p.adapted = !!(p.adapted || (threadsEl && insightCustomThreads(profileKey) !== null)
+      || (hashEl && insightCustomHash(profileKey) !== null));
+    // 可复现要求：评级档 + 单线程 + 纯节点 + 每手清哈希。改线程就不再计等级。
+    // 低配自适应会把节点预算折半（300K → 150K → 75K），那已经不是同一把尺子，
+    // 跨设备结果不可比，必须一并判为不可复现、不计入等级。
+    const reproducible = p.key === 'rating' && p.cutoff === 'nodes' && p.threads === 1
+      && p.ttClear === 'move' && p.nodes === INSIGHT_PROFILES.rating.nodesCap;
+    p.deterministic = p.deterministic && reproducible;
+    const budgetEl = $('#insight-budget');
+    const budgetMs = Math.round(clampInsightBudget(budgetEl && budgetEl.value) * 1000);
+    // 复盘·最强：每手思考完全由用户决定（纯时间截止、无节点上限）；
+    // 固定 2M 节点会在强机上约 2 秒就提前结束，达不到自定秒数，所以这里改为 0。
+    // 看门狗按用户秒数放宽；评级档仍是纯节点、绝不下发有效时间。
+    if (p.key === 'review') {
+      p.cutoff = 'movetime';
+      p.nodes = 0;
+      p.movetimeMs = budgetMs;
+      p.expectMs = budgetMs;
+      p.watchdogMs = Math.min(1800000, Math.max(5000, budgetMs + Math.max(5000, Math.round(budgetMs * 0.25))));
+    }
     return {
-      profileKey, caution: profile.caution,
-      threads: threads,
-      hashMb: hashMb,
-      nodesCap: ratingMode ? profile.nodesCap : 0,
-      strength: 100, ratingMode, protocolVersion: 4
+      profileKey, caution: meta.caution,
+      profileId: p.key, label: p.label,
+      threads: p.threads, hashMb: p.hashMb,
+      cutoff: p.cutoff, nodesCap: p.nodes, movetimeMs: p.movetimeMs,
+      ttClear: p.ttClear, expectMs: p.expectMs, watchdogMs: p.watchdogMs,
+      deterministic: p.deterministic, adapted: p.adapted,
+      strength: 100, ratingMode: profileKey === 'rating' && reproducible,
+      reproducible, protocolVersion: RATING_PROTOCOL_VERSION
     };
+  }
+
+  /* ---------- 洞察复盘增强：缓存 / 转折点 / 表现分 / 逐手详情 ---------- */
+  function insightCacheFingerprint() {
+    const code = insightMoves.map(m => G.coord(m.x, m.y)).join('');
+    const budget = String(clampInsightBudget(($('#insight-budget') && $('#insight-budget').value)));
+    const profile = ($('#insight-profile') && $('#insight-profile').value) || 'max';
+    const threads = ($('#insight-threads') && $('#insight-threads').value) || '1';
+    const hashMb = ($('#insight-hash') && $('#insight-hash').value) || '1024';
+    // 用「评级协议版本」而非构建号做失效闸门：结算逻辑真变了（v18 等）协议版本会升级，
+    // 旧缓存自动失效；而 UI/搜索/易用性发版不该让用户已分析好的结果凭空作废——
+    // 过去把 QJ_BUILD 塞进键，每发一版就丢一次结果，正是「分析出来一下又没了」的根因之一。
+    return [RATING_PROTOCOL_VERSION, insightRuleKey, budget, profile, threads, hashMb, code].join('|');
+  }
+  function loadInsightCache() {
+    try { return JSON.parse(localStorage.getItem(INSIGHT_CACHE_KEY) || '{}') || {}; } catch (e) { return {}; }
+  }
+  // 缓存有效性：一份「只摆子不分析」的残缺结果（rows 长度够但每手都无引擎数据）必须视为无效，
+  // 否则命中后会直接显示全空画面、再也不重算——这正是用户反馈的「只落子不分析」根因。
+  function insightCacheHasEngineData(rec) {
+    if (!rec || !Array.isArray(rec.rows) || !rec.rows.length) return false;
+    // 只要有任何一手（非连珠定式占位）带真实引擎结论就认为有效。
+    return rec.rows.some(r => r && !r.opening &&
+      (r.blackWin !== null && r.blackWin !== undefined || (r.eval && String(r.eval).trim()) || (r.pv && r.pv.length)));
+  }
+  function getInsightCache(key) {
+    const store = loadInsightCache();
+    let rec = store[key];
+    if (!rec) {
+      // 一次性迁移：旧版键是 [协议版本, 构建号, 其余字段]，新版去掉了构建号段。
+      // 只要协议版本一致（评级口径没变），就把旧结果认领过来，救回升级前已分析好的局面；
+      // 构建号那一段用通配匹配，不写死具体版本号。
+      const parts = String(key).split('|');
+      if (parts.length >= 3) {
+        const proto = parts[0], tail = parts.slice(1).join('|');
+        for (const k of Object.keys(store)) {
+          const kp = String(k).split('|');
+          if (kp.length === parts.length + 1 && kp[0] === proto && kp.slice(2).join('|') === tail) {
+            rec = store[k]; break;
+          }
+        }
+      }
+    }
+    if (!rec || !Array.isArray(rec.rows) || !rec.rows.length) return null;
+    if (!insightCacheHasEngineData(rec)) return null; // 残缺缓存作废，触发重算
+    // v19：MultiPV 主候选同源修复改变了胜率/评估来源。旧缓存的分析行没有 primarySource
+    // 标记，数据口径已过时——只让这些旧条目重算一次（新行带上标记后即恢复秒开），
+    // 不做全局协议升级，避免又把所有已分析好的结果一次性清空。
+    const stale = rec.rows.some(r => r && !r.opening && !r.terminal && !r.postTerminal &&
+      r.blackWin !== null && r.blackWin !== undefined && r.primarySource === undefined);
+    if (stale) return null;
+    return rec;
+  }
+  function putInsightCache(key, rec) {
+    const store = loadInsightCache();
+    store[key] = Object.assign({ ts: Date.now() }, rec);
+    // 升序排、shift 淘汰最旧：时间戳同毫秒时稳定排序保持插入序，
+    // 降序 + pop 会把刚写进去的那份当最旧删掉。
+    const keys = Object.keys(store).sort((a, b) => (store[a].ts || 0) - (store[b].ts || 0));
+    // 一份缓存就是整局逐手结果，24 份足以撑爆 localStorage 约 5MB 的配额，
+    // 写不进去就等于缓存彻底失效。保留最近 6 份，写失败再按最旧逐份淘汰。
+    while (keys.length > 6) delete store[keys.shift()];
+    try { localStorage.setItem(INSIGHT_CACHE_KEY, JSON.stringify(store)); }
+    catch (e) {
+      while (keys.length > 1) {
+        delete store[keys.shift()];
+        try { localStorage.setItem(INSIGHT_CACHE_KEY, JSON.stringify(store)); return; } catch (e2) { /* 继续淘汰 */ }
+      }
+    }
+  }
+  // 失误集合：评级为不精确/失误/败着，或出现漏防/错杀事件的手。
+
+  // 强制更新前的现场落盘：把当前洞察结果写进跨版本缓存，刷新后秒开恢复。
+  // 只在确实有引擎数据时写，避免把残缺空结果灌进缓存触发「只摆子不分析」。
+  window.QJ_FLUSH_INSIGHT_CACHE = function () {
+    try {
+      if (!insightActiveCacheKey || !insightRows || insightRows.length !== insightMoves.length) return;
+      if (!insightCacheHasEngineData({ rows: insightRows })) return;
+      putInsightCache(insightActiveCacheKey, {
+        rows: insightRows, terminal: insightTerminal, nodesCap: insightLastNodesCap,
+        ruleKey: insightRuleKey, code: insightMoves.map(mv => G.coord(mv.x, mv.y)).join('')
+      });
+    } catch (e) {}
+  };
+  function insightMistakeSet(a) {
+    const out = new Set();
+    if (!a || !a.moves) return out;
+    a.moves.forEach((m, i) => {
+      // v19：无评估/终局后手不是失误，绝不能混进「只看失误」。
+      if (m.evalMissing || m.postTerminal || m.terminal) return;
+      if (['imprecise', 'mistake', 'blunder'].includes(m.key) || m.allowWin || m.missedWin) out.add(i + 1);
+    });
+    return out;
+  }
+  // 转折点：相邻两个分析局面的黑方胜率变化绝对值最大的 3 手。
+  // v19 审计修复：moves 里根本没有 m.blackWin 字段（旧实现全回退 0.5→0.5，
+  // 于是「转」标记和曲线转折点永远不触发）。改为直接取 insightRows 的黑方胜率，
+  // 与曲线共用同一份数据，并过滤未分析/定式/终局后手。
+  function insightTurnPointSet(a) {
+    const out = new Set();
+    if (!a || !a.moves) return out;
+    const rows = insightRows || [];
+    const winOf = r => {
+      if (!r || r.opening || r.terminal || r.postTerminal) return null;
+      const v = r.blackWin;
+      return (typeof v === 'number' && isFinite(v)) ? v : null;
+    };
+    const diffs = [];
+    for (let i = 0; i < a.moves.length; i++) {
+      const w1 = winOf(rows[i]);
+      const w0 = i > 0 ? winOf(rows[i - 1]) : null;
+      if (w1 === null || w0 === null) continue;
+      diffs.push({ ply: i + 1, d: Math.abs(w1 - w0) });
+    }
+    diffs.filter(x => x.d > 0.005).sort((x, y) => y.d - x.d).slice(0, 3)
+      .forEach(x => out.add(x.ply));
+    return out;
+  }
+  // 一句话失误归因：把四个并列计数翻成「第几手、哪一方、错在哪、损失多少」。
+  function insightMoveReason(m, mv, ply) {
+    if (!m || !mv) return '';
+    // B3/B4：规则终局手只记结果，其后手数整行不计分；两类都不能再挂事件判语
+    // （旧版终局手即使 key 改成 good，allowWin 仍为 true，会输出「漏防…胜率 −0%」）。
+    // v19：未分析手同样不生成归因。
+    if (m.terminal || m.postTerminal || m.evalMissing) return '';
+    const at = '第 ' + ply + ' 手 ' + G.coord(mv.x, mv.y);
+    const loss = Math.round((m.Le === null || m.Le === undefined ? (m.L || 0) : m.Le) * 100);
+    if (m.allowWin) return at + ' 漏防对方杀点，胜率 −' + loss + '%';
+    if (m.missedWin) return at + ' 放走必胜，胜率 −' + loss + '%';
+    if (m.key === 'blunder') return at + ' 判成败着，胜率 −' + loss + '%';
+    if (m.key === 'mistake') return at + ' 判成失误，胜率 −' + loss + '%';
+    if (m.key === 'imprecise') return at + ' 不够精确，胜率 −' + loss + '%';
+    return '';
+  }
+  // 本局表现分：0–100，与长期等级分完全分离。样本不足时仍给参考分，但不写等级样本。
+  function insightPerformance(s) {
+    if (!s || !s.nEval) return null;
+    const asl = Math.max(0, Number(s.ASLw) || 0);
+    const penalty = asl * 220 + (Number(s.blunderPer100) || 0) * 0.9 +
+      (Number(s.missDefense) || 0) * 2.5 + (Number(s.missedWin) || 0) * 1.5;
+    const score = Math.max(0, Math.min(100, Math.round(100 - penalty)));
+    const tips = [];
+    if (s.missDefense) tips.push('漏防 ' + s.missDefense + ' 手：先看对方冲四/活三的必防点');
+    if (s.missedWin) tips.push('放走必胜 ' + s.missedWin + ' 手：优势局面先算自己的连续杀');
+    if (s.blunderPer100 >= 10) tips.push('败着 ' + s.blunderPer100.toFixed(1) + '/百手：落子前核对一选与实战差');
+    if (s.keyRate < 0.35) tips.push('一选命中 ' + Math.round(s.keyRate * 100) + '%：复盘时优先记引擎一选');
+    if (!tips.length) tips.push('保持当前节奏，继续用评级模式积累同规则族样本');
+    return { score: score, tips: tips.slice(0, 3), small: s.nEval < 8 };
+  }
+  function renderInsightPerformance(a) {
+    const box = $('#insight-performance'); if (!box || !a) return;
+    const row = (side, name) => {
+      const p = insightPerformance(side === 'B' ? a.B : a.W);
+      if (!p) return '<div class="perf-row"><b>' + name + '</b><span>暂无有效手</span></div>';
+      return '<div class="perf-row"><div class="perf-score">' + p.score + '<small>/100</small></div>' +
+        '<div><b>' + name + (p.small ? '（小样本参考）' : '') + '</b><div class="perf-tips">' +
+        p.tips.map(t => '<span>· ' + esc(t) + '</span>').join('') + '</div></div></div>';
+    };
+    box.innerHTML = row('B', '黑方') + row('W', '白方') +
+      '<div class="rp-note">本局表现分只看这一盘、有效手 &lt;8 也给参考分；长期等级分仍等样本够了再出，两者不混用。' +
+      '表现分按胜率损失打分，好手率只算「极佳 + 优秀」（引擎一选）、「良好/本手」单列——两者口径不同，' +
+      '出现「好手率 0% 但表现分较高」表示几乎没犯错但没给出引擎级一选，并非计算矛盾。</div>';
+  }
+  function insightTerminalNote() {
+    const rule = insightAnalyzedRule || insightRuleKey;
+    return (rule === 'forbidden' || isRenjuInsightRule(rule)) ? '（五连 / 禁手）' : '（五连）';
+  }
+  function renderInsightTerminal(a) {
+    const box = $('#insight-terminal-banner'); if (!box) return;
+    const t = a && a.terminalPly ? { ply: a.terminalPly, winner: a.terminalWinner } : insightTerminal;
+    if (!t) { box.classList.remove('show'); box.textContent = ''; return; }
+    box.classList.add('show');
+    box.textContent = '规则终局：第 ' + t.ply + ' 手 ' + (t.winner || '终局') + insightTerminalNote() + '，其后手数不计分。';
+  }
+  // 逐手详情：用户复盘最需要「我该下哪、差多少、接下来怎么走」。
+  function renderInsightMoveDetail(a) {
+    const box = $('#insight-move-detail'); if (!box) return;
+    const pos = insightPos;
+    if (!pos || pos > insightMoves.length) { box.classList.add('empty'); box.textContent = '点开某一手，查看引擎一选、胜率损失与推荐变化。'; return; }
+    const row = insightRows[pos - 1] || {};
+    const meta = a && a.moves[pos - 1];
+    const actual = insightMoves[pos - 1];
+    // 评级用的是「落子前」局面的引擎一选（analyzeInsight 的 rowStar）。
+    // 详情面板此前取 row.best（落子后局面），于是出现「一选 I6、实战 I7 却判极佳」这种自相矛盾。
+    const prevRow = pos > 1 ? insightRows[pos - 2] : null;
+    const pvPoints = (prevRow && prevRow.pv || []).slice(0, 5);
+    const pv = pvPoints.map(p => G.coord(p.x, p.y));
+    let bestPoint = (prevRow && prevRow.best) || (pvPoints.length ? pvPoints[0] : null);
+    if (!bestPoint && meta && meta.bestLine && meta.bestLine.length) {
+      const cell = String(meta.bestLine[0] || '');
+      const mm = /^([A-O])(\d{1,2})$/.exec(cell);
+      if (mm) bestPoint = { x: mm[1].charCodeAt(0) - 65, y: 15 - Number(mm[2]) };
+    }
+    const loss = meta && typeof meta.L === 'number' ? meta.L.toFixed(3) : '—';
+    const lossNet = meta && typeof meta.Le === 'number' ? meta.Le.toFixed(3) : '—';
+    const rawBefore = meta && typeof meta.wBefore === 'number' ? Math.round(meta.wBefore * 100) + '%' : '—';
+    const rawAfter = meta && typeof meta.wAfterPlayed === 'number' ? Math.round(meta.wAfterPlayed * 100) + '%' : '—';
+    const tag = meta && meta.terminal ? '规则终局' : (meta && meta.postTerminal ? '终局后手数' :
+      (meta && meta.forced ? '唯一防守' : (meta && meta.trivialWin ? '成五手' :
+      (meta && meta.deadWater ? '局末死水' : (meta && meta.flat ? '多解一选' : '')))));
+    box.classList.remove('empty');
+    box.innerHTML = '<div class="imd-head"><b>第 ' + pos + ' 手 · ' + (pos % 2 === 1 ? '黑' : '白') + '方 ' + G.coord(actual.x, actual.y) + '</b>' +
+      (tag ? '<span class="imd-tag">' + esc(tag) + '</span>' : '<span class="imd-tag">逐手复盘</span>') + '</div>' +
+      '<div class="imd-grid">' +
+      '<div class="imd-item"><span>落子前引擎一选</span><b>' + (bestPoint ? G.coord(bestPoint.x, bestPoint.y) : '—') + '</b></div>' +
+      '<div class="imd-item"><span>L 值（胜率损失）</span><b>' + loss + '</b></div>' +
+      '<div class="imd-item"><span>扣噪声后</span><b>' + lossNet + '</b></div>' +
+      '<div class="imd-item"><span>实战落点</span><b>' + G.coord(actual.x, actual.y) + '</b></div>' +
+      '</div><div class="imd-raw">引擎原始胜率（行棋方视角）：落子前 ' + rawBefore + ' → 落子后 ' + rawAfter +
+      '；页面胜率为固定黑方视角的引擎绝对值，杀棋直接判 100% / 0%。</div>' +
+      '<div class="imd-pv"><span class="im-pv-line">落子前推荐变化（前 5 手）</span>' +
+      (pv.length ? pv.map(c => '<span class="pv-chip">' + esc(c) + '</span>').join('<span class="pv-arrow">→</span>') : '本手无推荐变化') + '</div>';
+  }
+
+  // worker 加载失败后的统一重建入口：带去重保护（onerror + 顶层 fault 可能同时触发），
+  // 最多重试 2 次，重建成功后由 booted 分支依据 insightPendingReplay 自动重跑任务。
+  function rebuildInsightWorker(detail) {
+    // 预热阶段（进入洞察页、尚未点开始）也会加载 worker；此时 insightBusy=false，
+    // 过去因此跳过重建，导致红条一直挂着只能手动刷新。预热失败同样要自愈。
+    if (insightRebuilding || insightWorkerRetries >= 3) return false;
+    insightRebuilding = true;
+    insightWorkerRetries++;
+    // 只有真的有任务在跑才重放；预热阶段失败重建后不该替用户自动开一整局分析。
+    insightPendingReplay = insightBusy ? 'scan' : (mode === 'ai' ? 'ai' : '');
+    try { insightWorker && insightWorker.terminate(); } catch (e) {}
+    try { if (insightWorkerObjectUrl) URL.revokeObjectURL(insightWorkerObjectUrl); } catch (e) {}
+    insightWorkerObjectUrl = null;
+    insightWorker = null; insightBooted = false; insightBootFailed = false;
+    insightProgressAt = 0; insightBootStartedAt = 0;
+    const retryText = '分析线程加载失败（' + String(detail || '未知原因').slice(0, 100) + '），正在自动重建重试（第 ' + insightWorkerRetries + ' 次）…';
+    $('#insight-status').textContent = retryText;
+    try { qjBanner(retryText); } catch (e) {}
+    setTimeout(() => {
+      insightRebuilding = false;
+      try { insightEnsureWorker(); } catch (e) {
+        const t2 = '分析线程重建失败：' + (e && e.message || e) + '（界面 ' + QJ_BUILD + '）';
+        $('#insight-status').textContent = t2; try { qjBanner(t2); } catch (e2) {}
+      }
+    }, 150);
+    return true;
   }
 
   function insightEnsureWorker() {
     if (insightWorker) return insightWorker;
+    let bootstrapUrl = '';
+    var shareCode = '';
+    try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
+    // 重建时带 cache-buster（时间戳 + 重试次数），绕过损坏的缓存响应。
+    var scriptUrl = new URL('insight-worker.js?v=66' +
+      (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : '') +
+      (insightWorkerRetries > 0 ? '&r=' + Date.now() + '_' + insightWorkerRetries : ''), location.href).href;
+    // 本次 boot 采用的引擎参数：跨源隔离 + 用户线程设置。
+    const caps = typeof anCaps === 'function' ? anCaps() : (insightCaps || (typeof detectInsightCaps === 'function' ? detectInsightCaps() : { threadCap: 1, hashCap: 512, isolated: false }));
+    const wantMulti = !!(insightAllowRealWorker && caps.isolated && caps.threadCap > 1);
+    insightBootMulti = wantMulti;
+    const threadsSaved = Number(localStorage.getItem('qj_insight_threads_max') || localStorage.getItem('qj_analysis_threads'));
+    insightBootThreads = wantMulti
+      ? Math.max(2, Math.min(caps.threadCap, Number.isFinite(threadsSaved) && threadsSaved >= 2 ? threadsSaved : Math.min(caps.threadCap, 4)))
+      : 1;
+    const hashSaved = Number(localStorage.getItem('qj_insight_hash_max') || localStorage.getItem('qj_analysis_hash'));
+    insightBootHash = Math.max(128, Math.min(caps.hashCap, Number.isFinite(hashSaved) && hashSaved >= 128 ? hashSaved : Math.min(caps.hashCap, 512)));
+
+    // 统一走 Blob 引导：静态托管的 Worker URL 请求（Sec-Fetch-Dest=worker）在本站会失败，
+    // 而 fetch(text/javascript) 正常，故用 Blob 引导脚本 fetch 源码再 eval（保留明确错误诊断）。
+    // 多线程关键：pthread 子线程由引擎脚本以 new Worker(_scriptName={blob:URL}, {name:"em-pthread"})
+    // 派生，会加载同一个 Blob 引导脚本。引导脚本检测 self.name==="em-pthread" 时，
+    // 直接用注入的真实引擎目录 importScripts 引擎 JS，末尾 isPthread&&Rapfi() 自动接管子线程。
     try {
-      insightWorker = new Worker('insight-worker.js?v=21');
+      var engineBase = new URL('engine/', location.href).href;
+      bootstrapUrl = scriptUrl;
+      var bootSrc = [
+        'self.__QJ_ENGINE_BASE__ = ' + JSON.stringify(engineBase) + ';',
+        'self.__QJ_SHARECODE__ = ' + JSON.stringify(shareCode) + ';',
+        'if (self.name === "em-pthread") {',
+        '  var _eu = self.__QJ_ENGINE_BASE__ + "rapfi-multi-simd128.js";',
+        '  if (self.__QJ_SHARECODE__) _eu += "?sharecode=" + encodeURIComponent(self.__QJ_SHARECODE__);',
+        '  importScripts(_eu);',
+        '} else {',
+        'self.onmessage = function(e) {',
+        '  if (!e.data || e.data.cmd !== "__qj_bootstrap") return;',
+        '  fetch(e.data.url, { cache: "no-store" }).then(function(r) {',
+        '    if (!r.ok) throw new Error("HTTP " + r.status);',
+        '    return r.text();',
+        '  }).then(function(src) {',
+        '    if (src.indexOf("棋间 · 棋局洞察引擎线程") < 0) throw new Error("响应不是引擎脚本");',
+        '    (0, eval)(src);',
+        '    self.postMessage({ evt: "__qj_bootstrap_ok" });',
+        '  }).catch(function(err) {',
+        '    self.postMessage({ evt: "bootfail", message: "引擎脚本装载失败：" + ((err && err.message) || err) });',
+        '  });',
+        '};',
+        '}'
+      ].join('\n');
+      insightWorkerObjectUrl = URL.createObjectURL(new Blob([bootSrc], { type: 'text/javascript' }));
+      insightWorker = new Worker(insightWorkerObjectUrl);
     } catch (e) {
-      $('#insight-status').textContent = '当前浏览器无法启动分析线程，请更换浏览器重试。';
+      const bootErr = '当前浏览器无法启动分析线程：' + (e && e.message || e);
+      $('#insight-status').textContent = bootErr;
+      if (anPendingStart) { anPendingStart = null; const as = $('#analysis-status'); if (as) as.textContent = bootErr; }
       return null;
     }
     insightWorker.onmessage = e => {
       const m = e.data || {};
+      // 拆棋分析事件独立分发（自带 token 校验），不干扰洞察/解题的对局分支。
+      analysisOnWorkerMessage(m);
+      if (m.evt === '__qj_bootstrap_ok') {
+        try {
+          insightWorker.postMessage({
+            cmd: 'boot', multi: insightBootMulti, threads: insightBootThreads, hashMb: insightBootHash
+          });
+        } catch (e) {}
+        return;
+      }
+      // 解题页复用同一 worker：ai-done/ai-fail 先分流给解题判定，再走对局逻辑。
+      if (typeof puzzleOnWorkerMessage === 'function') puzzleOnWorkerMessage(m);
       const assetName = m.name === 'wasm' ? '多线程引擎' : 'NNUE 权重';
+      // 首次加载/下载进度同步显示到拆棋页：拆棋页看不到隐藏的 #insight-status，
+      // 旧实现只写洞察页状态 → 拆棋页永远停在「正在加载引擎权重（约 38MB）」，像卡死。
+      const setEngineBootStatus = (txt) => {
+        const is = $('#insight-status'); if (is) is.textContent = txt;
+        if (anPendingStart) { const as = $('#analysis-status'); if (as) as.textContent = txt; }
+      };
       if (m.evt === 'asset-start') {
-        $('#insight-status').textContent = '正在下载 ' + assetName + '（' + (m.name === 'wasm' ? '约 1.3MB' : '约 38MB') + '），首次使用会自动保存到本机…';
+        setEngineBootStatus('正在下载 ' + assetName + '（' + (m.name === 'wasm' ? '约 1.3MB' : '约 38MB') + '），首次使用会自动保存到本机…');
       } else if (m.evt === 'asset-download') {
         const mb = a => (a / 1048576).toFixed(1);
         const pct = m.total ? Math.round(m.loaded * 100 / m.total) : 0;
         const resume = m.resumed ? '（断点续传 ' + m.resumed + ' 块）' : '';
-        $('#insight-status').textContent = '正在下载并保存 ' + assetName + '：' + mb(m.loaded) + ' / ' + mb(m.total || m.loaded) + ' MB（' + pct + '%）' + resume + '…';
+        setEngineBootStatus('正在下载并保存 ' + assetName + '：' + mb(m.loaded) + ' / ' + mb(m.total || m.loaded) + ' MB（' + pct + '%）' + resume + '…');
       } else if (m.evt === 'asset-verify') {
-        $('#insight-status').textContent = '正在校验 ' + assetName + ' 完整性（SHA-256）…';
+        setEngineBootStatus('正在校验 ' + assetName + ' 完整性（SHA-256）…');
       } else if (m.evt === 'asset-retry') {
-        $('#insight-status').textContent = assetName + ' 副本异常，正在重新下载…';
+        setEngineBootStatus(assetName + ' 副本异常，正在重新下载…');
       } else if (m.evt === 'asset-cached') {
-        $('#insight-status').textContent = '已从本机读取缓存（' + assetName + '），正在启动引擎…';
+        setEngineBootStatus('已从本机读取缓存（' + assetName + '），正在启动引擎…');
       } else if (m.evt === 'asset-saved') {
-        $('#insight-status').textContent = assetName + ' 已保存到本机，正在启动引擎…';
+        setEngineBootStatus(assetName + ' 已保存到本机，正在启动引擎…');
       } else if (m.evt === 'booted') {
-        insightBooted = true;
-        $('#insight-status').textContent = '引擎 v21 已就绪，可以开始洞察。';
+        insightBooted = true; insightBootFailed = false;
+        // worker 曾因加载失败重建过：这次 boot 成功后自动重跑被中断的任务，无需用户再点一次。
+        if (insightPendingReplay) {
+          const replay = insightPendingReplay;
+          insightPendingReplay = '';
+          if (replay === 'scan') {
+            // 关键：worker 中途出错重建后必须从已完成手续算，不能 insightStart() 从头清空。
+            // 否则多线程引擎偶发异常时，用户会看到「分析出来几手又没了、反复从头」。
+            const done = insightRows.length;
+            if (done > 0 && done < insightMoves.length) {
+              $('#insight-status').textContent = '分析线程已自动恢复，从第 ' + (done + 1) + ' 手接着算… · 界面 ' + QJ_BUILD;
+              setTimeout(() => { try { insightResumeScan(done + 1, '分析线程已恢复，从第 ' + (done + 1) + ' 手接着算…'); } catch (e) { qjReportError('恢复分析失败', e); } }, 60);
+            } else {
+              $('#insight-status').textContent = '分析线程已自动恢复，正在重新逐手洞察… · 界面 ' + QJ_BUILD;
+              setTimeout(() => { try { insightStart(); } catch (e) {} }, 60);
+            }
+          } else if (replay === 'ai') {
+            aiThinking = false;
+            $('#insight-status').textContent = '分析线程已自动恢复，正在重新思考落子… · 界面 ' + QJ_BUILD;
+            setTimeout(() => { try { aiMaybeMove(); } catch (e) {} }, 60);
+          }
+          return;
+        }
+        $('#insight-status').textContent = '引擎 v22 已就绪，可以开始洞察。 · 界面 ' + QJ_BUILD;
+        if (mode === 'ai') {
+          if (aiCandidatePending && aiCandidateCtx) {
+            const ctx = aiCandidateCtx;
+            aiCandidatePending = false; aiCandidateCtx = null;
+            aiEngineCandidates(ctx.count, ctx.prefer, ctx.matched);
+          } else { aiThinking = false; aiMaybeMove(); }
+        }
+      } else if (m.evt === 'ai-candidates-done' && m.token === insightToken && mode === 'ai' && aiCandidatePending) {
+        const ctx = aiCandidateCtx || { count: 2, prefer: [], matched: null };
+        aiCandidateApply([...(ctx.prefer || []), ...(m.points || [])], ctx.matched);
+      } else if (m.evt === 'ai-candidates-fail' && m.token === insightToken && mode === 'ai' && aiCandidatePending) {
+        const ctx = aiCandidateCtx || { count: 2, prefer: [], matched: null };
+        aiCandidateFallback(ctx.count, ctx.prefer, ctx.matched);
+      } else if (m.evt === 'ai-progress' && m.token === insightToken && mode === 'ai') {
+        aiLastInfo = m.message || aiLastInfo; renderAIPanel();
+      } else if (m.evt === 'ai-done' && m.token === insightToken && mode === 'ai') {
+        aiThinking = false;
+        const mv = m.move;
+        let applied = false;
+        const fullPowerNow = aiIsFullPower(); // 落子前判定（落子后手数 +1，会越过满血期边界）
+        if (mv && game && game.status === 'playing') {
+          const res = G.playMove(game, mv.x, mv.y, aiActor());
+          if (res.ok) {
+            pushHistory(); applyState(res.state, true); applied = true;
+            aiBanned = [];
+            // 动态用时：按引擎实际耗时扣减本方时钟，并显示局面复杂度与预算
+            aiLastMoveMs = m.elapsed || 0;
+            aiClock = Math.max(0, aiClock - aiLastMoveMs);
+            const cplx = m.complexity === 'complex' ? '复杂局面·多算' : (m.complexity === 'obvious' ? '明显手·速下' : (m.complexity === 'forced' ? '强制手·直落' : '标准'));
+            const phase = fullPowerNow ? '开局满血一选' : AI_LEVELS[aiLevel].rating + ' · ' + AI_STYLES[aiStyle].label;
+            aiLastInfo = '引擎落子 ' + G.coord(mv.x, mv.y) + ' · 胜率 ' + Math.round((m.win || 0) * 100) + '% · ' + phase + ' · ' + cplx + ' · 用时 ' + (aiLastMoveMs / 1000).toFixed(1) + 's · 余 ' + fmtAiClock(aiClock);
+            renderAIPanel();
+            aiMaybeMove();
+          } else if (aiBanned.length < 3) {
+            aiBanned.push({ x: mv.x, y: mv.y });
+            aiLastInfo = '落点被规则拒绝，已排除并重新思考…'; renderAIPanel();
+            setTimeout(aiMaybeMove, 80);
+          } else {
+            aiLastInfo = '引擎连续给出不可用落点，请重开或换规则'; renderAIPanel();
+            toast('引擎落点被规则拒绝，请重开或换规则');
+          }
+        } else {
+          renderAIPanel();
+        }
+      } else if (m.evt === 'ai-fail' && m.token === insightToken && mode === 'ai') {
+        aiThinking = false;
+        aiLastInfo = '引擎失误：' + (m.message || '未知原因'); renderAIPanel();
+        toast('引擎思考失败：' + (m.message || '未知原因'));
       } else if (m.evt === 'bootfail') {
-        $('#insight-status').textContent = '引擎加载失败：' + (m.message || '未知原因');
+        insightBootFailed = true;
+        insightBusy = false;
+        // 多线程引擎启动失败（40MB 权重下载失败/pthread 子线程起不来）→ 自动回退单线程，
+        // 保证拆棋分析/洞察在任何设备上都能用。
+        if (insightAllowRealWorker && insightBootMulti) {
+          insightAllowRealWorker = false;
+          if (rebuildInsightWorker('多线程引擎不可用，已切换到单线程')) return;
+        }
+        // 引导脚本没装上 = 这具线程从未真正启动。留着它 insightEnsureWorker 会一直返回它，
+        // 用户只能手动刷新。脚本类失败可以自愈重建；资产/WASM 失败重建只会反复重下 38MB，不重试。
+        if (/装载失败|脚本加载失败/.test(m.message || '') && rebuildInsightWorker(m.message)) return;
+        const text = '引擎加载失败：' + (m.message || '未知原因') + '（界面 ' + QJ_BUILD + '）';
+        $('#insight-status').textContent = text;
+        try { qjBanner(text); } catch (e) {}
+        syncInsightControls();
       } else if (m.evt === 'scan-progress' && m.token === insightToken) {
+        insightProgressAt = Date.now();
+        const lastAt = insightLastProgressAt;
+        insightLastProgressAt = Date.now();
+        // ★ v31 兜底：绝不用「没有引擎结论的空壳行」覆盖已经算好的同一手。
+        // 空壳行（nodes=0、blackWin=null）一旦回写，就会出现「胜率出来不到一秒又没了、
+        // 逐手列表变回 —」。正常扫描每手只该有一次 progress；这里是防重复投递的最后一道闸。
+        const rowIdx = (m.row && m.row.ply ? m.row.ply : 0) - 1;
+        const prevRow = rowIdx >= 0 ? insightRows[rowIdx] : null;
+        const incomingEngine = !!(m.row && Number(m.row.nodes) > 0);
+        const incomingPlaceholder = !!(m.row && (m.row.opening || m.row.terminal || m.row.postTerminal));
+        if (prevRow && !prevRow.opening && Number(prevRow.nodes) > 0 && !incomingEngine && !incomingPlaceholder) {
+          return;
+        }
         insightRows[m.row.ply - 1] = m.row;
         insightSetProgress(m.done, m.total);
+        // 把每手实际耗时/深度摊开显示，用户能直接确认"设定 30 秒就真的算了 30 秒"。
+        // 定式手/终局手没有真实 nodes，也要给一句对应说明——否则进度条涨到 8/81，
+        // 这条文案却停在上一步甚至初始占位，看起来像引擎卡住/没准备。
+        if (m.row && !m.row.opening && m.row.nodes > 0) {
+          const dt = lastAt ? Math.max(0, (Date.now() - lastAt) / 1000) : 0;
+          setInsightLastMove('第 ' + m.row.ply + ' 手：实际 ' + dt.toFixed(1) + ' 秒 · 深度 ' + (m.row.depth || 0)
+            + ' · ' + Number(m.row.nodes || 0).toLocaleString() + ' 节点 · ' + Math.round((m.row.nps || 0) / 1000) + 'K nps');
+        } else if (m.row && m.row.opening) {
+          setInsightLastMove('第 ' + m.row.ply + ' 手：连珠开局定式，已直接摆出，不计胜率');
+        } else if (m.row && m.row.postTerminal) {
+          setInsightLastMove('第 ' + m.row.ply + ' 手：规则终局后的手数，不计分');
+        }
         // 每分析完一手，棋盘自动前进到该手并播放落子声
         if (m.done > insightPos) {
           insightPos = m.done;
           playStone(m.done % 2 === 1 ? B : W);
         }
-        insightRender();
+        insightRenderThrottled();
       } else if (m.evt === 'scan-done' && m.token === insightToken) {
-        insightRows = m.rows || [];
+        if (insightAppliedTokens.has(m.token)) return;
+        insightAppliedTokens.add(m.token);
+        if (insightAppliedTokens.size > 24) insightAppliedTokens.delete(insightAppliedTokens.values().next().value);
+        // 断点续算时 worker 只回传未完成区间，按起始手合并回已有结果。
+        const startPly = Math.max(1, Number(m.startPly) || 1);
+        // ★ v31 兜底：如果这一轮回传的行里没有任何真实引擎结论，而已有结果里有，
+        // 说明这是重复投递的空扫描（旧 bug 的典型症状：完成瞬间逐手全变 —）。
+        // 此时保留已有结果，不拿空壳覆盖。
+        const incomingEngineRows = (m.rows || []).filter(r => r && !r.opening && Number(r.nodes) > 0).length;
+        const currentEngineRows = insightRows.filter(r => r && !r.opening && Number(r.nodes) > 0).length;
+        if (incomingEngineRows === 0 && currentEngineRows > 0) {
+          insightBusy = false; insightPaused = false; insightPausedAt = 0;
+          syncInsightControls();
+          insightRender();
+          return;
+        }
+        insightRows = insightRows.slice(0, startPly - 1).concat(m.rows || []);
         insightBusy = false;
-        insightSetProgress(insightRows.length, insightRows.length);
+        insightPaused = false; insightPausedAt = 0;
+        insightLastNodesCap = m.nodesCap || 0;
+        insightTerminal = m.terminalPly ? { ply: m.terminalPly, winner: m.terminalWinner || '规则终局' } : null;
+        insightSetProgress(insightRows.length, insightMoves.length, true);
+        const deep = insightRows.filter(r => r && !r.opening && r.nodes > 0);
+        const secs = insightScanStartedAt ? Math.max(0, (Date.now() - insightScanStartedAt) / 1000) : 0;
+        const maxDepth = deep.reduce((a, r) => Math.max(a, r.depth || 0), 0);
+        setInsightLastMove('分析完成：' + deep.length + ' 手真实引擎计算 · 总耗时 ' + secs.toFixed(1)
+          + ' 秒 · 平均 ' + (deep.length ? (secs / deep.length).toFixed(1) : '0.0') + ' 秒/手 · 最高深度 ' + maxDepth);
         const rn = (G.RULES.find(r => r.key === insightRuleKey) || {}).name || '无禁手';
         const skipped = insightSkipOpening ? ' · 连珠前 5 手已直接摆出且不计胜率' : '';
-        insightAnalysis = analyzeInsight();
+        const terminalNote = insightTerminal ? ' · 规则终局：第 ' + insightTerminal.ply + ' 手 ' + insightTerminal.winner + '（其后手数不计分）' : '';
         const usedOptions = insightOptions || readInsightOptions();
+        const deterministicNote = m.deterministic
+          ? ' · 可复现：单线程 / ' + (m.hashAllocMb || usedOptions.hashMb) + 'MB / 纯 ' + m.nodesCap + ' 节点（无时间截止）/ 每手清哈希'
+          : (m.cutoff === 'movetime' ? ' · 最强：' + m.threads + ' 线程 / 每手 ' + (Math.round(m.movetimeMs || 0) / 1000) + 's 自定义（纯时间、无节点上限）/ 整局保留哈希'
+            : (m.cutoff === 'hybrid' ? ' · 最强：' + m.threads + ' 线程 / movetime ' + Math.round((m.movetimeMs || 0) / 1000) + 's + ' + m.nodesCap + ' 节点上限 / 整局保留哈希'
+              : ' · 快速预览：' + m.threads + ' 线程 / ' + m.nodesCap + ' 节点 / 整局保留哈希'));
+        const watchdogNote = m.watchdogHits ? ' · 看门狗触发 ' + m.watchdogHits + ' 次（这些手已被强制截断）' : '';
+        insightAnalysis = analyzeInsight();
         const requestedHash = usedOptions.hashMb;
         let hashNote = '';
         if (m.hashAllocMb) {
@@ -2049,21 +6045,96 @@
             : ' · 哈希表 ' + actual + ' MB';
         }
         const evalCore = insightAnalysis ? ((insightAnalysis.B.nEval || 0) + (insightAnalysis.W.nEval || 0)) : 0;
-        const forcedSkipped = insightAnalysis ? ((insightAnalysis.B.forcedCount || 0) + (insightAnalysis.W.forcedCount || 0)) : 0;
-        const ratingNote = usedOptions.ratingMode
-          ? (evalCore >= 8 ? ' · 评级样本已累计' : ' · 可评级手不足 8 手，仅出单局点评')
-          : ' · 自定义复盘不计评级';
-        $('#insight-status').textContent = '洞察完成 · 引擎 v21 · ' + rn + ' · 共分析 ' + insightRows.length + ' 手' + skipped +
+        const forcedSkipped = insightAnalysis ? (insightAnalysis.forcedCount || 0) : 0;
+        const ratingCommit = usedOptions.ratingMode ? commitRatingResult(insightAnalysis, usedOptions) : null;
+        let ratingNote = ' · 自定义复盘不计评级';
+        if (usedOptions.ratingMode) {
+          if (!ratingCommit.attributed) {
+            ratingNote = ratingCommit.reason === 'no-name'
+              ? ' · 未填棋手姓名，本局不归档等级（请在棋手等级卡填写黑/白方）'
+              : ' · 可评级手不足 8 手，仅出单局点评';
+          } else {
+            ratingNote = ' · 已归档 ' + ratingCommit.attributed + ' 名棋手（按姓名分别累计）';
+          }
+        }
+        $('#insight-status').textContent = '洞察完成 · 引擎 v22 · ' + rn + ' · 共录入 ' + insightMoves.length + ' 手' + terminalNote +
+          deterministicNote + watchdogNote + skipped +
           (forcedSkipped ? ' · ' + forcedSkipped + ' 手强制/成五手不计好手' : '') + hashNote + ratingNote + '。';
-        if (usedOptions.ratingMode) commitRatingResult(insightAnalysis, usedOptions);
+        if (insightActiveCacheKey && insightRows.length === insightMoves.length &&
+            insightCacheHasEngineData({ rows: insightRows })) {
+          // 只缓存真正含引擎结论的结果：残缺（全空）结果一旦入库，下次命中就是「只摆子不分析」。
+          putInsightCache(insightActiveCacheKey, {
+            rows: insightRows, terminal: insightTerminal, nodesCap: insightLastNodesCap,
+            ruleKey: insightRuleKey, code: insightMoves.map(mv => G.coord(mv.x, mv.y)).join('')
+          });
+        }
+        syncInsightControls(); // 完成态：暂停键禁用，避免留下点了没反应的按钮
+        // ★ v27：分析完成后绝不主动触发版本刷新。
+        // v25/v26 曾在这里（800ms+200ms ≈ 1 秒）调用 QJ_CHECK_UPDATE，一旦判定 stale
+        // 就 location.replace 整页重载。重载后 #/insight 不会自动恢复可见棋谱/游标，
+        // 用户看到的就是「胜率全出来了过一秒又憋回去、逐手变回 —」。
+        // 版本送达完全交给 index.html 的定时 check()：它会在刷新闸门里识别
+        // 「洞察结果正展示」并只给可点击的更新入口，由用户自己决定何时刷新，绝不强刷。
+        try { if (window.QJ_FLUSH_INSIGHT_CACHE) window.QJ_FLUSH_INSIGHT_CACHE(); } catch (e) {}
+        // 终局手/终局后手按规则没有引擎评估；进度自动停在最后一手时，右侧会全空，
+        // 用户会误以为「根本没分析」。完成后把游标退回最后一手真正算过的手并显示说明。
+        const viewRow = insightRows[insightPos - 1];
+        if (insightTerminal && (!viewRow || viewRow.terminal || viewRow.postTerminal || !(viewRow.nodes > 0))) {
+          for (let k = insightRows.length; k >= 1; k--) {
+            const r = insightRows[k - 1];
+            if (r && !r.opening && !r.terminal && !r.postTerminal && r.nodes > 0) { insightPos = k; break; }
+          }
+          $('#insight-status').textContent += ' 已跳至第 ' + insightPos + ' 手查看最后一手有效引擎评估（终局手按规则不评估）。';
+        }
         insightRender();
+        if (ratingCommit && ratingCommit.attributed) renderRating();
       } else if (m.evt === 'scanfail' && m.token === insightToken) {
-        insightBusy = false;
+        if (insightAppliedTokens.has(m.token)) return;
+        insightAppliedTokens.add(m.token);
+        insightBusy = false; insightPaused = false;
+        syncInsightControls();
         $('#insight-status').textContent = '洞察失败：' + (m.message || '未知原因');
+      } else if ((m.evt === 'workerfault' || m.evt === 'scanfault' || m.evt === 'aifault' || m.evt === 'candidatesfault') &&
+                 (m.token === insightToken || (m.evt === 'workerfault' && m.token === 0))) {
+        // worker 内部异常详情：让「进度卡住」变成看得见的错误信息。
+        const label = m.evt === 'scanfault' ? '洞察' : (m.evt === 'aifault' ? 'AI 落子' : '分析线程');
+        const text = label + '内部错误：' + (m.message || '未知原因') + '（界面 ' + QJ_BUILD + '）';
+        $('#insight-status').textContent = text;
+        try { qjBanner(text); } catch (e) {}
+        if (!/^⚠/.test(document.title)) document.title = '⚠ ' + text;
+        // 顶层 fault（token 0）尝试重建；scanfault/aifault 是函数内异常，重建也无益，仅显示详情。
+        if (m.evt === 'workerfault' && rebuildInsightWorker(m.message)) return;
+        insightBusy = false; insightPaused = false;
+        syncInsightControls();
       }
     };
-    insightWorker.onerror = () => { $('#insight-status').textContent = '分析线程发生错误，请重新录入。'; };
-    insightWorker.postMessage({ cmd: 'boot' });
+    // 把 worker 未捕获异常的完整信息暴露出来，避免「进度 0/N 卡住却看不出原因」的黑箱。
+    // 顶层脚本加载失败时 message 常为空，这类偶发失败自动重建 worker 重试（最多 2 次），
+    // 重建成功后由 booted 分支自动重跑被中断的洞察/AI 任务。
+    insightWorker.onerror = (ev) => {
+      const parts = [
+        ev && ev.message,
+        ev && ev.filename && ('@' + ev.filename.split('/').pop() + ':' + ev.lineno + ':' + ev.colno),
+        ev && ev.error && (ev.error.stack || ev.error.message)
+      ].filter(Boolean);
+      const detail = parts.join(' ') || '脚本加载失败（无错误详情）';
+      // 多线程引擎运行期异常 → 永久关闭多线程，后续重建走单线程路径，
+      // 避免 pthread 子线程反复起不来、用户一直卡在加载。
+      if (insightAllowRealWorker && insightBootMulti) {
+        insightAllowRealWorker = false;
+        if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
+      }
+      const text = '分析线程发生错误：' + detail + '（界面 ' + QJ_BUILD + '）';
+      $('#insight-status').textContent = text;
+      try { qjBanner(text); } catch (e) {}
+      if (!/^⚠/.test(document.title)) document.title = '⚠ ' + text;
+      // 自动重建重试：仅当任务还在进行中（洞察分析或 AI 对弈）且未超次数。
+      if (rebuildInsightWorker(detail)) return;
+      insightBusy = false;
+      syncInsightControls();
+    };
+    insightBootStartedAt = Date.now(); insightBootFailed = false;
+    insightWorker.postMessage({ cmd: '__qj_bootstrap', url: bootstrapUrl });
     return insightWorker;
   }
 
@@ -2074,7 +6145,8 @@
     for (let line of (text || '').split(/\r?\n/)) {
       const hash = line.indexOf('#');
       if (hash >= 0) line = line.slice(0, hash);
-      line = line.replace(/\d{1,3}\s*[.)、]\s*/g, ''); // 允许 "1. H8 2. H9" 这类手数前缀
+      // 全角括号/句点做的手数前缀（1）H8、1．H8）也要认，否则剥完括号会留下裸数字报「无法识别」。
+      line = line.replace(/\d{1,3}\s*[.)、）．]\s*/g, ''); // 允许 "1. H8 2. H9" 这类手数前缀
       const s = line.replace(/[\s,;，、\[\]（）()·-]+/g, '');
       if (!s) continue;
       if (!/^[A-Oa-o0-9]+$/.test(s)) return { error: '无法识别「' + line.trim() + '」，请使用 A1–O15 坐标' };
@@ -2093,14 +6165,40 @@
     }
     if (last !== cleaned.length) return { error: '无法识别「' + cleaned.slice(last) + '」，请使用 A1–O15 坐标' };
     if (moves.length < 1) return { error: '请至少输入一手棋' };
-    // 重复落点检查
+    // 重复落点：常见于复制棋谱时混入冗余手。自动丢弃后出现的重复手（保留首次），
+    // 避免用户点「开始洞察」只看到一个一闪而过的报错、误以为按钮没反应。
     const seen = new Set();
+    const deduped = [];
+    const duplicates = [];
     for (const mv of moves) {
       const k = mv.x + ',' + mv.y;
-      if (seen.has(k)) return { error: '存在重复落点 ' + G.coord(mv.x, mv.y) };
-      seen.add(k);
+      if (seen.has(k)) { duplicates.push(G.coord(mv.x, mv.y)); continue; }
+      seen.add(k); deduped.push(mv);
     }
-    return { moves };
+    if (!deduped.length) return { error: '棋谱有效手为空，请检查坐标' };
+    return { moves: deduped, duplicates };
+  }
+
+  // 三个录入源（粘贴棋谱 / 摆棋棋盘 / 载入当前对局）共用一个模型：文本框是唯一真源，
+  // 摆棋棋盘只做它的可视化与快捷编辑；任何来源写入文本框后都立即同步棋盘。
+  function syncSetupFromInput() {
+    const input = $('#insight-input'); if (!input) return false;
+    const parsed = parseInsightMoves(input.value);
+    const msgEl = $('#insight-input-msg');
+    if (!parsed || parsed.error) {
+      // 用户正在编辑、棋谱暂时非法：隐藏旧提示即可，不打断输入。
+      if (msgEl) msgEl.hidden = true;
+      return false;
+    }
+    setupMoves = parsed.moves.slice();
+    setupRender();
+    return true;
+  }
+  function setInsightInput(code, source) {
+    const input = $('#insight-input'); if (!input) return;
+    input.value = code;
+    syncSetupFromInput();
+    if (source) toast('已用' + source + '同步 ' + setupMoves.length + ' 手棋谱');
   }
 
   /* ---- 复盘摆棋盘 ---- */
@@ -2141,8 +6239,7 @@
   function setupImport() {
     if (!setupMoves.length) { toast('请先在棋盘上摆几手棋'); return; }
     const code = setupMoves.map(m => G.coord(m.x, m.y)).join('');
-    $('#insight-input').value = code;
-    toast('已导入 ' + setupMoves.length + ' 手棋谱');
+    setInsightInput(code, '摆棋棋盘');
     insightStart();
   }
   function setupBind() {
@@ -2203,30 +6300,169 @@
     el.classList.remove('hidden');
   }
 
-  function insightEnter() {
+  // 整页刷新（版本更新闸门）后 #/insight 深链还能落回洞察页，但输入框是空的，
+  // 原有缓存因此命中不到——用户看到的就是「胜率出来一秒又被撤回」。
+  // 入口处从最近一份含真实引擎数据的缓存回填棋谱/规则/设置，再走正常缓存秒开路径。
+  function insightRestoreLastResult() {
+    try {
+      const inp = $('#insight-input');
+      if (!inp || String(inp.value || '').trim()) return false;
+      const store = loadInsightCache();
+      let best = null;
+      Object.keys(store).forEach(k => {
+        const rec = store[k];
+        if (!insightCacheHasEngineData(rec) || !rec.code || !String(rec.code).trim()) return;
+        if (!best || (rec.ts || 0) > (best.rec.ts || 0)) best = { k: k, rec: rec };
+      });
+      if (!best) return false;
+      const ruleSel = $('#insight-rule');
+      if (ruleSel) {
+        const want = best.rec.ruleKey || 'freestyle';
+        if (Array.prototype.some.call(ruleSel.options, o => o.value === want)) ruleSel.value = want;
+      }
+      // 缓存键末段是 [协议, 规则, 预算, 档位, 线程, 哈希, 棋谱]，回填设置才能命中同一份结果。
+      const parts = String(best.k).split('|');
+      const setVal = (sel, val) => {
+        const el = $(sel);
+        if (el && val !== undefined && val !== null && val !== '') el.value = String(val);
+      };
+      if (parts.length >= 6) {
+        setVal('#insight-budget', parts[2]);
+        setVal('#insight-profile', parts[3]);
+        setVal('#insight-threads', parts[4]);
+        setVal('#insight-hash', parts[5]);
+      }
+      inp.value = String(best.rec.code).trim().toUpperCase();
+      insightStart();
+      return true;
+    } catch (e) { return false; }
+  }
+
+  function insightEnter(autoResume) {
     setupBind();
     setupRender();
+    if (autoResume) insightRestoreLastResult();
     if (!insightWorker) {
       $('#insight-status').textContent = '引擎首次使用需下载约 38MB 权重与 1.3MB 多线程引擎并保存到本机，支持断点续传与 SHA-256 校验，请稍候。';
       insightEnsureWorker();
     }
+    // v20：经导航/路由进入洞察页时，把被离开页面切断的任务自动续上；
+    // 「一键导入棋局洞察」那条路径自己会 insightStart()，不能走这里，否则会重复下发。
+    if (autoResume) autoResumeInsightOnEnter();
+  }
+  // 返回洞察页时的自愈：暂停态自动从下一手续算；从没分析过的空结果页自动重跑。
+  // 已跑过引擎的结果页（即使某些手 blackWin/eval/pv 恰好为空）一律保持不动——
+  // 只要 rows 里有 nodes/depth/best/pv/primarySource 任一引擎痕迹，就说明分析已发生过，
+  // 绝不能 insightStart() 从头清空，这正是用户说的「胜率一出来又马上没了」。
+  function insightRowsEverAnalyzed() {
+    return (insightRows || []).some(r => r && !r.opening &&
+      ((Number(r.nodes) || 0) > 0 || (Number(r.depth) || 0) > 0 ||
+        (r.best && typeof r.best.x === 'number') || (r.pv && r.pv.length) ||
+        (r.eval && String(r.eval).trim()) ||
+        (r.blackWin !== null && r.blackWin !== undefined) ||
+        r.terminal || r.postTerminal || r.primarySource));
+  }
+  function autoResumeInsightOnEnter() {
+    if (insightBusy) return;
+    const work = $('#insight-work');
+    if (!work || work.classList.contains('hidden') || !insightMoves.length) return;
+    if (insightPaused && insightPausedAt < insightMoves.length) {
+      setTimeout(() => {
+        if (!insightBusy && insightPaused && insightPausedAt < insightMoves.length) {
+          insightResumeScan(insightPausedAt + 1, '返回洞察页，已自动从第 ' + (insightPausedAt + 1) + ' 手继续分析…');
+        }
+      }, 120);
+      return;
+    }
+    if (insightPaused) return;
+    // 只要分析已经跑过（或报告已在展示），就不自动重跑；否则用户正在看的胜率会被清空。
+    if (insightCacheHasEngineData({ rows: insightRows }) || insightRowsEverAnalyzed()) return;
+    const code = insightMoves.map(m => G.coord(m.x, m.y)).join('');
+    const input = $('#insight-input');
+    if (input && String(input.value || '').trim().toUpperCase() !== code) {
+      input.value = code;
+      syncSetupFromInput();
+    }
+    setTimeout(() => {
+      if (!insightBusy && !insightPaused &&
+          !insightCacheHasEngineData({ rows: insightRows }) && !insightRowsEverAnalyzed()) {
+        insightStart();
+      }
+    }, 120);
   }
 
   function insightStart() {
+    try { insightStartCore(); }
+    catch (err) { qjReportError('开始洞察失败', err); }
+  }
+
+  function insightStartCore() {
+    // 新一轮洞察：重置 worker 重建重试计数（重建触发的 replay 走 booted 分支，不经过这里）。
+    if (!insightPendingReplay) insightWorkerRetries = 0;
     // 用户手动改成别的棋谱时，清掉棋谱库元数据，避免 PDF 带上不相干的对局信息。
     if (insightGameMeta && insightGameMeta.code !== String($('#insight-input').value || '').trim().toUpperCase()) setInsightGameMeta(null);
     const parsed = parseInsightMoves($('#insight-input').value);
-    if (!parsed) { toast('请先输入棋谱'); return; }
-    if (parsed.error) { toast(parsed.error); return; }
+    const msgEl = $('#insight-input-msg');
+    const showInputMsg = (text, kind) => {
+      if (!msgEl) return;
+      msgEl.textContent = text;
+      msgEl.className = 'ie-input-msg' + (kind === 'error' ? ' is-error' : ' is-ok');
+      msgEl.hidden = false;
+    };
+    if (!parsed || parsed.error) {
+      const err = parsed && parsed.error ? parsed.error : '请先输入棋谱';
+      toast(err); showInputMsg(err, 'error');
+      const st = $('#insight-status'); if (st) st.textContent = '棋谱解析失败：' + err + ' · 界面 ' + QJ_BUILD;
+      const ti = $('#insight-input'); if (ti) ti.focus();
+      return;
+    }
+    // 去重提示：重复手被自动忽略，明确告知用户，避免以为按钮没反应。
+    if (parsed.duplicates && parsed.duplicates.length) {
+      const d = parsed.duplicates;
+      showInputMsg('已自动忽略 ' + d.length + ' 个重复落点（' + d.slice(0, 6).join('、') + (d.length > 6 ? '…' : '') + '），按 ' + parsed.moves.length + ' 手分析。', 'ok');
+    } else if (msgEl) { msgEl.hidden = true; }
+    const textCode = parsed.moves.map(m => G.coord(m.x, m.y)).join('');
+    const setupCode = setupMoves.map(m => G.coord(m.x, m.y)).join('');
+    // 文本框是唯一真源：输入时已实时同步摆棋棋盘。只有棋盘被手动摆成不同棋谱时才提示，
+    // 避免用户仅粘贴文本、棋盘为空（0 手）时误弹「不一致」警告。
+    if (setupMoves.length && setupCode !== textCode) toast('文本框与摆棋棋盘不一致，本次以文本框为准（点「重新录入」可同步）');
     insightMoves = parsed.moves;
     const ruleKey = $('#insight-rule').value;
     insightRuleKey = ruleKey;
+    insightAnalyzedRule = ruleKey;
     insightSkipOpening = isRenjuInsightRule(ruleKey);
+    const openingWarn = renjuOpeningWarning(insightMoves, ruleKey);
+    if (openingWarn) toast(openingWarn + '，定式期仍按摆子处理，请核对棋谱');
     const engineRule = INSIGHT_RULE_ID[ruleKey] === undefined ? 0 : INSIGHT_RULE_ID[ruleKey];
     const engineOptions = readInsightOptions();
     insightOptions = engineOptions;
     insightAnalysis = null;
-    insightRows = []; insightPos = 0; insightBusy = true;
+    insightTerminal = null;
+    insightPaused = false; insightPausedAt = 0;
+    insightActiveCacheKey = insightCacheFingerprint();
+    $('#insight-entry').classList.add('hidden');
+    $('#insight-work').classList.remove('hidden');
+    $('#insight-list-count').textContent = insightMoves.length + ' 手';
+    const skipHint = insightSkipOpening ? (' · 连珠前 ' + Math.min(5, insightMoves.length) + ' 手已直接摆出，不计胜率' + (openingWarn ? ' · ' + openingWarn : '')) : '';
+    // 同一棋谱 + 同一设置直接复用上次结果，改设置（档位/局时/线程/哈希/规则）才重算。
+    const cached = getInsightCache(insightActiveCacheKey);
+    if (cached && cached.rows.length === insightMoves.length) {
+      insightRows = cached.rows;
+      insightTerminal = cached.terminal || null;
+      insightLastNodesCap = cached.nodesCap || 0;
+      insightPos = insightSkipOpening ? Math.min(5, insightMoves.length) : 0;
+      insightBusy = false;
+      insightToken++;
+      insightSetProgress(insightRows.length, insightMoves.length, true);
+      $('#insight-status').textContent = '已从本机缓存载入完整结果（同棋谱 + 同设置秒开；改设置后会自动重算）。' +
+        (insightTerminal ? ' · 规则终局：第 ' + insightTerminal.ply + ' 手 ' + insightTerminal.winner : '') +
+        (openingWarn ? ' · 开局校验：' + openingWarn + '（定式期按摆子处理，请核对棋谱）' : '');
+      insightRender();
+      return;
+    }
+    insightRows = []; insightPos = 0; insightBusy = true; insightPaused = false; insightRenderAt = 0;
+    syncInsightControls(); // v19：第二盘重新分析时必须重新启用暂停键（旧实现只有完成后才启用）
+    insightScanStartedAt = Date.now(); // B7：计时锚点
     // 连珠规则前 5 手属于定式，不送引擎分析：开局直接摆到棋盘上，进度从第 6 手开始。
     const openingPlaced = insightSkipOpening ? Math.min(5, insightMoves.length) : 0;
     for (let i = 1; i <= openingPlaced; i++) {
@@ -2239,31 +6475,194 @@
     }
     insightPos = openingPlaced;
     insightToken++;
-    $('#insight-entry').classList.add('hidden');
-    $('#insight-work').classList.remove('hidden');
-    $('#insight-list-count').textContent = insightMoves.length + ' 手';
     insightSetProgress(0, insightMoves.length);
-    const skipHint = insightSkipOpening ? ' · 连珠前 ' + openingPlaced + ' 手已直接摆出，不计胜率' : '';
+    // 分析一启动就把「最近一手」文案切到真实状态，不再让初始占位的「等待分析开始…」挂着不动，
+    // 避免进度已推进却显示准备中/卡住的错觉。
+    setInsightLastMove(insightBooted
+      ? '正在逐手分析，引擎结果会逐手显示在这里…'
+      : '引擎加载中，就绪后自动开始逐手分析…');
     $('#insight-status').textContent = insightBooted ? ('正在逐手洞察…' + skipHint) : ('引擎加载中，就绪后自动开始…' + skipHint);
     insightRender();
     const worker = insightEnsureWorker();
     if (!worker) return;
+    const myToken = insightToken;
+    const failScan = (text) => {
+      if (!insightBusy || myToken !== insightToken || /^⚠/.test(document.title)) return;
+      insightBusy = false;
+      const full = text + '（界面 ' + QJ_BUILD + '）';
+      $('#insight-status').textContent = full;
+      try { qjBanner(full); } catch (e) {}
+      if (!/^⚠/.test(document.title)) document.title = '⚠ ' + full;
+      syncInsightControls();
+      if (worker) worker.postMessage({ cmd: 'halt' });
+    };
     const startScan = () => {
-      if (!insightBooted) { setTimeout(startScan, 200); return; }
+      if (myToken !== insightToken) return;
+      if (!insightBooted) {
+        // 引擎加载失败或长时间无响应时，停止无限轮询，给出明确错误——不能再让用户干等。
+        if (insightBootFailed) { failScan('引擎加载失败，请检查网络后重试'); return; }
+        if (insightBootStartedAt && Date.now() - insightBootStartedAt > 120000) {
+          failScan('引擎加载超时（超过 2 分钟），请检查网络或刷新重试'); return;
+        }
+        setTimeout(startScan, 200); return;
+      }
+      if (myToken !== insightToken) return;
       $('#insight-status').textContent = '正在逐手洞察…' + skipHint;
-      let sec = Number($('#insight-budget').value);
-      if (!Number.isFinite(sec) || sec < 0.1) sec = 5;
-      sec = Math.min(600, Math.max(0.1, sec));
+      // 节点上限已写死的档位（评级 / 快速预览）必须纯节点截止：
+      // 下发时间预算只会让 worker 的节点兜底与看门狗默认值跟着用户的秒数漂移，
+      // 评级结果就不再可复现。nodesCap=0 的「开局满血」仍要靠预算换算节点，不能置 0。
+      const nodePure = engineOptions.cutoff === 'nodes' && engineOptions.nodesCap > 0 && !(engineOptions.movetimeMs > 0);
+      const budgetMs = nodePure ? 0
+        : (engineOptions.movetimeMs || Math.round(clampInsightBudget($('#insight-budget').value) * 1000));
+      insightProgressAt = Date.now();
+      insightLastProgressAt = Date.now();
+      // 首手看门狗：至少 60 秒；深度复盘设 120/300 秒时必须按预算放宽，
+      // 否则第一手还没算完就被误判卡死。
+      const firstGuardMs = Math.max(60000, Math.round(((budgetMs || engineOptions.expectMs || 0) + 5000) * 1.2));
+      const firstGuard = setInterval(() => {
+        if (myToken !== insightToken || !insightBusy) { clearInterval(firstGuard); return; }
+        if (insightProgressAt && Date.now() - insightProgressAt > firstGuardMs) {
+          clearInterval(firstGuard);
+          failScan('引擎首手无响应（' + Math.round(firstGuardMs / 1000) + ' 秒未产出结果），已停止');
+        }
+      }, 1000);
+      const scanOptions = Object.assign({}, engineOptions, {
+        authoritativeTerminal: insightAuthoritativeTerminal(insightMoves, insightRuleKey)
+      });
       worker.postMessage({
         cmd: 'scan', token: insightToken, moves: insightMoves, ruleId: engineRule,
-        budgetMs: Math.round(sec * 1000), skipOpening: insightSkipOpening, options: engineOptions
+        budgetMs: budgetMs, skipOpening: insightSkipOpening, options: scanOptions,
+        watchdogMs: engineOptions.watchdogMs, startPly: 1
       });
     };
     startScan();
   }
 
-  function insightSetProgress(done, total) {
-    $('#insight-progress-text').textContent = '分析进度 ' + done + ' / ' + total;
+  // v19 审计修复：暂停/继续按钮、状态文案统一由单一状态机驱动。
+  // 旧实现在 reedit/start/complete/pause 等多个函数里零散改按钮，导致「第二盘暂停键一直是 disabled」
+  // 和「完成后留着无效暂停按钮」。这里按 insightBusy/insightPaused 推导唯一正确形态，
+  // 所有状态变更点都调用本函数，杜绝分散维护不一致。
+  function syncInsightControls() {
+    const btn = $('#insight-stop');
+    if (!btn) return;
+    if (insightBusy) { btn.textContent = '暂停'; btn.disabled = false; }
+    else if (insightPaused) { btn.textContent = '继续分析'; btn.disabled = false; }
+    else { btn.textContent = '暂停'; btn.disabled = true; } // idle / completed / failed / terminal
+  }
+  // 离开洞察页时把正在分析的任务转成「可继续的暂停态」，而不是停在假进行状态。
+  // 返回洞察页后按钮显示「继续分析」，进度保留，点一下从下一手续算。
+  function insightSuspendOnLeave() {
+    if (!insightBusy && !insightPaused) return;
+    if (insightWorker) insightWorker.postMessage({ cmd: 'halt' });
+    insightToken++;
+    if (insightBusy && insightRows.length < insightMoves.length) {
+      insightPausedAt = insightRows.length;
+      insightPaused = true;
+    }
+    insightBusy = false;
+    syncInsightControls();
+  }
+
+  // 暂停 / 继续：已完成的手保留，继续时只把未完成区间发给引擎。
+  function insightTogglePause() {
+    if (insightBusy) {
+      if (insightWorker) insightWorker.postMessage({ cmd: 'halt' });
+      insightToken++;
+      insightPausedAt = insightRows.length;
+      insightPaused = true;
+      insightBusy = false;
+      syncInsightControls();
+      $('#insight-status').textContent = '已暂停在第 ' + insightPausedAt + ' / ' + insightMoves.length +
+        ' 手，已完成结果保留；点「继续分析」从下一手接着算。';
+      insightRender();
+      return;
+    }
+    if (!insightPaused) return;
+    if (insightPausedAt >= insightMoves.length) {
+      insightPaused = false; syncInsightControls(); return;
+    }
+    insightResumeScan(insightPausedAt + 1, '继续分析：从第 ' + (insightPausedAt + 1) + ' 手接着算…');
+  }
+
+  // 从指定手数续算，保留 insightRows 里已完成的手。用户点「继续分析」和 worker
+  // 出错重建后恢复都走这里——绝不从头 insightStart()（那会 insightRows=[] 清空，
+  // 让用户看到「分析出来几手又没了、反复从头」）。
+  function insightResumeScan(startPly, statusText) {
+    const worker = insightEnsureWorker();
+    if (!worker) return;
+    insightToken++;
+    const myToken = insightToken;
+    insightBusy = true; insightPaused = false;
+    syncInsightControls();
+    $('#insight-status').textContent = statusText || ('从第 ' + startPly + ' 手接着算…');
+    const send = () => {
+      insightLastProgressAt = Date.now();
+      const opts = insightOptions || readInsightOptions();
+      const nodePure = opts.cutoff === 'nodes' && opts.nodesCap > 0 && !(opts.movetimeMs > 0);
+      const budgetMs = nodePure ? 0
+        : (opts.movetimeMs || Math.round(clampInsightBudget($('#insight-budget').value) * 1000));
+      const scanOptions = Object.assign({}, opts, {
+        authoritativeTerminal: insightAuthoritativeTerminal(insightMoves, insightRuleKey)
+      });
+      worker.postMessage({
+        cmd: 'scan', token: myToken, moves: insightMoves,
+        ruleId: INSIGHT_RULE_ID[insightRuleKey] === undefined ? 0 : INSIGHT_RULE_ID[insightRuleKey],
+        budgetMs: budgetMs, skipOpening: insightSkipOpening,
+        options: scanOptions, watchdogMs: opts.watchdogMs, startPly: startPly
+      });
+    };
+    // 等待引擎就绪期间用户可能已经离开洞察页或重开了一局；
+    // 不校验 token 的话这条等待链会带着旧棋谱抢发一次 scan，把新一局顶掉。
+    const waitDeadline = Date.now() + 120000;
+    const wait = () => {
+      if (myToken !== insightToken) return;
+      if (insightBooted) { send(); return; }
+      if (insightBootFailed || Date.now() > waitDeadline) {
+        insightBusy = false;
+        $('#insight-status').textContent = '引擎未就绪，无法继续分析，请检查网络后重试';
+        return;
+      }
+      setTimeout(wait, 200);
+    };
+    if (insightBooted) send(); else wait();
+  }
+  function insightJumpNextMistake() {
+    const a = analyzeInsight(); if (!a || !insightMoves.length) return;
+    const bad = insightMistakeSet(a);
+    if (!bad.size) { toast('本局没有失误手'); return; }
+    const sorted = Array.from(bad).sort((x, y) => x - y);
+    const next = sorted.find(p => p > insightPos) || sorted[0];
+    insightPos = next; insightRender({ scrollList: true });
+  }
+  function insightJumpGrade(n) {
+    const a = analyzeInsight(); if (!a || !insightMoves.length) return;
+    const key = GRADE_KEYS[n - 1]; if (!key) return;
+    for (let d = 1; d <= insightMoves.length; d++) {
+      const ply = ((insightPos + d - 1) % insightMoves.length) + 1;
+      const m = a.moves[ply - 1];
+      if (m && m.key === key && m.counted !== false) {
+        insightPos = ply; insightRender({ scrollList: true });
+        toast('已跳到' + INSIGHT_GRADES[key].label + '：第 ' + ply + ' 手');
+        return;
+      }
+    }
+    toast('本局没有' + INSIGHT_GRADES[key].label + '手');
+  }
+
+  function insightSetProgress(done, total, finished) {
+    const t = $('#insight-progress-text');
+    if (finished) {
+      // B7：跑完立刻切到完成态，给出手数/耗时/平均 nps，避免停在 N/N 被误判卡死。
+      const secs = insightScanStartedAt ? Math.max(0, (Date.now() - insightScanStartedAt) / 1000) : 0;
+      const npsVals = insightRows.filter(r => r && Number(r.nps) > 0).map(r => Number(r.nps));
+      const avgNps = npsVals.length ? Math.round(npsVals.reduce((a, b) => a + b, 0) / npsVals.length) : 0;
+      const bits = ['✓ 已完成 · ' + total + ' 手'];
+      if (secs > 0) bits.push(secs.toFixed(1) + 's');
+      if (avgNps > 0) bits.push('平均 ' + (avgNps / 1000).toFixed(0) + 'K nps');
+      t.textContent = bits.join(' · ');
+    } else {
+      t.textContent = '分析进度 ' + done + ' / ' + total;
+    }
     $('#insight-progress-bar').style.width = (total ? (done / total * 100) : 0) + '%';
   }
 
@@ -2271,7 +6670,14 @@
     const s = G.createState('freestyle');
     for (let i = 0; i < Math.min(pos, insightMoves.length); i++) {
       const mv = insightMoves[i], color = (i % 2 === 0) ? B : W;
-      const st = { x: mv.x, y: mv.y, color, n: i + 1 };
+      // 复盘棋盘逐手标注「下这一手的一方」的引擎胜率（行棋方视角），
+      // 与 insightPerspective 里「走完这手后轮到谁」相反，别混用。
+      // 曲线窗口仍固定黑方视角，不受这里影响。
+      const moverBlack = (i % 2 === 0);
+      const bw = insightDisplayWin(insightRows[i]);
+      const moverWin = bw === null ? null : (moverBlack ? bw : 1 - bw);
+      const st = { x: mv.x, y: mv.y, color, n: i + 1,
+        winLabel: moverWin === null ? '' : Math.round(moverWin * 100) + '%' };
       s.moves.push(st); s.lastMove = st;
     }
     return s;
@@ -2281,17 +6687,34 @@
   // 走完奇数手（黑刚落子）轮到白方，走完偶数手（白刚落子）轮到黑方。
   // row.blackWin 已由 worker 换算为固定黑方视角（引擎原始 WINRATE 是行棋方视角），
   // 曲线/评估卡/逐手列表统一用它；sideWin 为当前行棋方视角（备用）。
+  // 展示层直接用引擎绝对胜率（固定黑方视角），不再做「首个分析手=50%」的相对归一化。
+  // 相对归一化会把引擎已经判死的 ±M 杀棋也压回 50% 附近（浦月黑必胜却显示 53%），
+  // 既违背引擎结论也无法复核，故删除。评级事件层同样用原始胜率，口径一致。
+  // 杀棋时 WINRATE 可能停在 0/1 附近的整数，直接按黑方视角钉死 100% / 0%。
+  function insightDisplayWin(row) {
+    // v19：终局、终局后、定式占位一律视为「无评估」，不显示任何胜率数字。
+    if (!row || row.opening || row.terminal || row.postTerminal) return null;
+    const mate = (typeof row.mate === 'number' && isFinite(row.mate)) ? row.mate : null;
+    if (mate !== null && mate !== 0) {
+      const side = row.side || ((row.ply % 2 === 0) ? B : W);
+      const engineSign = (side === B) ? 1 : -1;
+      return engineSign * mate > 0 ? 1 : 0;
+    }
+    const raw = row.blackWin;
+    if (raw === null || raw === undefined || !isFinite(raw)) return null;
+    return Math.max(0, Math.min(1, raw));
+  }
   function insightPerspective(row, pos) {
     const sideBlack = (pos % 2 === 0);
     const sideName = sideBlack ? '黑方' : '白方';
     const otherName = sideBlack ? '白方' : '黑方';
-    const blackWin = (row && typeof row.blackWin === 'number' && isFinite(row.blackWin))
-      ? row.blackWin : null;
+    const rawBlackWin = (row && typeof row.blackWin === 'number' && isFinite(row.blackWin)) ? row.blackWin : null;
+    const blackWin = insightDisplayWin(row);
     const sideWin = blackWin === null ? null : (sideBlack ? blackWin : 1 - blackWin);
-    return { sideBlack: sideBlack, sideName: sideName, otherName: otherName, blackWin: blackWin, sideWin: sideWin };
+    return { sideBlack: sideBlack, sideName: sideName, otherName: otherName, blackWin: blackWin, rawBlackWin: rawBlackWin, sideWin: sideWin };
   }
 
-  /* ---------------- 棋力分级 v12 ----------------
+  /* ---------------- 棋力分级 v19 ----------------
      历史缺陷修复：
      (1) 只用「均势手」统计 → 前中盘建立优势的关键手被剔除，后盘低区分度均势手堆积刷分；
          现改为「开局/中盘/残局分桶等权」：段内按手数平均、段间固定 20%/50%/30% 权重。
@@ -2311,8 +6734,28 @@
          一选命中率被稀释触发闸门压分，且 forcedRatio 额外扣分——同一局面被罚两次。
          现改为 forced/trivialWin/死水全部 counted=false 完全不计分（既不加也不减），
          summarizeSide 从所有分母剔除，移除 forcedRatio 折扣；局面均势门槛放宽到 ±22%
-         让 60%/40% 的局末填子也能识别为死水。 */
-  const RATING_PROTOCOL_VERSION = 12;
+         让 60%/40% 的局末填子也能识别为死水。
+     (8) v13 修复「均势多解刷成一选命中」：一盘塔拉山口 10 对局第 27–100 手胜率长期停在
+         45%–55%、L≈0，但引擎首选仍被记为「极佳/唯一解命中」，把一选命中率刷到 50%–57%，
+         等级分虚高到 2860–2904，与局末两次致命失误明显不符。原因是死水段只从终局倒推，
+         中盘的平坦区间后面还有实质手，倒推被截断，整段照常计分。
+         现新增「均势多解段」：任意位置连续 FLAT_RUN_MIN 手以上胜率贴近 50%、L 极小、
+         无即时成五/胜负判定，说明一选与大量候选点胜率接近、不携带判断力信息，整段不计分；
+         中间夹着唯一防守点/成五手仍视为同一段。
+     (9) v14 修正 v13「用力过猛」导致的评分虚低：v13 按「连续 5 手均势」整段剔除，把段内
+         的唯一解、战术手等真正有难度的着法一并剔除，有效手从 80 骤降到 7，等级分从虚高
+         直接翻成虚低（2046）。按用户口径改为**逐手**判定：某一局面下多个选点与一选的胜率
+         差在 5% 以下（局面胜率贴 50%±5%、一选相对实战无实质损失、无即时胜负判定）时，
+         此手即便命中一选也不计分；但唯一解、战术手、强制手等有难度着法一律保留计分。
+         不再有「连续段整段剔除」的概念。
+     (10) v15 按用户反馈做整体标定：判据不变，仅把最终等级分整体下调 100 分（所有等级分统一 -100）；
+         协议与存储键升 v15，旧 v14 样本自动迁移，用新公式重新映射。 */
+  // v16：评级档改为单线程 / 256MB / 300K 纯节点 / 每手清哈希。
+  // 截止口径变化，旧样本不能与新样本混算，故整体升级协议版本。
+  const RATING_PROTOCOL_VERSION = 18;
+  // v15：整体等级分下调 100 分——在原有等级分结果上统一 -100，
+  // 不改变 v14 的逐手判据、闸门、惩罚与分段权重。下限仍为 1000，避免低分段穿透。
+  const RATING_SCORE_OFFSET = -100;
   // 死水段识别阈值。单手胜率变化低于噪声、局面没有明显胜负偏向且无任何即时胜负手段，
   // 说明「下哪里都一样」，这手不携带可证明水平的信息。
   // v12：局面均势门槛从 ±10% 放宽到 ±22%——局末大量填子胜率停在 60%/40% 这类
@@ -2321,10 +6764,36 @@
   const INERT_L_MAX = 0.06;
   const INERT_BALANCE_MAX = 0.22;
   const DEAD_RUN_MIN = 5;
+  // v14：多解一选（逐手判定，取代 v13 的连续段整段剔除）。
+  // 用户口径：某一局面下有多个选点与一选的胜率差在 5% 以下时，此手命中一选也不计分。
+  // 引擎每手只给一选胜率，故用「局面胜率贴 50%（±5%）+ 一选胜率与实战胜率差 ≤5%（L）」
+  // 近似「一选与大量候选点胜率接近」。判定是逐手的，唯一解/战术手照常保留计分。
+  const MULTI_BALANCE_MAX = 0.05; // 局面胜率距 50% 不超过 5 个百分点
+  const MULTI_GAP_MAX = 0.05;     // 一选与实战胜率差不超过 5 个百分点（L 阈值）
   // 相邻两行是独立搜索（各自 BOARD + 限时），同一局面的胜率评估有固有噪声。
   // 低于该值的 L 视为搜索抖动，不应当作棋手失误（否则引擎一选也会被判「疑」）。
   const RATING_NOISE_FLOOR = 0.04;
-  // 开局/中盘/残局固定权重：后盘手再多也只占 30%，无法靠「下满棋盘」刷分。
+  // v17：三阶段口径按用户定义重做——
+  //   开局 = 前 15 手；中盘 = 第 16 手起至尾盘开始；
+  //   尾盘 = 一方必胜（引擎判 WIN/LOSS）或死水必和出现的第一手起，直到棋谱结束。
+  // 旧版「前 8 手 = 开局、末 8 手 = 残局」是拍脑袋的等长切分，段位对局常在胜负未定
+  // 时就被误切进残局；且胜率终局化之后的手数全部不计分，尾盘永远没有样本。
+  const PHASE_OPENING_PLIES = 15;
+  const PHASE_KEYS = ['opening', 'main', 'endgame'];
+  const PHASE_META = {
+    opening: { name: '开局', range: '第 1–15 手' },
+    main:    { name: '中盘', range: '第 16 手起' },
+    endgame: { name: '尾盘', range: '胜负已定 / 死水起' }
+  };
+  // 阶段/综合的样本门槛：原口径单局 <8 手不给分、<20 手不给点估计，
+  // 段位对局（常在 30 手内结束、扣掉定式与强制手后有效手极少）几乎全部出不了分。
+  // 现在按阶段各自判定：单阶段 ≥3 手给区间、≥5 手给点估计；
+  // 综合 ≥3 手给区间、≥12 手且至少覆盖两个阶段给点估计。
+  const PHASE_MIN_HANDS = 3;
+  const PHASE_FULL_HANDS = 5;
+  const COMBINED_MIN_HANDS = 3;
+  const COMBINED_FULL_HANDS = 12;
+  // 开局/中盘/尾盘固定权重：后盘手再多也只占 30%，无法靠「下满棋盘」刷分。
   const PHASE_WEIGHT = { opening: 0.20, main: 0.50, endgame: 0.30 };
   function effectiveLoss(L) { return L === null || L === undefined ? null : Math.max(0, Number(L) - RATING_NOISE_FLOOR); }
   const GRADE_KEYS = ['excellent', 'great', 'good', 'imprecise', 'mistake', 'blunder'];
@@ -2357,16 +6826,17 @@
     { min: 2400, name: '职业 / 强段位', desc: '能稳定识别对方杀点，中盘衔接成熟；偶有 8%–20% 的单手胜率波动，唯一解命中率约 45%–65%。' },
     { min: 2200, name: '强业余 / 准职业', desc: '常规威胁基本不漏防，但多步杀与唯一解命中不足；优势局面容易走出“够用但不够强”的棋。' },
     { min: 2000, name: '高阶业余', desc: '局面感较好，能处理简单冲四活三；面对连续杀和交换类局面时判断不稳定。' },
-    { min: 0, name: '进阶中', desc: '常有漏防、错杀或顺序错误，胜率曲线波动大；需要先补基本形与防守计算。' }
+    { min: 1800, name: '强业余', desc: '常规威胁能应对，连续杀与唯一解命中仍不稳定；优势局面容易走出够用但不够强的棋。' },
+    { min: 1600, name: '业余中级', desc: '能处理简单冲四活三，但漏防与错杀明显；胜率波动主要来自漏看一手杀。' },
+    { min: 1350, name: '业余初级', desc: '基本形尚不稳固，常见漏防、错杀与顺序错误；先补防守计算。' },
+    { min: 0, name: '入门 / 样本不足', desc: '样本不足或胜率损失偏大；先看漏防、错杀与一选命中，再补基本形与防守计算。' }
   ];
   function whrBand(r) {
     return WHR_BANDS.find(b => r >= b.min) || WHR_BANDS[WHR_BANDS.length - 1];
   }
   // 单局等级分估计：ASL_w 主驱动 + 唯一解闸门 + 严重事件惩罚。
-  // 3200 − 3200·ASL_w^0.55：ASL_w 0.02≈2860，0.05≈2570，0.10≈2300，0.20≈1875。
-  function estimateGameRating(s) {
-    // v6/v7：全是被迫手/成五手/死水手的棋局不给出水平估计，避免没有信息却刷出等级分。
-    if (!s || !s.nCore || !s.nEval) return null;
+  // 基础公式 3200 − 3200·ASL_w^0.55 后整体 -100（v15 分数下调）：ASL_w 0.02≈2760，0.05≈2470，0.10≈2200，0.20≈1775。
+  function ratingCore(s) {
     const asl = Math.max(0, Math.min(1, Number(s.ASLw) || 0));
     let R = Math.round(3200 - 3200 * Math.pow(asl, 0.55));
     const key = Math.max(0, Math.min(1, Number(s.keyRate) || 0));
@@ -2379,24 +6849,56 @@
     // 因此移除旧的 forcedRatio 折扣：否则这些手既被剔除出分母、又额外扣等级分，
     // 等于同一局面被罚两次，正是「挡对冲4反而降分」的元凶。
     R -= Math.min(150, (Number(s.missDefense) || 0) * 40 + (Number(s.missedWin) || 0) * 20);
-    R = Math.max(1000, Math.min(3200, Math.round(R)));
+    // v15：最终等级分整体下调 100 分——判据、闸门与惩罚均不变，只在最终结果上减 100。
+    R = Math.max(1000, Math.min(3200, Math.round(R + RATING_SCORE_OFFSET)));
     const gap = Math.max(60, Math.min(300, Math.round(400 / Math.sqrt(Math.max(1, s.nEval)))));
     const band = whrBand(R);
+    // 画像必须由实际指标触发：攻守比为 0（没有失误样本）不能推出「偏攻轻守」。
     let style = '均衡';
-    if ((Number(s.missDefense) || 0) > 0 || (Number(s.adRatio) || 0) < 0.5) style = '偏攻轻守';
-    else if (key >= 0.65) style = '关键手精准';
+    if (asl > 0.15) style = '失误偏多';
+    else if ((Number(s.missDefense) || 0) > (Number(s.missedWin) || 0)) style = '防守偏弱';
+    else if ((Number(s.missedWin) || 0) > (Number(s.missDefense) || 0)) style = '进攻转化偏弱';
     else if ((Number(s.adRatio) || 0) > 2) style = '偏守反击';
-    else if (asl > 0.15) style = '失误偏多';
-    return { R: R, lo: Math.max(1000, R - gap), hi: Math.min(3200, R + gap), band: band, style: style, asl: asl, key: key, nEval: s.nEval };
+    else if (key >= 0.65) style = '关键手精准';
+    return { R: R, gap: gap, band: band, style: style, asl: asl, key: key, nEval: s.nEval };
+  }
+  function rangeOf(c, wide) {
+    return { R: null, provisional: true, lo: Math.max(1000, c.R - wide), hi: Math.min(3200, c.R + wide),
+      nEval: c.nEval, asl: c.asl, key: c.key, band: c.band };
+  }
+  // 综合评分：沿用阶段等权后的 ASLw，门槛从 8/20 降到 3/12，
+  // 让 30 手以内的段位对局也能拿到区间或点估计，而不是整盘「—」。
+  function estimateGameRating(s) {
+    if (!s || !s.nEval || s.nEval < COMBINED_MIN_HANDS) return null;
+    const c = ratingCore(s);
+    if (s.nEval < COMBINED_FULL_HANDS) return rangeOf(c, Math.max(c.gap, 240));
+    return { R: c.R, lo: Math.max(1000, c.R - c.gap), hi: Math.min(3200, c.R + c.gap),
+      band: c.band, style: c.style, asl: c.asl, key: c.key, nEval: c.nEval };
+  }
+  // 单阶段评分：门槛 3/8。路径与综合完全相同，只是样本集换成该阶段的逐手。
+  function estimatePhaseRating(s) {
+    if (!s || !s.nEval || s.nEval < PHASE_MIN_HANDS) return null;
+    const c = ratingCore(s);
+    if (s.nEval < PHASE_FULL_HANDS) return rangeOf(c, Math.max(c.gap, 200));
+    return { R: c.R, lo: Math.max(1000, c.R - c.gap), hi: Math.min(3200, c.R + c.gap),
+      band: c.band, style: c.style, asl: c.asl, key: c.key, nEval: c.nEval };
   }
 
   // 把某分析行转成落子方视角的 E=(S 原始分, W 胜率, M 杀棋步数)。
   function qualEval(row, isBlackSide) {
     if (!row || typeof row.blackWin !== 'number' || !isFinite(row.blackWin)) return null;
-    const W = isBlackSide ? row.blackWin : 1 - row.blackWin;
-    const S = (typeof row.score === 'number' && isFinite(row.score)) ? (isBlackSide ? row.score : -row.score) : null;
-    const M = (typeof row.mate === 'number' && isFinite(row.mate)) ? (isBlackSide ? row.mate : -row.mate) : null;
-    return { W: Math.max(0, Math.min(1, W)), S: S, M: M };
+    // blackWin 已是固定黑方视角；EVAL/score/mate 与 WINRATE 同为「行棋方视角」。
+    // 必须先用 row.side 把引擎值还原成黑方视角，再按被评估方翻视角。
+    // 旧代码只按 isBlackSide 翻转：白方行棋的一行被当成黑方视角，
+    // 于是无禁手局面也会冒出「漏防对方杀点 / 放走必胜」这类错判。
+    const side = row.side || ((row.ply % 2 === 0) ? B : W);
+    const engineSign = (side === B) ? 1 : -1;
+    const viewerSign = isBlackSide ? 1 : -1;
+    const sign = engineSign * viewerSign;
+    const winRate = isBlackSide ? row.blackWin : 1 - row.blackWin;
+    const S = (typeof row.score === 'number' && isFinite(row.score)) ? sign * row.score : null;
+    const M = (typeof row.mate === 'number' && isFinite(row.mate)) ? sign * row.mate : null;
+    return { W: Math.max(0, Math.min(1, winRate)), S: S, M: M };
   }
   function qualVerdict(e) {
     if (!e) return { V: 'UNKNOWN', D: null };
@@ -2461,15 +6963,22 @@
   //  - rank 只保证「引擎一选不会因跨行噪声被误判成疑」，不直接等于好手。
   function gradeMove(m) {
     if (m.forbidden) return { key: 'blunder', reason: 'forbidden', note: '黑方' + m.forbidden + '，规则违规' };
-    if (m.allowWin) return { key: 'blunder', reason: 'miss_defense', note: '漏防对方必胜' };
-    if (m.missedWin) return { key: 'blunder', reason: 'missed_win', note: '错失己方必胜' };
-    if (m.finalizedAfter && !m.finalizedBefore) return { key: 'blunder', reason: 'gave_win', note: '亲手交出必胜' };
+    // v19：无评估手一律不给质量判档——杜绝终局后/未分析手出现「50%→50%」或虚构败着。
+    if (m.evalMissing || m.postTerminal || m.terminal) return { key: 'good', reason: 'noeval', note: '无评估·不计判档' };
+    // v19：事件败着必须先有实质胜率损失。L/Le 都为 0（或缺失）时，
+    // 单靠 allowWin/missedWin 事件短路会产出「败着但损失 0%」的自相矛盾结论。
+    const le0 = (m.Le === undefined || m.Le === null) ? effectiveLoss(m.L) : m.Le;
+    const hasRealLoss = le0 !== null && le0 > 0.005;
+    if (m.allowWin && hasRealLoss) return { key: 'blunder', reason: 'miss_defense', note: '漏防对方必胜' };
+    if (m.missedWin && hasRealLoss) return { key: 'blunder', reason: 'missed_win', note: '错失己方必胜' };
+    if (m.finalizedAfter && !m.finalizedBefore && hasRealLoss) return { key: 'blunder', reason: 'gave_win', note: '亲手交出必胜' };
     // v6/v7：无难度着法只记本手，不给好手 credit。哪怕引擎也只推荐这一点，
     // 它证明的是局面被迫/局面无区分度，不是棋手水平。
     if (m.trivialWin) return { key: 'good', reason: 'trivial_win', note: '成五取胜·完全不计分' };
     if (m.forced) return { key: 'good', reason: 'forced_defense', note: '唯一防守点·完全不计分' };
     // 局末死水：谁下都一样，完全不计分（既不加分也不减分）。
     if (m.deadWater) return { key: 'good', reason: 'dead_water', note: '局末死水·完全不计分' };
+    if (m.flat) return { key: 'good', reason: 'flat', note: '多解局面命中一选·完全不计分' };
     const Le = m.Le === undefined || m.Le === null ? effectiveLoss(m.L) : m.Le;
     if (Le === null) return { key: 'good', reason: 'noeval', note: '引擎无评估' };
     const r = Number(m.rank) || 99;
@@ -2520,7 +7029,73 @@
     }
   }
 
-  function summarizeSide(list) {
+  // v14：多解一选——逐手判定，不再按「连续段」整段剔除。
+  // 用户的口径：某一局面下有多个选点与一选的胜率差在 5% 以下时，此手命中一选也不计分。
+  // 满足以下全部条件才判为多解一选并剔除：
+  //   1) 命中引擎一选（rank=1）——只针对「命中一选」的手，非一选手本就按损失正常评分；
+  //   2) 局面胜率贴近 50%（±5%）且落子后仍贴近 50%——近似「一选与大量候选点胜负接近」；
+  //   3) 一选胜率与实战胜率差 ≤5%（L≤MULTI_GAP_MAX）——胜率差在 5 个百分点以内；
+  //   4) 没有即时成五/胜负判定（vStar/vPlay 均 UNKNOWN，无 allowWin/missedWin）。
+  // 关键：唯一解、战术手、强制手即使处于均势也保留计分，避免 v13 那种「不论难度一律不计分」。
+  function isMultiSolutionBest(m) {
+    if (!m || !m.counted || m.forbidden || m.deadWater || m.flat) return false;
+    if (m.rank !== 1) return false;                 // 只处理命中一选的手
+    if (m.unique) return false;                     // 唯一解有判断力，保留计分
+    if (m.tactical || m.allowWin || m.missedWin) return false;
+    if (m.vStar !== 'UNKNOWN' || m.vPlay !== 'UNKNOWN') return false;
+    if (m.L === null || m.L === undefined || m.L > MULTI_GAP_MAX) return false;
+    if (Math.abs(m.wBefore - 0.5) > MULTI_BALANCE_MAX) return false;
+    if (Math.abs(m.wAfterPlayed - 0.5) > MULTI_BALANCE_MAX) return false;
+    return true;
+  }
+  function markMultiSolutionBest(moves) {
+    moves.forEach(m => {
+      if (!isMultiSolutionBest(m)) return;
+      m.counted = false;
+      m.flat = true;
+      m.countReason = '多解一选';
+      Object.assign(m, gradeMove(m));
+    });
+  }
+
+  /* v17 三阶段划分：必须在死水标记之后、多解剔除之后执行。
+     尾盘起点取两者较早者：
+       1) 引擎某手落完后判出 WIN/LOSS（必胜/必败），从这手起进入尾盘；
+          对手存在即时胜点（oppWinsAfter）不算「必胜」，那是中盘的战术交换。
+       2) 延续到棋谱最后一手的连续死水段第一手（死水必和）。
+     开局固定前 15 手；若尾盘在第 15 手之前就开始，开局到尾盘前一手为止，三段严格不重叠。 */
+  function assignInsightPhases(moves) {
+    const total = moves.length;
+    let decidedPly = null, deadPly = null;
+    for (let i = 0; i < total; i++) {
+      const v = moves[i].vPlay;
+      if (v === 'WIN' || v === 'LOSS') { decidedPly = i + 1; break; }
+    }
+    if (total) {
+      let j = total - 1;
+      while (j >= 0 && moves[j].deadWater) j--;
+      if (j < total - 1) deadPly = j + 2;
+    }
+    const starts = [];
+    if (decidedPly) starts.push(decidedPly);
+    if (deadPly) starts.push(deadPly);
+    const endgameStart = starts.length ? Math.min.apply(null, starts) : total + 1;
+    const openingEnd = Math.min(PHASE_OPENING_PLIES, Math.max(0, endgameStart - 1), total);
+    moves.forEach((m, i) => {
+      const ply = i + 1;
+      m.phase = ply <= openingEnd ? 'opening' : (ply < endgameStart ? 'main' : 'endgame');
+    });
+    return {
+      openingEnd: openingEnd,
+      endgameStart: endgameStart <= total ? endgameStart : null,
+      endgameReason: decidedPly && deadPly
+        ? (decidedPly <= deadPly ? 'decided' : 'dead')
+        : (decidedPly ? 'decided' : (deadPly ? 'dead' : null)),
+      decidedPly: decidedPly, deadPly: deadPly
+    };
+  }
+
+  function summarizeSide(list, opts) {
     // v12 核心：只有「有判断力含量」的手才参与评分。挡冲4(forced)、成五(trivialWin)、
     // 定式、局末死水这类手既不加分也不减分——必须从所有分母中剔除。
     // 此前它们判为「良」留在分母里，把一选命中率/好手率稀释成虚低；这是本轮修正的根因。
@@ -2528,7 +7103,8 @@
     // 分阶段等权：段内按手数平均、段间固定 20%/50%/30% 权重。
     const buckets = { opening: [], main: [], endgame: [] };
     scored.forEach(m => {
-      if (m.L === null || m.L === undefined) return;
+      // 深度评分还原的手只有 Le（已扣噪声地板）、没有原始 L，需放行；单局手两个字段都有。
+      if ((m.L === null || m.L === undefined) && (m.Le === null || m.Le === undefined)) return;
       const ph = m.phase === 'opening' || m.phase === 'endgame' ? m.phase : 'main';
       buckets[ph].push(m);
     });
@@ -2565,7 +7141,7 @@
     const tacticHit = scored.filter(m => m.tactical && m.rank === 1).length;
     const attackErr = scored.filter(m => m.missedWin).reduce((a, m) => a + (m.Le || 0), 0);
     const defenseErr = scored.filter(m => m.allowWin).reduce((a, m) => a + (m.Le || 0), 0);
-    return {
+    const out = {
       n: scored.length, nCore: scored.length, nEval: scored.length,
       goodRate: goodRate, solidRate: solidRate, ASL: ASL, ASLw: ASLw,
       P90: percentile(allLe, 0.9),
@@ -2576,16 +7152,106 @@
       adRatio: attackErr / Math.max(defenseErr, 0.01),
       gradeDist: dist
     };
+    // v17：阶段内统计用同一套 summarizeSide 递归计算（single-phase 时权重归一化为 1），
+    // 保证阶段分与综合分口径完全一致。opts.noPhases 防止无限递归。
+    if (!opts || !opts.noPhases) {
+      out.phases = {};
+      PHASE_KEYS.forEach(ph => {
+        out.phases[ph] = summarizeSide(scored.filter(m => (m.phase || 'main') === ph), { noPhases: true });
+      });
+      out.phaseCoverage = PHASE_KEYS.filter(ph => out.phases[ph].nEval > 0).length;
+    }
+    return out;
+  }
+
+  // 单局评级与多局深度评分共用的统一逐手统计口径。
+  // 传入已 counted 的手（或含 counted 标记的手），输出阶段等权后的 ASLw/命中率/好手率/事件指标。
+  // 深度评分把多局的逐手记录还原成同样的对象再调用本函数，保证两处口径完全一致、结果可比。
+  function computeSideStats(list) { return summarizeSide(list); }
+
+  /* v18 关键修复：评级胜率必须来自「落子前同一轮多候选」。
+     旧口径把「上一手行的胜率」当一选、「下一手行的胜率」当实战，两行是各自独立
+     重新搜索的，短思考时间下同一推荐手的胜率会翻转，于是报告里出现
+     「引擎推荐 E9，却判 E9 损失 100%」这种自相矛盾的结论。
+     新口径：若 rowStar.cands 中有实战手，直接取该候选 win 作为实战胜率，
+     一选与实战都来自同一次 YXNBEST；实战手跌出候选才回退到下一手行的独立评估。 */
+  function insightCandidateEval(rowStar, rowPlay, mv, isBlack) {
+    const clampW = v => Math.max(0, Math.min(1, Number(v) || 0));
+    const toMover = blackWin => isBlack ? blackWin : 1 - blackWin;
+    const toBlack = sideWin => isBlack ? sideWin : 1 - sideWin;
+    const cands = (rowStar && Array.isArray(rowStar.cands))
+      ? rowStar.cands.filter(c => c && isFinite(c.win) && c.x !== undefined && c.y !== undefined)
+      : [];
+    let bestMoverWin = null, playedMoverWin = null, rank = null, candGap = null;
+    let source = cands.length ? 'multipv' : 'row';
+    if (cands.length) {
+      const sorted = cands.slice().sort((a, b) => Number(b.win) - Number(a.win));
+      bestMoverWin = clampW(sorted[0].win);
+      candGap = sorted.length > 1 ? Math.max(0, bestMoverWin - clampW(sorted[1].win)) : null;
+      const hit = sorted.findIndex(c => c.x === mv.x && c.y === mv.y);
+      if (hit >= 0) { rank = hit + 1; playedMoverWin = clampW(sorted[hit].win); }
+    }
+    if (playedMoverWin === null) {
+      const bw = rowPlay && typeof rowPlay.blackWin === 'number' && isFinite(rowPlay.blackWin) ? rowPlay.blackWin : null;
+      playedMoverWin = bw === null ? null : clampW(toMover(bw));
+      source = 'postmove';
+    }
+    if (bestMoverWin === null) {
+      const bw = rowStar && typeof rowStar.blackWin === 'number' && isFinite(rowStar.blackWin) ? rowStar.blackWin : null;
+      bestMoverWin = bw === null ? null : clampW(toMover(bw));
+    }
+    const L = (bestMoverWin === null || playedMoverWin === null)
+      ? null : Math.max(0, bestMoverWin - playedMoverWin);
+    return {
+      bestMoverWin: bestMoverWin, playedMoverWin: playedMoverWin,
+      bestBlackWin: bestMoverWin === null ? null : toBlack(bestMoverWin),
+      playedBlackWin: playedMoverWin === null ? null : toBlack(playedMoverWin),
+      L: L, rank: rank, candGap: candGap, candTotal: cands.length, source: source
+    };
+  }
+
+  // v19 审计修复：在用引擎逐手搜索之前，先用主线程权威规则（G.winResult + forbiddenMove）
+  // 复算整局的规则终局并下发给 worker。worker 自带的五连近似无法识别禁手/长连不胜，
+  // 曾导致三三禁手后仍继续搜索、Swap2 六连被误判黑胜、曲线混入非法局面。
+  // 终局判断因此只有一个权威实现（这里），worker 收到后从该手起停止搜索并生成 postTerminal。
+  function insightAuthoritativeTerminal(moves, ruleKey) {
+    if (!Array.isArray(moves) || !moves.length) return null;
+    const b = new Array(N * N).fill(G.E);
+    const renjuOpening = isRenjuInsightRule(ruleKey);
+    const forbidRule = renjuOpening || ruleKey === 'forbidden';
+    for (let i = 1; i <= moves.length; i++) {
+      const mv = moves[i - 1];
+      if (!mv || mv.x < 0 || mv.y < 0 || mv.x >= N || mv.y >= N) break;
+      const isBlack = (i % 2 === 1);
+      b[mv.y * N + mv.x] = isBlack ? B : W;
+      const wr = G.winResult(b, mv.x, mv.y, ruleKey);
+      const forbidden = isBlack && forbidRule && (!renjuOpening || i > 5)
+        ? (G.forbiddenMove(b, mv.x, mv.y) || null) : null;
+      if (wr || forbidden) {
+        return { ply: i, winner: wr ? (wr.color === B ? '黑胜' : '白胜') : '黑方禁手判负，白胜' };
+      }
+    }
+    return null;
   }
 
   function analyzeInsight() {
+    // ★ v30 根因修复：分析进行中 scan-progress 是「就地写 insightRows[i-1]=row」，
+    // 数组引用与长度都不变。旧缓存键只看 rowsRef + rowsLen，于是第一次算出的
+    // 空结果（当时 blackWin 还全 null）被一直复用——进度条在涨、逐手胜率却全是 —，
+    // 用户看到的就是「胜率出不来 / 出来又退回」。缓存键必须包含「已出真实胜率的手数」，
+    // 每多算一手就失效重算；scan-done 整体换数组时自然也失效。
+    const analyzedCount = insightRows.reduce((n, r) =>
+      n + (r && !r.opening && typeof r.blackWin === 'number' && isFinite(r.blackWin) ? 1 : 0), 0);
     if (insightAnalysis && insightAnalysis.token === insightToken && insightAnalysis.rowsRef === insightRows
-        && insightAnalysis.rowsLen === insightRows.length) return insightAnalysis;
+        && insightAnalysis.rowsLen === insightRows.length && insightAnalysis.analyzedCount === analyzedCount)
+      return insightAnalysis;
     if (!insightMoves.length) return null;
     const board = new Array(N * N).fill(G.E);
     const renjuOpening = isRenjuInsightRule(insightRuleKey);
     const forbidRule = renjuOpening || insightRuleKey === 'forbidden';
     const moves = [];
+    let ruleTerminalPly = insightTerminal ? insightTerminal.ply : null;
+    let ruleTerminalWinner = insightTerminal ? insightTerminal.winner : null;
     for (let i = 1; i <= insightMoves.length; i++) {
       const mv = insightMoves[i - 1], isBlack = (i % 2 === 1), color = isBlack ? B : W;
       const before = board.slice();
@@ -2594,28 +7260,45 @@
       const rowStar = i > 1 ? insightRows[i - 2] : null;
       const rowPlay = insightRows[i - 1];
       const play = qualEval(rowPlay, isBlack);
-      // 首手用 50% 均势参照；连珠前 5 手仍生成字段，但计入定式期剔除。
-      const star = rowStar ? qualEval(rowStar, isBlack) : { W: 0.5, S: 0, M: null };
-      const evalMissing = !play || !star;
-      const vStar = qualVerdict(star).V, vPlay = qualVerdict(play).V;
-      const wBefore = effWin(star), wAfterBest = effWin(star), wAfterPlayed = effWin(play);
-      const L = evalMissing ? null : Math.max(0, Math.min(1, wAfterBest - wAfterPlayed));
+      // v19 审计修复：首手没有「落子前」空盘 MultiPV，旧实现用 {W:0.5} 当引擎一选，
+      // 把人为设定的均势值显示成「引擎一选 50%」。
+      // 首手一律标为参考手（无真实评估），不参与严格评级，也不生成胜率/失误判语。
+      // 连珠前 5 手仍生成字段，但计入定式期剔除。
+      const firstHand = i === 1;
+      const star = rowStar ? qualEval(rowStar, isBlack) : null;
+      const ce = insightCandidateEval(rowStar, rowPlay, mv, isBlack);
+      const evalMissing = (firstHand || !play || !star) && ce.source !== 'multipv';
+      const candidateVerdict = w => (w === null || w === undefined)
+        ? 'UNKNOWN' : (w >= 0.995 ? 'WIN' : (w <= 0.005 ? 'LOSS' : 'UNKNOWN'));
+      // 有同轮候选时，事件判定也用同一轮胜率，避免下一局面独立搜索翻转 verdict。
+      // v19：无真实评估时统一为 UNKNOWN/null，禁止 effWin(null) 把 50% 当结论。
+      const vStar = evalMissing ? 'UNKNOWN' : (ce.source === 'multipv' ? candidateVerdict(ce.bestMoverWin) : qualVerdict(star).V);
+      const vPlay = evalMissing ? 'UNKNOWN' : (ce.source === 'multipv' ? candidateVerdict(ce.playedMoverWin) : qualVerdict(play).V);
+      const wBefore = evalMissing ? null : (ce.bestMoverWin !== null ? ce.bestMoverWin : effWin(star));
+      const wAfterBest = wBefore;
+      const wAfterPlayed = evalMissing ? null : (ce.playedMoverWin !== null ? ce.playedMoverWin : effWin(play));
+      const L = evalMissing ? null : (ce.L !== null ? ce.L : Math.max(0, Math.min(1, wAfterBest - wAfterPlayed)));
       const pv = (rowStar && rowStar.pv) || [];
       const best = rowStar && rowStar.best;
-      // PV 是双方交替的最佳变化线：偶数位(0,2,4…)是落子方的后续推测，奇数位是对手应手。
-      // rank=1：引擎对本局面的首选（PV[0] 或 best）；rank=2：落在己方后续主线上（强手）；
-      // rank=99：跌出主线。只比较同方位，不会把对手应手误判成我方候选。
+      // 排名优先取同轮候选的真实名次；旧 PV 推断只作无候选时的兜底。
       const samePoint = p => p && p.x === mv.x && p.y === mv.y;
       const isTop = !!(samePoint(best) || (pv.length && samePoint(pv[0])));
       let pvSide = -1;
       for (let k = 2; k < pv.length; k += 2) if (samePoint(pv[k])) { pvSide = k; break; }
-      const rank = isTop ? 1 : (pvSide >= 0 ? 2 : 99);
+      const rank = ce.rank !== null ? ce.rank : (isTop ? 1 : (pvSide >= 0 ? 2 : 99));
 
       const idx = mv.y * N + mv.x;
       board[idx] = color;
       const wr = G.winResult(board, mv.x, mv.y, insightRuleKey);
       const forbidden = isBlack && forbidRule && (!renjuOpening || i > 5)
         ? (G.forbiddenMove(board, mv.x, mv.y) || null) : null;
+      // 规则终局优先于引擎胜率：五连/禁手一旦出现，本手只记结果，后续手数一律不计分。
+      if (!ruleTerminalPly && (wr || forbidden)) {
+        ruleTerminalPly = i;
+        ruleTerminalWinner = wr ? (wr.color === B ? '黑胜' : '白胜') : '黑方禁手判负，白胜';
+      }
+      const terminalHere = ruleTerminalPly === i;
+      const postTerminal = ruleTerminalPly !== null && i > ruleTerminalPly;
       const oppWinsAfter = insightWinPoints(board, isBlack ? W : B);
       // v6：识别「没有难度」的着法。
       // forced：对手冲四/成活四，自己只有这一点能防，防住后对方不再有即时胜点。
@@ -2623,60 +7306,107 @@
       // unavoidable：对方双四等多胜点，挡掉一个仍挡不住，不应判成玩家失误。
       const blocksOpp = oppWins.length > 0 && hasPoint(oppWins, mv);
       const forced = !!blocksOpp && oppWinsAfter.length === 0;
-      const unavoidable = oppWins.length > 1 && blocksOpp && oppWinsAfter.length > 0;
+      // v19 审计修复：unavoidable（多胜点、怎么都挡不完）必须同时覆盖「挡了一个仍挡不住」
+      // 和「实战完全没挡」两种情形——后者过去反而不算 unavoidable，被误判成漏防败着。
+      // 唯一例外：只有一个胜点且实战没挡，那才是真正的漏防。
+      const unavoidable = oppWins.length > 1 && oppWinsAfter.length > 0;
       const trivialWin = myWins.length > 0 && hasPoint(myWins, mv);
       const phase = i <= 8 ? 'opening' : (i >= insightMoves.length - 8 ? 'endgame' : 'main');
       // v11：惰性判定只看局面本身；是否剔除由「延续到终局」的死水段倒推决定。
       const isInert = isInertMove(L, wAfterPlayed, { myWins, oppWins, oppWinsAfter, wr, vStar, vPlay });
       const inBook = !!(insightSkipOpening && i <= 5);
-      const finalizedBefore = vStar !== 'UNKNOWN';
-      const finalizedAfter = !!(wr || vPlay !== 'UNKNOWN' || oppWinsAfter.length);
-      const missedWin = !!((vStar === 'WIN' && vPlay !== 'WIN') || (myWins.length && !hasPoint(myWins, mv)));
-      const allowWin = !!((vPlay === 'LOSS' && vStar !== 'LOSS' && !unavoidable) || (oppWins.length && !hasPoint(oppWins, mv)));
+      const finalizedBefore = !evalMissing && vStar !== 'UNKNOWN';
+      const finalizedAfter = !evalMissing && !!(wr || vPlay !== 'UNKNOWN' || oppWinsAfter.length);
+      // 放走必胜：除了杀棋判定翻转，还要抓「引擎评估从必胜(≈90%+)掉到胜/败之间」的胜率塌方，
+      // 否则白方 I10 这类一手把黑方胜率从 92% 放到 51% 的着法会被误评「良」。
+      const winCollapse = wBefore !== null && wAfterPlayed !== null && wBefore >= 0.88 && wAfterPlayed <= 0.65;
+      // v19：所有质量事件都必须有真实评估才成立。未分析手/终局后手不得生成失误判语。
+      const missedWin = !evalMissing && !!((vStar === 'WIN' && vPlay !== 'WIN') || winCollapse || (myWins.length && !hasPoint(myWins, mv)));
+      // 漏防只在「对方有明确单点杀、实战没挡、且本手不是已成五取胜」时成立；
+      // 局面本就必败/多胜点无法兼顾/无评估时不记玩家败着，杜绝「败着但胜率损失 0%」。
+      const allowWin = !evalMissing && !trivialWin && !wr &&
+        !!((vPlay === 'LOSS' && vStar !== 'LOSS' && !unavoidable) || (oppWins.length === 1 && !blocksOpp));
       // 唯一解只给「有选择余地」的局面：强制防守与直接成五都不算唯一解。
-      const unique = !!(!forced && !trivialWin && ((rank === 1 && L !== null && L <= 0.02) || (myWins.length === 1 && hasPoint(myWins, mv))));
+      // 有同轮候选时再要求一选与第二选有实质差距，避免均势多解被误标唯一解。
+      const unique = !evalMissing && !!(!forced && !trivialWin &&
+        ((rank === 1 && L !== null && L <= 0.02 && (ce.candGap === null || ce.candGap >= 0.03)) ||
+         (myWins.length === 1 && hasPoint(myWins, mv))));
       const Le = effectiveLoss(L);
       const m = {
         moveNo: i, side: isBlack ? 'B' : 'W', point: G.coord(mv.x, mv.y), x: mv.x, y: mv.y,
         ruleFamily: ratingFamilyOf(insightRuleKey),
         phase: phase,
         inBook: inBook, forbidden: forbidden, evalMissing: evalMissing,
+        terminal: terminalHere, postTerminal: postTerminal,
+        terminalWinner: terminalHere ? ruleTerminalWinner : null,
         wBefore: wBefore, wAfterBest: wAfterBest, wAfterPlayed: wAfterPlayed, L: L, Le: Le,
-        rank: rank, nCand: 0, nSafe: null, unique: unique, complexity: null,
+        rank: rank, nCand: ce.candTotal, candGap: ce.candGap, candSource: ce.source,
+        nSafe: null, unique: unique, complexity: null,
         forced: forced, trivialWin: trivialWin, unavoidable: unavoidable,
-        inert: isInert, deadWater: false,
+        inert: isInert, deadWater: false, flat: false,
         tactical: !!(myWins.length || oppWins.length || vStar !== 'UNKNOWN' || vPlay !== 'UNKNOWN'),
         balance: Math.abs(wBefore - 0.5) < 0.08 ? 'even' : (wBefore >= 0.58 ? 'win' : 'lose'),
         missedWin: missedWin, allowWin: allowWin,
         finalizedBefore: finalizedBefore, finalizedAfter: finalizedAfter,
+        decisionBlocked: finalizedBefore, // v17：只在尾盘重新放行，其他阶段仍不计分
         irreversible: !!(finalizedAfter || oppWinsAfter.length),
         protocolVersion: RATING_PROTOCOL_VERSION,
-        // v12：挡冲4(forced)、成五(trivialWin) 与定式/死水一样完全不计分。
+        // v12/v14：挡冲4(forced)、成五(trivialWin) 与定式/死水/多解一选一样完全不计分。
         // 它们没有判断力含量，既不能证明水平，留在分母里又拉低一选命中率与好手率。
-        counted: !inBook && !forbidden && !finalizedBefore && !evalMissing && !forced && !trivialWin,
-        countReason: forced ? '唯一防守点' : (trivialWin ? '成五手' : null),
+        counted: !inBook && !forbidden && !terminalHere && !postTerminal && !finalizedBefore && !evalMissing && !forced && !trivialWin,
+        countReason: terminalHere ? (forbidden ? '禁手判负' : '规则终局') : (postTerminal ? '规则终局后手数' : (forced ? '唯一防守点' : (trivialWin ? '成五手' : null))),
         bestLine: pv.map(p => G.coord(p.x, p.y)),
         vStar: vStar, vPlay: vPlay,
         before: wBefore, after: wAfterPlayed
       };
       Object.assign(m, gradeMove(m));
+      if (terminalHere || postTerminal) {
+        // 规则终局手只记结果，不给「败着」这类质量评级；后续手数同样不评级。
+        // B3/B4：同时清掉事件标志，避免失误归因/统计/跳转仍把终局手当漏防。
+        m.key = 'good'; m.reason = 'terminal';
+        m.allowWin = false; m.missedWin = false; m.L = null; m.Le = null;
+        m.note = terminalHere
+          ? (forbidden ? '黑方' + forbidden + '，规则违规 · 不计统计' : (ruleTerminalWinner + ' · 不计统计'))
+          : '规则终局后手数 · 不计分';
+      }
       moves.push(m);
     }
     // v7：死水段标记。单手「谁下都一样」不能证明水平，必须连续出现才说明局面冻结。
     markDeadWaterSegments(moves);
-    // 终局化截断：第一个 finalized_after 计入，之后全部置灰剔除。
-    let truncatedAt = null;
-    for (let i = 0; i < moves.length; i++) if (moves[i].finalizedAfter) { truncatedAt = i + 1; break; }
-    if (truncatedAt !== null) {
+    // v14：逐手剔除「多解局面命中一选」，保留唯一解/战术手等有难度着法。
+    markMultiSolutionBest(moves);
+    // v17：三阶段划分 + 尾盘重新计分。胜负已定之后的「执行手」过去一律不计分，
+    // 导致尾盘永远没有样本；现在尾盘单独评估，只放行原本「因局面已定」被挡住的手，
+    // 定式 / 禁手 / 规则终局 / 成五 / 唯一防守点 / 死水 / 多解一选依旧完全不计分。
+    const phaseInfo = assignInsightPhases(moves);
+    moves.forEach(m => {
+      if (m.phase !== 'endgame' || !m.decisionBlocked) return;
+      if (m.terminal || m.postTerminal || m.forbidden || m.inBook || m.evalMissing || m.deadWater || m.flat || m.forced || m.trivialWin) return;
+      m.counted = true;
+      m.countReason = null;
+    });
+    // 规则终局（五连/禁手）之后一律不计分；引擎胜率终局化只作为尾盘起点提示，
+    // 不再截断统计——否则尾盘没有任何手可评。
+    let truncatedAt = ruleTerminalPly;
+    let truncateKind = ruleTerminalPly ? 'rule' : null;
+    if (!truncatedAt) {
+      for (let i = 0; i < moves.length; i++) if (moves[i].finalizedAfter) { truncatedAt = i + 1; truncateKind = 'winrate'; break; }
+    }
+    if (truncatedAt !== null && truncateKind === 'rule') {
       moves.forEach((m, i) => {
-        if (i + 1 > truncatedAt) { m.counted = false; m.countReason = '终局化后手数'; }
+        if (i + 1 > truncatedAt && !m.postTerminal) { m.counted = false; m.countReason = '规则终局后手数'; }
       });
     }
     const valid = moves.filter(m => m.counted);
     const result = {
-      token: insightToken, rowsRef: insightRows, rowsLen: insightRows.length, moves: moves, truncatedAt: truncatedAt,
+      token: insightToken, rowsRef: insightRows, rowsLen: insightRows.length,
+      analyzedCount: analyzedCount, moves: moves,
+      truncatedAt: truncatedAt, truncateKind: truncateKind,
+      phaseInfo: phaseInfo,
+      terminalPly: ruleTerminalPly, terminalWinner: ruleTerminalWinner,
       nValid: valid.length, nCore: valid.length,
       deadCount: moves.filter(m => m.deadWater).length,
+      flatCount: moves.filter(m => m.flat).length,
       forcedCount: moves.filter(m => m.forced || m.trivialWin).length,
       B: summarizeSide(valid.filter(m => m.side === 'B')),
       W: summarizeSide(valid.filter(m => m.side === 'W'))
@@ -2689,7 +7419,7 @@
     const a = analyzeInsight();
     if (!a || i < 1 || i > a.moves.length) return null;
     const m = a.moves[i - 1];
-    return m && !m.evalMissing && m.key ? m : null;
+    return m && !m.evalMissing && !m.terminal && !m.postTerminal && m.key ? m : null;
   }
 
   function insightRenderGrades() {
@@ -2701,74 +7431,154 @@
       const s = side === 'B' ? a.B : a.W;
       if (!s.n) return '<div class="grade-row"><span class="g-side ' + (side === 'B' ? 'b' : 'w') + '">' + name + '</span><div class="grade-bar"><i style="width:0%"></i></div><span class="g-level">—</span></div><div class="grade-detail">暂无有效手数</div>';
       const dist = GRADE_KEYS.map(k => '<span style="color:' + INSIGHT_GRADES[k].color + '">' + INSIGHT_GRADES[k].label + ' ' + s.gradeDist[k] + '</span>').join('');
-      const stats = '<span>ASL ' + s.ASL.toFixed(3) + '</span><span>ASL_w ' + s.ASLw.toFixed(3) + '</span>' +
-        '<span>P90 ' + s.P90.toFixed(2) + '</span><span>败着/百手 ' + s.blunderPer100.toFixed(1) + '</span>' +
-        '<span>漏防 ' + s.missDefense + '</span><span>错杀 ' + s.missedWin + '</span>' +
-        '<span>唯一解 ' + s.keyHit + '/' + s.keyTotal + '（' + Math.round(s.keyRate * 100) + '%）</span>' +
+      // 关键指标直接展示，次要指标收进「更多指标」，避免整张卡片变成一堵小字。
+      const primary = '<span>ASL_w ' + s.ASLw.toFixed(3) + '</span>' +
+        '<span>一选命中 ' + s.keyHit + '/' + s.keyTotal + '（' + Math.round(s.keyRate * 100) + '%）</span>' +
+        '<span>败着/百手 ' + s.blunderPer100.toFixed(1) + '</span>' +
+        '<span>漏防 ' + s.missDefense + '</span><span>错杀 ' + s.missedWin + '</span>';
+      const secondary = '<span>ASL ' + s.ASL.toFixed(3) + '</span><span>P90 ' + s.P90.toFixed(2) + '</span>' +
         '<span>强制/成五 ' + (a.forcedCount || 0) + ' 手（不计分）</span>' +
         '<span>局末死水 ' + (a.deadCount || 0) + ' 手（不计分）</span>' +
-        '<span>战术 ' + Math.round(s.tacticRate * 100) + '%</span><span>攻守比 ' + s.adRatio.toFixed(2) + '</span>';
+        '<span>多解一选 ' + (a.flatCount || 0) + ' 手（不计分）</span>' +
+        '<span>战术 ' + Math.round(s.tacticRate * 100) + '%</span><span>攻守比 ' + s.adRatio.toFixed(2) + '</span>' +
+        // B9：好手率只算极佳+优秀，良好率单列显示，避免「好手率 0%」与「表现分 100」看似矛盾。
+        '<span>良好/本手 ' + Math.round(s.solidRate * 100) + '%（单列，不计入好手率）</span>';
       return '<div class="grade-row"><span class="g-side ' + (side === 'B' ? 'b' : 'w') + '">' + name + '</span>' +
         '<div class="grade-bar"><i style="width:' + Math.round(s.goodRate * 100) + '%"></i></div>' +
         '<span class="g-level">' + Math.round(s.goodRate * 100) + '% · ' + s.nCore + ' 有效手</span></div>' +
-        '<div class="grade-detail">' + dist + '</div><div class="grade-detail">' + stats + '</div>';
+        '<div class="grade-detail">' + dist + '</div><div class="grade-detail">' + primary + '</div>' +
+        '<details class="grade-more"><summary>更多指标</summary><div class="grade-detail">' + secondary + '</div></details>';
     };
     const estB = estimateGameRating(a.B), estW = estimateGameRating(a.W);
     const renderEst = (side, name, est, s) => {
-      if (!est) return '<div class="est-row"><span class="g-side ' + (side === 'B' ? 'b' : 'w') + '">' + name + '</span><span class="est-score">—</span><span class="est-level">暂无有效手数</span></div>';
+      const head = '<div class="est-row"><span class="g-side ' + (side === 'B' ? 'b' : 'w') + '">' + name + '</span>';
+      const famTag = ' · ' + deepFamilyName(ratingFamilyOf(insightRuleKey)) + ' · 不可跨族比较';
+      if (!est) return head + '<span class="est-score">—</span><span class="est-level">有效手 &lt;' + COMBINED_MIN_HANDS + '，样本不足' + famTag + '</span></div>';
+      if (est.provisional) return head + '<span class="est-score">R ' + est.lo + '–' + est.hi + '</span>' +
+        '<span class="est-level">' + COMBINED_MIN_HANDS + '–' + (COMBINED_FULL_HANDS - 1) + ' 手仅给区间，不给点估计' + famTag + '</span></div>';
       const ai = est.R >= 3000;
       const gap = Math.max(est.R - est.lo, est.hi - est.R);
-      return '<div class="est-row"><span class="g-side ' + (side === 'B' ? 'b' : 'w') + '">' + name + '</span>' +
-        '<b class="est-score' + (ai ? ' ai' : '') + '">≈ ' + est.R + ' ±' + gap + '</b>' +
-        '<span class="est-level">' + (ai ? 'AI / 半神' : est.band.name) + '</span></div>' +
-        '<div class="est-style">画像：' + est.band.desc + '<br>风格：' + est.style +
-        ' · ASL_w ' + est.asl.toFixed(3) + ' · 一选 ' + Math.round(est.key * 100) + '% · ' + s.nCore + ' 有效手</div>';
+      const facts = [];
+      if (s.missDefense) facts.push('漏防 ' + s.missDefense);
+      if (s.missedWin) facts.push('放走必胜 ' + s.missedWin);
+      if (est.key >= 0.5) facts.push('一选命中 ' + Math.round(est.key * 100) + '%');
+      if (est.asl <= 0.02) facts.push('胜率损失极小');
+      else if (est.asl >= 0.15) facts.push('胜率损失偏大');
+      return head + '<b class="est-score' + (ai ? ' ai' : '') + '">≈ ' + est.R + ' ±' + gap + '</b>' +
+        '<span class="est-level">' + (ai ? 'AI / 半神' : est.band.name) + famTag + '</span></div>' +
+        '<div class="est-style">画像：' + (facts.length ? facts.join(' · ') + '；' : '') + est.band.desc +
+        '<br>风格：' + est.style + ' · ASL_w ' + est.asl.toFixed(3) + ' · 一选 ' + Math.round(est.key * 100) + '% · ' + s.nCore + ' 有效手</div>';
     };
-    const bandList = WHR_BANDS.filter(b => b.min >= 2000);
+    const bandList = WHR_BANDS.filter(b => b.min >= 1000);
     const bands = bandList.map((b, i) => {
       const range = b.min >= 3000 ? '3000+' : (bandList[i + 1] ? bandList[i + 1].min + '–' + (b.min - 1) : b.min + '+');
       return '<div class="band-item"><b>' + range + '</b><span>' + b.name + '：' + b.desc + '</span></div>';
     }).join('');
-    box.innerHTML = renderSide('B', '黑方') + renderSide('W', '白方') +
+    const terminalBanner = a.terminalPly
+      ? '<div class="terminal-banner">规则终局：第 ' + a.terminalPly + ' 手 ' + esc(a.terminalWinner || '') +
+        insightTerminalNote() + '，本手只记结果，其后手数不计分。</div>'
+      : '';
+    const pi = a.phaseInfo || { openingEnd: Math.min(15, a.moves.length), endgameStart: null, endgameReason: null };
+    const phaseRange = ph => {
+      // v19：空阶段显示「未进入」，绝不拼出「第 6–5 手」这种反向区间。
+      if (ph === 'opening') return pi.openingEnd >= 1 ? ('第 1–' + pi.openingEnd + ' 手') : '未进入';
+      if (ph === 'main') {
+        const from = pi.openingEnd + 1, to = (pi.endgameStart || (a.moves.length + 1)) - 1;
+        return to >= from ? ('第 ' + from + '–' + to + ' 手') : '未进入';
+      }
+      return pi.endgameStart ? ('第 ' + pi.endgameStart + ' 手起 · ' + (pi.endgameReason === 'dead' ? '死水必和' : '一方必胜')) : '未进入尾盘';
+    };
+    const phaseCell = (s, est) => {
+      const n = s ? s.nEval : 0;
+      if (!est) return '<span class="pc-empty">— <i>' + n + ' 手</i></span>';
+      if (est.provisional) return '<span class="pc-range">R ' + est.lo + '–' + est.hi + ' <i>' + n + ' 手</i></span>';
+      return '<span class="pc-score">≈ ' + est.R + ' ±' + Math.max(est.R - est.lo, est.hi - est.R) + ' <i>' + n + ' 手</i></span>';
+    };
+    const phaseRows = PHASE_KEYS.map(ph => {
+      const pb = a.B.phases && a.B.phases[ph], pw = a.W.phases && a.W.phases[ph];
+      return '<div class="pt-row"><span class="pt-name">' + PHASE_META[ph].name + '<i>' + phaseRange(ph) + '</i></span>' +
+        phaseCell(pb, estimatePhaseRating(pb)) + phaseCell(pw, estimatePhaseRating(pw)) + '</div>';
+    }).join('');
+    const combinedCell = s => {
+      const est = estimateGameRating(s);
+      if (!est) return '<span class="pc-empty">— <i>' + s.nEval + ' 手</i></span>';
+      if (est.provisional) return '<span class="pc-range">R ' + est.lo + '–' + est.hi + ' <i>' + s.nEval + ' 手</i></span>';
+      return '<span class="pc-score">≈ ' + est.R + ' ±' + Math.max(est.R - est.lo, est.hi - est.R) + ' <i>' + s.nEval + ' 手</i></span>';
+    };
+    const phaseTable = '<div class="est-head">分阶段评估 <span>开局 1–15 手 · 中盘 16 手起 · 尾盘 胜负已定/死水起</span></div>' +
+      '<div class="phase-table"><div class="pt-head"><span>阶段</span><span>黑方</span><span>白方</span></div>' +
+      phaseRows +
+      '<div class="pt-row pt-combined"><span class="pt-name">综合<i>阶段等权 20% / 50% / 30%</i></span>' +
+      combinedCell(a.B) + combinedCell(a.W) + '</div></div>' +
+      '<div class="phase-note">单阶段 ≥' + PHASE_MIN_HANDS + ' 手给区间、≥' + PHASE_FULL_HANDS + ' 手给点估计；综合 ≥' + COMBINED_MIN_HANDS +
+      ' 手给区间、≥' + COMBINED_FULL_HANDS + ' 手给点估计。尾盘死水必和段无判断力信息，仍不计分（阶段显示「—」属正常）。</div>';
+    box.innerHTML = terminalBanner + renderSide('B', '黑方') + renderSide('W', '白方') +
       '<div class="est-head">双方等级分估计 <span>单局近似 · RenjuNet WHR 分段锚点</span></div>' +
       renderEst('B', '黑方', estB, a.B) + renderEst('W', '白方', estW, a.W) +
-      '<details class="band-detail"><summary>查看 2000–3000 分段画像与锚点</summary>' +
+      phaseTable +
+      '<details class="band-detail"><summary>查看 1000–3000 分段画像与锚点</summary>' +
       '<div class="band-grid">' + bands + '</div>' +
       '<div class="band-note">锚点：人类最高活跃等级分约 2881（Ling Shijie），2866 神谷俊介，2800 朱建锋/苏什科夫，2600 黄健光/费多托夫，2405 邓园羲，2220 张丛，2104 熊羡柔。RenjuNet 公开数据没有逐手质量标签，画像由等级分锚点结合本引擎指标映射得出，非官方标准。</div>' +
       '</details>' +
-      '<div class="grade-note">有效手 ' + a.nValid +
-      (a.truncatedAt ? ' · 第 ' + a.truncatedAt + ' 手后终局化截断' : '') +
-      '。分级 v12：好手率只统计「极佳+优秀」（引擎一选且胜率损失极小）；「良好/本手」是不出错的常规着法，单列不刷好手率。挡冲4唯一防守点、成五点、局末死水全部完全不计分——从好手率、一选命中率、ASL 的所有分母中剔除，既不加分也不减分，不再因为「被迫下对」而降分；盘末死水从终局往前倒推，只有延续到收官的连续 ' + DEAD_RUN_MIN + ' 手以上惰性才剔除，不设手数上限（20 手死水全剔）；中盘平衡相持后面还有实质手，倒推被截断而完整保留计分——相持本身需要功底。L = 一选胜率 − 实战胜率并扣除 ' + (RATING_NOISE_FLOOR*100).toFixed(0) + '% 搜索噪声地板；六档先按禁手/漏防/错杀/送胜短路。Rapfi 吊打人类，世界顶尖一选命中率也仅 40%–55%，好手率不会接近 100%。统计按开局/中盘/残局分桶等权（20%/50%/30%）。单局等级分 = 3200 − 3200 × ASL_w^0.55，经一选命中率闸门与漏防/错杀惩罚；≥3000 评为 AI / 半神。</div>';
+      '<details class="grade-note-detail"><summary>评分口径 v18（展开）</summary><div class="grade-note">有效手 ' + a.nValid +
+      (a.truncatedAt ? ' · 第 ' + a.truncatedAt + ' 手后' + (a.truncateKind === 'rule' ? '规则终局' : '胜率终局化') + '截断' : '') +
+      '。分级 v18：好手率只统计「极佳+优秀」（引擎一选且胜率损失极小）；「良好/本手」是不出错的常规着法，单列不刷好手率。挡冲4唯一防守点、成五点、局末死水全部完全不计分——从好手率、一选命中率、ASL 的所有分母中剔除，既不加分也不减分，不再因为「被迫下对」而降分；盘末死水从终局往前倒推，只有延续到收官的连续 ' + DEAD_RUN_MIN + ' 手以上惰性才剔除，不设手数上限（20 手死水全剔）。多解一选改为逐手判定（取代 v13 的连续段整段剔除）：当局面胜率贴 50%（±' + Math.round(MULTI_BALANCE_MAX * 100) + '%）、一选与实战胜率差 ≤' + Math.round(MULTI_GAP_MAX * 100) + '%、无即时成五/胜负判定时，说明一选与大量候选点胜负接近，此手即便命中一选也不计分；唯一解、战术手、强制手等有难度着法照常计分，避免评分虚低。L = 一选胜率 − 实战胜率并扣除 ' + (RATING_NOISE_FLOOR*100).toFixed(0) + '% 搜索噪声地板；六档先按禁手/漏防/错杀/送胜短路。Rapfi 吊打人类，世界顶尖一选命中率也仅 40%–55%，好手率不会接近 100%。v18 三阶段：开局前 15 手、中盘第 16 手起至尾盘、尾盘自一方必胜或死水必和起至结束；分别评分再等权综合（20%/50%/30%）。单局等级分 = 3200 − 3200 × ASL_w^0.55 - 100；一选命中率闸门：≥60% 不封顶，50% 封顶 3000，40% 封顶 2900，30% 封顶 2700，20% 封顶 2450，12% 封顶 2200，其余封顶 1950；漏防每手 -40、错杀每手 -20、合计最多 -150；最终下限 1000、上限 3200。单阶段 ≥3 手给区间、≥5 手给点估计；综合 ≥3 手给区间、≥12 手给点估计。尾盘死水段无判断力信息仍不计分。≥3000 评为 AI / 半神。</div></details>';
   }
 
-  /* ---------------- 棋手等级累计（协议 12，仅评级模式写入） ---------------- */
-  const RATING_STORE_KEY = 'qj_rating_v12';
+  /* ---------------- 棋手等级累计（按真实棋手分开，仅评级模式写入） ----------------
+     旧版按登录账号把黑方、白方各混成一个桶：分析 A vs B、C vs D 会被算成
+     同一个「黑棋手 / 白棋手」，不对应任何真实棋手，毫无意义。现在按对局元数据里的
+     双方姓名分开建档：每名棋手一条档案，其执黑、执白的对局都记到自己名下；
+     没有棋手姓名（手动粘贴棋谱且未填姓名）的对局不累计，避免再次混算。 */
+  const RATING_STORE_KEY = 'qj_rating_v16';
+  // store[owner][family] = { players: { [罗马字名小写]: { name, cn, games: [...], level } } }
 
   function ratingFamilyOf(key) {
     if (key === 'rif' || key === 'yamaguchi' || key === 'sosof8' || key === 'taraguchi10' || key === 'forbidden') return 'renju';
     if (key === 'oneswap' || key === 'swap2') return 'swap';
     return 'freestyle';
   }
+  // v19：长期正式等级的唯一门槛常量——统计进度、展示闸门、滞回共用，杜绝
+  // 「说明写 ≥8 局、代码只看 nCore≥100」这种三套口径不一致。
+  const RATING_REQUIREMENTS = { minCore: 100, minGames: 8, fullCore: 200 };
+  function ratingQualified(s) {
+    return !!s && (Number(s.nCore) || 0) >= RATING_REQUIREMENTS.minCore
+      && (Number(s.games) || 0) >= RATING_REQUIREMENTS.minGames;
+  }
   function ratingOwner() { return authUser ? authUser.name : 'guest'; }
   function loadRatingStore() {
-    try { return JSON.parse(localStorage.getItem(RATING_STORE_KEY) || '{}') || {}; } catch (e) { return {}; }
+    try { return JSON.parse(localStorage.getItem(RATING_STORE_KEY) || '{}') || {}; }
+    catch (e) { return {}; }
   }
   function saveRatingStore(store) {
     try { localStorage.setItem(RATING_STORE_KEY, JSON.stringify(store)); } catch (e) {}
   }
-  function ratingBucket(store, owner, family) {
+  function ratingFamilyBucket(store, owner, family) {
     store[owner] = store[owner] || {};
-    store[owner][family] = store[owner][family] || { games: { B: [], W: [] }, levels: { B: null, W: null } };
-    return store[owner][family];
+    store[owner][family] = store[owner][family] || { players: {} };
+    const b = store[owner][family];
+    if (!b.players) b.players = {};   // 兼容旧结构残片
+    return b;
   }
   function ratingR(aslW) {
     const x = Math.max(0, Math.min(1, Number(aslW) || 0));
-    return Math.round(3200 - 3200 * Math.pow(x, 0.55));
+    // v15：累计等级分与单局评级使用同一 -100 偏移，避免重新分析后分数回退。
+    return Math.max(1000, Math.min(3200, Math.round(3200 - 3200 * Math.pow(x, 0.55) + RATING_SCORE_OFFSET)));
   }
-  function ratingSide(bucket, side) {
-    const raw = bucket.games[side] || [];
+  function ratingPlayer(bucket, key, cn) {
+    key = String(key || '').trim();
+    if (!key) return null;
+    const k = key.toLowerCase();
+    const p = bucket.players[k] = bucket.players[k] || { name: key, cn: '', games: [], level: null };
+    if (cn && String(cn).trim() && !p.cn) p.cn = String(cn).trim();
+    return p;
+  }
+  // 单个棋手的累计指标：把他执黑、执白的全部对局放到同一个数据集里加权平均。
+  function ratingPlayerStats(p) {
+    const raw = (p && p.games) || [];
     const now = Date.now();
     let sw = 0, sk = 0, sg = 0, sb = 0, sm = 0, st = 0, sp = 0, sa = 0, wsum = 0, ncore = 0;
+    let blackGames = 0, whiteGames = 0;
     raw.forEach(g => {
       const day = new Date((g.date || '') + 'T00:00:00').getTime();
       const days = isFinite(day) ? Math.max(0, (now - day) / 86400000) : 0;
@@ -2782,108 +7592,619 @@
       st += (Number(g.tacticRate) || 0) * weight;
       sp += (Number(g.P90) || 0) * weight;
       sa += (g.adRatio === undefined ? 0 : Math.min(10, Number(g.adRatio) || 0)) * weight;
+      if (g.side === 'W') whiteGames++; else blackGames++;
       wsum += weight; ncore += core;
     });
     const aslW = wsum ? sw / wsum : 0, keyRate = wsum ? sk / wsum : 0, goodRate = wsum ? sg / wsum : 0;
     const R = ratingR(aslW), rLevel = levelFromR(R), keyLevel = levelFromKey(keyRate);
     const confidence = (ncore >= 200 && raw.length >= 8) ? 'full' : (ncore >= 80 ? 'provisional' : 'evaluating');
     return {
-      side: side, R: R, aslW: aslW, keyRate: keyRate, goodRate: goodRate,
+      name: (p && p.name) || '', cn: (p && p.cn) || '',
+      R: R, aslW: aslW, keyRate: keyRate, goodRate: goodRate,
       blunderPer100: wsum ? sb / wsum : 0, missDefense: wsum ? sm / wsum : 0,
       tacticRate: wsum ? st / wsum : 0, P90: wsum ? sp / wsum : 0, adRatio: wsum ? sa / wsum : 0,
-      nCore: ncore, games: raw.length, rLevel: rLevel, keyLevel: keyLevel,
-      level: worseLevel(rLevel, keyLevel), confidence: confidence,
-      progress: { games: raw.length, nCore: ncore, needGames: 8, needCore: 200 }
+      nCore: ncore, games: raw.length, blackGames: blackGames, whiteGames: whiteGames,
+      rLevel: rLevel, keyLevel: keyLevel, level: worseLevel(rLevel, keyLevel),
+      confidence: confidence, progress: { games: raw.length, nCore: ncore, needGames: 8, needCore: 200 }
     };
   }
   // 滞回：新档要连续两次评估落在同一档，且 R 越过阈值 30 分以上，才正式改级。
-  function updateRatingLevels(bucket) {
-    ['B', 'W'].forEach(side => {
-      const s = ratingSide(bucket, side);
-      const st = bucket.levels[side] || { level: s.level, pending: null, count: 0 };
-      if (st.level === s.level) { st.pending = null; st.count = 0; }
-      else {
-        const lv = RATING_LEVELS.find(l => l.key === s.level) || RATING_LEVELS[RATING_LEVELS.length - 1];
-        const crossed = Math.abs(s.R - lv.minR) > 30;
-        if (st.pending === s.level && crossed) st.count = (st.count || 0) + 1;
-        else { st.pending = s.level; st.count = 1; }
-        if (st.count >= 2) { st.level = s.level; st.pending = null; st.count = 0; }
-      }
-      bucket.levels[side] = st;
-    });
+  function updatePlayerLevel(p) {
+    const s = ratingPlayerStats(p);
+    // v19：未达正式门槛前只更新「临时评估」，不推进正式等级滞回状态。
+    if (!ratingQualified(s)) {
+      p.level = p.level || { level: s.level, pending: null, count: 0, provisional: true };
+      p.level.provisional = true;
+      return;
+    }
+    const st = p.level || { level: s.level, pending: null, count: 0 };
+    st.provisional = false;
+    if (st.level === s.level) { st.pending = null; st.count = 0; }
+    else {
+      const lv = RATING_LEVELS.find(l => l.key === s.level) || RATING_LEVELS[RATING_LEVELS.length - 1];
+      const crossed = Math.abs(s.R - lv.minR) > 30;
+      if (st.pending === s.level && crossed) st.count = (st.count || 0) + 1;
+      else { st.pending = s.level; st.count = 1; }
+      if (st.count >= 2) { st.level = s.level; st.pending = null; st.count = 0; }
+    }
+    p.level = st;
   }
   function commitRatingResult(a, options) {
-    if (!a || !options || !options.ratingMode || a.nCore < 8) return;
+    if (!a || !options || !options.ratingMode) return { attributed: 0, reason: 'not-rating' };
+    const meta = insightGameMeta || {};
+    const nameInput = id => (typeof $ === 'function' && $(id) ? String($(id).value || '').trim() : '');
+    // 输入框可手动补名；从棋谱库导入时由元数据自动带入罗马字名与中文名。
+    const bKey = nameInput('#rating-black-name') || meta.black || '';
+    const wKey = nameInput('#rating-white-name') || meta.white || '';
+    if (!bKey && !wKey) return { attributed: 0, reason: 'no-name' };
     const family = ratingFamilyOf(insightRuleKey);
-    const store = loadRatingStore(), bucket = ratingBucket(store, ratingOwner(), family);
-    const today = new Date().toISOString().slice(0, 10);
-    ['B', 'W'].forEach(side => {
-      const s = side === 'B' ? a.B : a.W;
-      if (!s.nEval) return; // 全是被迫手，没有可评级样本
-      const arr = bucket.games[side];
-      arr.push({ date: today, nCore: s.nCore, nEval: s.nEval, aslW: s.ASLw, keyRate: s.keyRate, goodRate: s.goodRate,
-        blunderPer100: s.blunderPer100, missDefense: s.missDefense, tacticRate: s.tacticRate,
-        P90: s.P90, adRatio: s.adRatio, R: ratingR(s.ASLw),
-        compute: options.threads + 'T/' + options.hashMb + 'MB' });
-      if (arr.length > 240) arr.splice(0, arr.length - 240);
+    const store = loadRatingStore(), bucket = ratingFamilyBucket(store, ratingOwner(), family);
+    // v19：本地年月日（内联以免脱离主作用域时缺依赖）；UTC 会把中国凌晨记成前一天。
+    const _d = new Date();
+    const today = _d.getFullYear() + '-' + String(_d.getMonth() + 1).padStart(2, '0') + '-' + String(_d.getDate()).padStart(2, '0');
+    let attributed = 0;
+    [[bKey, meta.blackCn, 'B', a.B], [wKey, meta.whiteCn, 'W', a.W]].forEach(row => {
+      const key = row[0], cn = row[1], side = row[2], s = row[3];
+      if (!key || !s || !s.nEval || s.nEval < 3) return; // 与单局综合评分门槛一致（≥3 手，字面量便于独立测试抽取）
+      const p = ratingPlayer(bucket, key, cn);
+      if (!p) return;
+      const phaseSummary = {};
+      ['opening', 'main', 'endgame'].forEach(ph => {
+        const ps = s.phases && s.phases[ph];
+        if (ps && ps.nEval) phaseSummary[ph] = { n: ps.nEval, aslW: ps.ASLw, keyRate: ps.keyRate };
+      });
+      // v19：样本带唯一 gameId + 协议/构建/实际参数，供后续「同局高质量重算替换旧样本」、
+      // 隔离 v16/v17/v18 旧口径样本使用；不在这里去重，以免破坏等级滞回的连续两次同档判定。
+      const mvCount = (typeof insightMoves !== 'undefined' && Array.isArray(insightMoves)) ? insightMoves.length : 0;
+      const gameId = family + '|' + String(meta.code || '') + '|' + mvCount;
+      const proto = (typeof RATING_PROTOCOL_VERSION !== 'undefined') ? RATING_PROTOCOL_VERSION : 18;
+      const buildNo = (typeof QJ_BUILD !== 'undefined') ? QJ_BUILD : '';
+      p.games.push({ date: today, side: side, nCore: s.nCore, nEval: s.nEval, aslW: s.ASLw,
+        keyRate: s.keyRate, goodRate: s.goodRate, blunderPer100: s.blunderPer100,
+        missDefense: s.missDefense, tacticRate: s.tacticRate, P90: s.P90, adRatio: s.adRatio,
+        phases: phaseSummary,
+        gameId: gameId, protocolVersion: proto, build: buildNo,
+        R: ratingR(s.ASLw), compute: options.threads + 'T/' + options.hashMb + 'MB' });
+      if (p.games.length > 240) p.games.splice(0, p.games.length - 240);
+      updatePlayerLevel(p);
+      attributed++;
     });
-    updateRatingLevels(bucket);
     saveRatingStore(store);
+    return { attributed: attributed, reason: attributed ? 'ok' : 'few-hands' };
+  }
+  /* ---------------- 深度评分：多局逐手合并（判据沿用 v15） ----------------
+     现有「累计等级」只把每局的标量指标（ASLw/命中率…）加权平均，丢失逐手信息，
+     阶段等权在单局内完成，本质是「平均的平均」。深度评分改为：保存每局可评级逐手
+     （压缩存储），把 ≥2 局的逐手合并后重新调用 computeSideStats 统计 —— 阶段等权
+     在合并后的大数据集上重新平衡，稀疏阶段被更多样本补齐；再用局间方差给动态置信
+     区间，并对离群局降权/剔除。样本越多、局数越多，区间越窄、结论越稳。 */
+  const DEEP_STORE_KEY = 'qj_deep_v1';           // 旧自动样本池，仅用于一次性迁移
+  const DEEP_LIB_STORE_KEY = 'qj_deep_libs_v1';  // 新：用户自建/命名的深度分析库
+  const DEEP_MAX_GAMES = 40;
+  const DEEP_MIN_GAMES = 2;
+  const DEEP_MIN_HANDS = 5;
+  const DEEP_MAX_LIBS = 12;
+
+  function loadDeepStore() {
+    try { return JSON.parse(localStorage.getItem(DEEP_STORE_KEY) || '{}') || {}; } catch (e) { return {}; }
+  }
+  function saveDeepStore(store) {
+    try { localStorage.setItem(DEEP_STORE_KEY, JSON.stringify(store)); } catch (e) {}
+  }
+  function loadDeepLibStore() {
+    try { return JSON.parse(localStorage.getItem(DEEP_LIB_STORE_KEY) || '{}') || {}; } catch (e) { return {}; }
+  }
+  function saveDeepLibStore(store) {
+    try { localStorage.setItem(DEEP_LIB_STORE_KEY, JSON.stringify(store)); } catch (e) {}
+  }
+  function deepLibId() {
+    return 'dl_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+  }
+  function deepLibOwner(store, owner) {
+    store[owner] = store[owner] || { activeId: '', libs: [] };
+    store[owner].libs = store[owner].libs || [];
+    return store[owner];
+  }
+  function deepToday() {
+    // v19：本地日期（内联以免脱离主作用域时缺依赖），避免中国凌晨记成前一天。
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function deepFamilyName(family) {
+    return family === 'renju' ? '连珠族' : family === 'swap' ? '交换类' : '无禁手族';
+  }
+  // 首次进入新版本：把旧的按规则族自动累积的样本迁进一个默认个人库；之后不再自动收录。
+  function ensureDeepLibraries() {
+    const store = loadDeepLibStore();
+    const os = deepLibOwner(store, ratingOwner());
+    if (!os.libs.length) {
+      const migrated = [];
+      const old = loadDeepStore()[ratingOwner()] || {};
+      Object.keys(old).forEach(family => {
+        (old[family] && old[family].games || []).forEach(g => {
+          migrated.push(Object.assign({}, g, { family: g.family || family, label: g.label || deepFamilyName(family) + '旧样本' }));
+        });
+      });
+      if (migrated.length > DEEP_MAX_GAMES) migrated.splice(0, migrated.length - DEEP_MAX_GAMES);
+      os.libs.push({ id: deepLibId(), name: '我的深度分析库', createdAt: deepToday(), updatedAt: deepToday(), games: migrated });
+      os.activeId = os.libs[0].id;
+      saveDeepLibStore(store);
+    } else if (!os.libs.some(l => l.id === os.activeId)) {
+      os.activeId = os.libs[0].id;
+      saveDeepLibStore(store);
+    }
+    return os.libs.find(l => l.id === os.activeId) || os.libs[0];
+  }
+  function activeDeepLibrary() { return ensureDeepLibraries(); }
+  function setActiveDeepLibrary(id) {
+    const store = loadDeepLibStore(), os = deepLibOwner(store, ratingOwner());
+    if (!os.libs.some(l => l.id === id)) return { ok: false, reason: '分析库不存在' };
+    os.activeId = id; saveDeepLibStore(store); return { ok: true };
+  }
+  function createDeepLibrary(name) {
+    const clean = String(name == null ? '' : name).trim().slice(0, 24);
+    if (!clean) return { ok: false, reason: '库名不能为空' };
+    const store = loadDeepLibStore(), os = deepLibOwner(store, ratingOwner());
+    if (os.libs.length >= DEEP_MAX_LIBS) return { ok: false, reason: '最多建立 ' + DEEP_MAX_LIBS + ' 个分析库' };
+    if (os.libs.some(l => l.name === clean)) return { ok: false, reason: '已有同名分析库' };
+    const lib = { id: deepLibId(), name: clean, createdAt: deepToday(), updatedAt: deepToday(), games: [] };
+    os.libs.push(lib); os.activeId = lib.id; saveDeepLibStore(store);
+    return { ok: true, lib: lib };
+  }
+  function renameDeepLibrary(id, name) {
+    const clean = String(name == null ? '' : name).trim().slice(0, 24);
+    if (!clean) return { ok: false, reason: '库名不能为空' };
+    const store = loadDeepLibStore(), os = deepLibOwner(store, ratingOwner());
+    const lib = os.libs.find(l => l.id === id);
+    if (!lib) return { ok: false, reason: '分析库不存在' };
+    if (os.libs.some(l => l.id !== id && l.name === clean)) return { ok: false, reason: '已有同名分析库' };
+    lib.name = clean; lib.updatedAt = deepToday(); saveDeepLibStore(store);
+    return { ok: true, lib: lib };
+  }
+  function deleteDeepLibrary(id) {
+    const store = loadDeepLibStore(), os = deepLibOwner(store, ratingOwner());
+    if (os.libs.length <= 1) return { ok: false, reason: '至少保留一个分析库' };
+    const idx = os.libs.findIndex(l => l.id === id);
+    if (idx < 0) return { ok: false, reason: '分析库不存在' };
+    const name = os.libs[idx].name;
+    os.libs.splice(idx, 1);
+    if (os.activeId === id) os.activeId = os.libs[0].id;
+    saveDeepLibStore(store);
+    return { ok: true, name: name };
+  }
+  function clearDeepLibrary(id) {
+    const store = loadDeepLibStore(), os = deepLibOwner(store, ratingOwner());
+    const lib = os.libs.find(l => l.id === id);
+    if (!lib) return { ok: false, reason: '分析库不存在' };
+    lib.games = []; lib.updatedAt = deepToday(); saveDeepLibStore(store);
+    return { ok: true, name: lib.name };
+  }
+  function deepFingerprint() {
+    const code = (insightMoves || []).map(m => G.coord(m.x, m.y)).join('');
+    return insightRuleKey + '|' + code.length + '|' + code;
+  }
+  // 每手压缩成 6 个数字：[阶段(0/1/2), Le×1000, 复杂度×100, 档位索引, rank, 事件位掩码]
+  function encodeDeepHand(m) {
+    const ph = m.phase === 'opening' ? 0 : (m.phase === 'endgame' ? 2 : 1);
+    const ki = GRADE_KEYS.indexOf(m.key);
+    let flags = 0;
+    if (m.tactical) flags |= 1;
+    if (m.allowWin) flags |= 2;
+    if (m.missedWin) flags |= 4;
+    const le = (m.Le === undefined || m.Le === null) ? (effectiveLoss(m.L) || 0) : m.Le;
+    return [ph, Math.max(0, Math.round(le * 1000)), Math.max(1, Math.round((m.complexity || 1) * 100)),
+      ki < 0 ? 2 : ki, m.rank || 99, flags];
+  }
+  function decodeDeepHand(a) {
+    return {
+      counted: true,
+      phase: a[0] === 0 ? 'opening' : (a[0] === 2 ? 'endgame' : 'main'),
+      Le: (a[1] || 0) / 1000,
+      complexity: (a[2] || 100) / 100,
+      key: GRADE_KEYS[a[3]] || 'good',
+      rank: a[4],
+      tactical: !!(a[5] & 1), allowWin: !!(a[5] & 2), missedWin: !!(a[5] & 4)
+    };
+  }
+  function deepGameLabel(g) {
+    if (g && g.label) return g.label;
+    const meta = g && g.meta;
+    if (meta && (meta.blackCn || meta.black || meta.whiteCn || meta.white)) {
+      return (meta.blackCn || meta.black || '黑') + ' vs ' + (meta.whiteCn || meta.white || '白');
+    }
+    return (g && g.ruleName ? g.ruleName : '棋局') + '（' + String(g && g.code || '').slice(0, 8) + '…）';
+  }
+  // 用户手动把当前分析结果导入指定个人库；同一库内按棋谱指纹去重，不同库可各存一份。
+  function commitDeepSample(a, lib) {
+    const store = loadDeepLibStore(), os = deepLibOwner(store, ratingOwner());
+    const target = os.libs.find(l => l.id === (lib && lib.id || os.activeId)) || activeDeepLibrary();
+    if (!target) return { ok: false, reason: '请先建立深度分析库' };
+    if (!a || !a.moves || a.nCore < DEEP_MIN_HANDS * 2) {
+      return { ok: false, reason: '当前棋局有效手不足 ' + (DEEP_MIN_HANDS * 2) + ' 手，无法入库' };
+    }
+    const fp = deepFingerprint();
+    if (target.games.some(g => g.fp === fp)) return { ok: false, reason: '该棋局已在本库，未重复导入' };
+    const hands = { B: [], W: [] };
+    a.moves.forEach(m => {
+      if (m.counted === false || m.forbidden || m.trivialWin) return;
+      if (m.L === null || m.L === undefined) return;
+      if (m.side !== 'B' && m.side !== 'W') return;
+      hands[m.side].push(encodeDeepHand(m));
+    });
+    if (hands.B.length < DEEP_MIN_HANDS && hands.W.length < DEEP_MIN_HANDS) {
+      return { ok: false, reason: '黑/白至少一侧有效手不足 ' + DEEP_MIN_HANDS + ' 手，无法入库' };
+    }
+    const family = ratingFamilyOf(insightRuleKey);
+    const ruleName = G.RULE_MAP[insightRuleKey] ? G.RULE_MAP[insightRuleKey].name : insightRuleKey;
+    const code = (insightMoves || []).map(m => G.coord(m.x, m.y)).join('');
+    const game = {
+      fp: fp, date: deepToday(), rule: insightRuleKey, ruleName: ruleName, family: family,
+      code: code, label: deepGameLabel({ code: code, ruleName: ruleName, meta: insightGameMeta }),
+      meta: insightGameMeta || null,
+      B: hands.B, W: hands.W, nb: hands.B.length, nw: hands.W.length
+    };
+    target.games.push(game);
+    if (target.games.length > DEEP_MAX_GAMES) target.games.splice(0, target.games.length - DEEP_MAX_GAMES);
+    target.updatedAt = deepToday();
+    saveDeepLibStore(store);
+    return { ok: true, name: target.name, game: game };
+  }
+  function removeDeepSample(libId, fp) {
+    const store = loadDeepLibStore(), os = deepLibOwner(store, ratingOwner());
+    const lib = os.libs.find(l => l.id === libId);
+    if (!lib) return { ok: false, reason: '分析库不存在' };
+    const before = lib.games.length;
+    lib.games = lib.games.filter(g => g.fp !== fp);
+    if (lib.games.length === before) return { ok: false, reason: '样本不存在' };
+    lib.updatedAt = deepToday(); saveDeepLibStore(store);
+    return { ok: true };
+  }
+  function deepGameSideStats(g, side) {
+    const hands = (g[side] || []).map(decodeDeepHand);
+    if (hands.length < DEEP_MIN_HANDS) return null;
+    const s = computeSideStats(hands);
+    return { n: hands.length, s: s, est: estimateGameRating(s) };
+  }
+  function medianOf(arr) {
+    if (!arr.length) return 0;
+    const s = arr.slice().sort((a, b) => a - b), h = s.length >> 1;
+    return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2;
+  }
+  // 单侧深度评分：≥2 局 → 合并逐手重算 + 动态置信区间 + 离群抑制。
+  function deepComputeSide(games, side) {
+    const rows = games.map(g => {
+      const hands = (g[side] || []).map(decodeDeepHand);
+      const s = hands.length >= DEEP_MIN_HANDS ? computeSideStats(hands) : null;
+      return { date: g.date, rule: g.rule, hands: hands, n: hands.length, s: s, est: s ? estimateGameRating(s) : null };
+    }).filter(r => r.s);
+    if (rows.length < DEEP_MIN_GAMES) return { ready: false, reason: 'games', count: rows.length };
+    // 离群抑制：以 ASLw 中位数为基准，MAD 缩放；偏离 >2.5 的局剔除，至少保留 2 局。
+    const vals = rows.map(r => r.s.ASLw);
+    const med = medianOf(vals);
+    const mad = medianOf(vals.map(v => Math.abs(v - med)));
+    // MAD=0（多数局完全相同）时用中位数的 50% 作兜底尺度，仍能识别极端离群局。
+    const scale = mad > 0.0001 ? mad * 1.4826 : Math.max(0.01, med * 0.5);
+    rows.forEach(r => { r.z = Math.abs(r.s.ASLw - med) / scale; r.outlier = r.z > 2.5; });
+    let use = rows.filter(r => !r.outlier);
+    if (use.length < DEEP_MIN_GAMES) use = rows.slice();
+    const merged = [];
+    use.forEach(r => merged.push.apply(merged, r.hands));
+    const stats = computeSideStats(merged);
+    const est = estimateGameRating(stats);
+    if (!est) return { ready: false, reason: 'empty' };
+    const estMid = est.R !== null ? est.R : (est.lo + est.hi) / 2;
+    // 置信区间：取「手数项」与「局间标准误」的较大者；手数/局数越多区间越窄，体现更精准。
+    const rs = use.map(r => r.est ? (r.est.R !== null ? r.est.R : (r.est.lo + r.est.hi) / 2) : estMid);
+    const meanR = rs.reduce((a, b) => a + b, 0) / rs.length;
+    const sd = Math.sqrt(rs.reduce((a, b) => a + (b - meanR) * (b - meanR), 0) / Math.max(1, rs.length - 1));
+    const seGames = rs.length >= 2 ? sd / Math.sqrt(rs.length) : 0;
+    const seHands = 400 / Math.sqrt(Math.max(1, stats.nEval));
+    const gap = Math.max(40, Math.min(200, Math.round(Math.max(seHands, seGames * 1.2))));
+    const singleGap = rows.length
+      ? Math.round(rows.reduce((a, r) => a + Math.max(60, Math.min(300, 400 / Math.sqrt(Math.max(1, r.s.nEval)))), 0) / rows.length)
+      : 0;
+    const level = worseLevel(levelFromR(estMid), levelFromKey(stats.keyRate));
+    return {
+      ready: true, R: est.R, provisional: !!est.provisional, mid: estMid,
+      lo: est.provisional ? est.lo : Math.max(1000, est.R - gap),
+      hi: est.provisional ? est.hi : Math.min(3200, est.R + gap),
+      band: est.band, level: level, aslW: stats.ASLw, keyRate: stats.keyRate, goodRate: stats.goodRate,
+      nGames: use.length, nHands: stats.nEval, nOutlier: rows.length - use.length,
+      gap: gap, singleGap: singleGap,
+      perGame: rows.map(r => ({ date: r.date, n: r.n,
+        R: r.est ? (r.est.R !== null ? r.est.R : Math.round((r.est.lo + r.est.hi) / 2)) : null, outlier: !!r.outlier })),
+      stats: stats
+    };
+  }
+  function deepScoreLibrary(family, lib) {
+    const target = lib || activeDeepLibrary();
+    const games = (target && target.games ? target.games : []).filter(g =>
+      (g.family || ratingFamilyOf(g.rule || 'freestyle')) === family);
+    const B = deepComputeSide(games, 'B'), W = deepComputeSide(games, 'W');
+    const ready = [B, W].filter(s => s.ready);
+    let final = null;
+    if (ready.length) {
+      // 取较弱一侧作为保守结论（避免只报执黑的好成绩）。
+      final = ready.reduce((a, b) => ((a.mid || a.R || 0) <= (b.mid || b.R || 0) ? a : b));
+    }
+    return { B: B, W: W, final: final, totalGames: games.length, library: target };
+  }
+  function deepScoreFamily(family) { return deepScoreLibrary(family, activeDeepLibrary()); }
+
+  // 样本进度可视化：把 11/200 手、1/8 局讲清楚，并估算还差几盘。
+  function ratingProgressHtml(familyName, core, games) {
+    const needCore = Math.max(0, 200 - core), needGames = Math.max(0, 8 - games);
+    const pctHands = Math.min(100, Math.round(core / 200 * 100));
+    const pctGames = Math.min(100, Math.round(games / 8 * 100));
+    const avg = games ? core / games : 0;
+    const byHands = avg > 0 ? Math.ceil(needCore / avg) : needGames;
+    const more = Math.max(needGames, byHands);
+    const cal = Math.round(400 / Math.sqrt(Math.max(1, core)));
+    return '<div class="rating-progress">' +
+      '<div class="rp-row"><span>有效手 <b>' + core + ' / 200</b></span><span>局数 <b>' + games + ' / 8</b></span></div>' +
+      '<div class="rp-bar"><i style="width:' + pctHands + '%"></i></div>' +
+      '<div class="rp-bar" style="margin-top:4px"><i style="width:' + pctGames + '%"></i></div>' +
+      '<div class="rp-note">' + familyName + ' · 还差 ' + needCore + ' 有效手 / ' + needGames + ' 局；' +
+      (more ? '按当前每局约 ' + Math.round(avg) + ' 有效手，大约还要 ' + more + ' 盘。' : '样本已满足长期等级门槛。') +
+      ' 该分段的校准误差约 ±' + cal + ' 分，勿把分数当绝对水平；不同规则族分数不可直接比较。</div></div>';
+  }
+  // 评级姓名输入框：从棋谱库元数据带入罗马字名，用户可改写；按规则族各自记住。
+  function ratingNameKey(family) { return 'qj_rating_names_' + family; }
+  function syncRatingNameInputs(family) {
+    const b = $('#rating-black-name'), w = $('#rating-white-name');
+    if (!b || !w) return;
+    if (b.dataset.bound) return; // 用户已开始编辑，不再覆盖
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(ratingNameKey(family)) || '{}') || {}; } catch (e) {}
+    b.value = saved.black !== undefined ? saved.black : ((insightGameMeta && insightGameMeta.black) || '');
+    w.value = saved.white !== undefined ? saved.white : ((insightGameMeta && insightGameMeta.white) || '');
+  }
+  function bindRatingNameInputs(family) {
+    const b = $('#rating-black-name'), w = $('#rating-white-name');
+    if (!b || !w) return;
+    syncRatingNameInputs(family || ratingFamilyOf(insightRuleKey));
+    const persist = () => {
+      b.dataset.bound = '1'; w.dataset.bound = '1';
+      try { localStorage.setItem(ratingNameKey(family), JSON.stringify({ black: b.value.trim(), white: w.value.trim() })); } catch (e) {}
+    };
+    if (!b.dataset.nb) { b.dataset.nb = '1'; b.addEventListener('input', persist); b.addEventListener('change', persist); }
+    if (!w.dataset.nb) { w.dataset.nb = '1'; w.addEventListener('input', persist); w.addEventListener('change', persist); }
   }
   function renderRating() {
     const box = $('#rating-summary'); if (!box) return;
     const sel = $('#rating-family');
     if (sel && !sel.dataset.bound) {
       sel.dataset.bound = '1';
-      sel.addEventListener('change', () => { sel.dataset.touched = '1'; renderRating(); });
+      sel.addEventListener('change', () => { sel.dataset.touched = '1'; renderRating(); renderDeepRating(); });
     }
     const defaultFamily = ratingFamilyOf(insightRuleKey);
     if (sel && !sel.dataset.touched) sel.value = defaultFamily;
     const family = sel ? sel.value : defaultFamily;
     const src = $('#rating-source');
     if (src) src.textContent = insightOptions && insightOptions.ratingMode
-      ? '评级模式 · ' + insightOptions.threads + ' 线程/' + insightOptions.hashMb + 'MB/20M 节点'
+      ? '评级模式 · 单线程固定 ' + (insightLastNodesCap ? (insightLastNodesCap / 1000).toFixed(0) + 'K' : '按局时换算') + ' 节点/手 · 哈希 ' + insightOptions.hashMb + 'MB'
       : '自定义复盘不计入';
     const bucket = (loadRatingStore()[ratingOwner()] || {})[family];
-    if (!bucket || (!bucket.games.B.length && !bucket.games.W.length)) {
-      box.innerHTML = '<div class="rating-empty">暂无「' + (family === 'renju' ? '连珠族' : family === 'swap' ? '交换类' : '无禁手族') +
-        '」评级样本。选择「评级模式 v12」分析棋谱，单局有效手 ≥ 8 手即自动累计；每侧需 ≥ 100 有效手才出等级。</div>';
+    const famName = family === 'renju' ? '连珠族' : family === 'swap' ? '交换类' : '无禁手族';
+    const players = bucket && bucket.players
+      ? Object.keys(bucket.players).map(k => bucket.players[k]).filter(p => p.games && p.games.length)
+      : [];
+    const nameBar = '<div class="rating-names"><label>黑方 <input type="text" id="rating-black-name" maxlength="32" placeholder="棋手姓名（评级时归档到此人）"></label>' +
+      '<label>白方 <input type="text" id="rating-white-name" maxlength="32" placeholder="棋手姓名（评级时归档到此人）"></label></div>';
+    if (!players.length) {
+      box.innerHTML = nameBar + '<div class="rating-empty">暂无「' + famName +
+        '」棋手样本。用「评级·可复现」分析棋谱并填写双方姓名后，各棋手分别累计；同一棋手执黑、执白的对局合并计算，不同棋手互不混算。</div>' +
+        ratingProgressHtml(famName, 0, 0);
+      bindRatingNameInputs(family);
       return;
     }
-    const B = ratingSide(bucket, 'B'), W = ratingSide(bucket, 'W');
-    const qualified = [B, W].filter(s => s.nCore >= 100);
-    const stable = side => (bucket.levels[side] && bucket.levels[side].level) || ratingSide(bucket, side).level;
-    let finalLevel = qualified.length ? qualified.map(s => stable(s.side)).reduce((a, b) => worseLevel(a, b)) : null;
-    const lv = RATING_LEVELS.find(l => l.key === finalLevel);
-    const totalCore = B.nCore + W.nCore, totalGames = Math.max(B.games, W.games);
-    const confidence = (totalCore >= 200 && totalGames >= 8) ? 'full' : (totalCore >= 80 ? 'provisional' : 'evaluating');
-    const sideText = s => s.nCore >= 100
-      ? (s.side === 'B' ? '黑' : '白') + ' R' + s.R + ' · ASL_w ' + s.aslW.toFixed(3) + ' · 唯一解 ' + Math.round(s.keyRate * 100) + '% · ' + s.nCore + ' 手'
-      : (s.side === 'B' ? '黑' : '白') + ' 数据不足（' + s.nCore + '/100 手）';
-    const gateText = qualified.length
-      ? '闸门：R→' + qualified.map(s => s.rLevel).join('/') + ' · 唯一解→' + qualified.map(s => s.keyLevel).join('/') + ' · 取低者 ' + finalLevel
-      : '闸门：两侧均需 ≥100 有效手才开闸';
-    const head = finalLevel
-      ? '<div class="rating-main"><span class="rating-level ' + (confidence === 'provisional' ? 'provisional' : '') + '">' + finalLevel + '</span>' +
-        '<span class="rating-meta">' + lv.name + ' · ≈ ' + lv.ai + '<br>R ' + qualified.map(s => s.R).reduce((a, b) => Math.min(a, b)) +
-        ' · ' + totalCore + ' 有效手 / ' + totalGames + ' 局' + (qualified.length === 1 ? '（仅执' + (qualified[0].side === 'B' ? '黑' : '白') + '）' : '') +
-        (confidence === 'evaluating' ? ' · 评估中 ' + Math.min(99, Math.round(100 * totalCore / 200)) + '%' : '') + '</span></div>'
-      : '<div class="rating-empty">等级评估中：' + totalCore + '/200 有效手，' + totalGames + '/8 局。</div>';
-    box.innerHTML = head +
-      '<div class="rating-side"><b>' + sideText(B) + '</b><b>' + sideText(W) + '</b></div>' +
+    // 归档顺序：样本局数多的在前，便于快速看到常分析的对象。
+    players.sort((a, b) => (b.games.length - a.games.length) || (ratingPlayerStats(b).R - ratingPlayerStats(a).R));
+    const lastKey = localStorage.getItem('qj_rating_player');
+    let active = players.find(p => p.name.toLowerCase() === String(lastKey || '').toLowerCase()) || players[0];
+    const nameOf = p => (p.cn && p.cn !== p.name) ? p.cn + '（' + p.name + '）' : p.name;
+    const tabs = '<div class="rating-players"><span class="rp-tabs-label">已归档棋手</span>' +
+      players.map(p => {
+        const s = ratingPlayerStats(p);
+        const selected = p === active ? ' selected' : '';
+        return '<button type="button" class="rp-tab' + selected + '" data-player="' + esc(p.name) + '">' +
+          esc(p.cn || p.name) + '<small>' + s.games + ' 局 · R' + s.R + '</small></button>';
+      }).join('') + '</div>';
+    const s = ratingPlayerStats(active);
+    const qualified = ratingQualified(s);
+    const stable = (active.level && active.level.level) || s.level;
+    const lv = RATING_LEVELS.find(l => l.key === stable);
+    const head = qualified
+      ? '<div class="rating-main"><span class="rating-level ' + (s.confidence === 'provisional' ? 'provisional' : '') + '">' + stable + '</span>' +
+        '<span class="rating-meta">' + esc(nameOf(active)) + '<br>' + (lv ? lv.name + ' · ≈ ' + lv.ai : '') +
+        '<br>R ' + s.R + ' · ' + s.nCore + ' 有效手 / ' + s.games + ' 局</span></div>'
+      : '<div class="rating-empty">' + esc(nameOf(active)) + '：等级评估中 ' + s.nCore + '/100 有效手，' + s.games + ' 局。</div>';
+    const gateText = qualified
+      ? '闸门：R→' + s.rLevel + ' · 一选命中→' + s.keyLevel + ' · 取低者 ' + stable
+      : '闸门：每名棋手需 ≥100 有效手且 ≥8 局才开闸';
+    const body = head +
+      ratingProgressHtml(famName, s.nCore, s.games) +
+      '<div class="rating-side"><b>执黑 ' + s.blackGames + ' 局</b><b>执白 ' + s.whiteGames + ' 局</b></div>' +
       '<div class="rating-gate">' + gateText + '</div>' +
-      '<div class="rating-dims"><span>稳定：好手 ' + Math.round((B.goodRate + W.goodRate) / 2 * 100) + '% · P90 ' + ((B.P90 + W.P90) / 2).toFixed(2) + '</span>' +
-      '<span>下限：败着/百手 ' + ((B.blunderPer100 || 0) + (W.blunderPer100 || 0)).toFixed(1) + ' · 漏防 ' + ((B.missDefense || 0) + (W.missDefense || 0)) + '</span>' +
-      '<span>上限：key ' + Math.round((B.keyRate + W.keyRate) / 2 * 100) + '% · 战术 ' + Math.round((B.tacticRate || 0) * 100) + '%</span></div>' +
-      '<div class="rating-note">R = 3200 − 3200 × ASL_w^0.55（锚定 RenjuNet WHR 分段），分阶段等权统计并按周 0.98 衰减；等级取 R 与一选命中率两闸门的低者，变更需连续两次同档且越阈 30 分。分级口径 v12（好手稀缺化：仅极佳+优秀计入好手率；挡冲4、成五、局末死水全部完全不计分、从所有分母剔除，既不加分也不减分；盘末死水从终局倒推、延续到收官的惰性段才不计分、中盘相持保留；固定黑方视角胜率；分阶段等权，噪声地板 4%）；样本会记录当时的线程/哈希，不同算力设置之间仅作近似比较。</div>';
+      '<div class="rating-dims"><span>稳定：好手 ' + Math.round(s.goodRate * 100) + '% · P90 ' + s.P90.toFixed(2) + '</span>' +
+      '<span>下限：败着/百手 ' + s.blunderPer100.toFixed(1) + ' · 漏防 ' + s.missDefense.toFixed(1) + '</span>' +
+      '<span>上限：key ' + Math.round(s.keyRate * 100) + '% · 战术 ' + Math.round(s.tacticRate * 100) + '%</span></div>' +
+      '<details class="rating-note-detail"><summary>口径说明（展开）</summary><div class="rating-note">每名棋手独立建档：其执黑、执白的评级对局合并统计，不同棋手互不混算；未填姓名的棋谱不计入。R = 3200 − 3200 × ASL_w^0.55 - 100，分阶段等权并按周 0.98 衰减；一选闸门：≥60% 不封顶，50% 封顶 3000，40% 封顶 2900，30% 封顶 2700，20% 封顶 2450，12% 封顶 2200，其余封顶 1950；漏防每手 -40、错杀每手 -20、合计最多 -150；最终下限 1000、上限 3200。等级取 R 与一选命中率两闸门的低者，变更需连续两次同档且越阈 30 分。单局有效手 ≥3 才计入档案（与单局评分门槛一致）；长期等级需该棋手 ≥100 有效手且 ≥8 局。v18 三阶段（开局前 15 手 / 中盘 / 尾盘）分开评分并等权综合，尾盘执行手重新纳入。评级档统一单线程 + 256MB + 每手 300K 纯节点（不下发时间截止）+ 每手清哈希；协议 v18，样本记录 gameId / 协议 / 构建 / 实际参数。</div></details>';
+    box.innerHTML = nameBar + tabs + body;
+    bindRatingNameInputs(family);
+    box.querySelectorAll('.rp-tab').forEach(btn => {
+      if (btn.dataset.bound) return;
+      btn.dataset.bound = '1';
+      btn.addEventListener('click', () => {
+        localStorage.setItem('qj_rating_player', btn.dataset.player || '');
+        renderRating();
+      });
+    });
+  }
+  function renderDeepRating() {
+    const box = $('#deep-summary'); if (!box) return;
+    const sel = $('#rating-family');
+    const defaultFamily = ratingFamilyOf(insightRuleKey);
+    const family = sel ? sel.value : defaultFamily;
+    const lib = activeDeepLibrary();
+    const d = deepScoreLibrary(family, lib);
+    const famName = deepFamilyName(family);
+    const libs = (loadDeepLibStore()[ratingOwner()] || {}).libs || [];
+    const libOptions = libs.map(l => '<option value="' + esc(l.id) + '"' + (l.id === lib.id ? ' selected' : '') + '>' +
+      esc(l.name) + '（' + l.games.length + ' 局）</option>').join('');
+    const libBar = '<div class="deep-lib-bar"><label>深度分析库 <select id="deep-library-select">' + libOptions +
+      '</select></label><button class="ghost-btn" id="deep-lib-new" title="新建并命名个人深度分析库">新建库</button>' +
+      '<button class="ghost-btn" id="deep-lib-rename" title="重命名当前分析库">改名</button>' +
+      '<button class="ghost-btn" id="deep-lib-delete" title="删除当前分析库">删除</button></div>';
+    const head = '<div class="deep-head"><b>深度分析</b><span>个人库 · ' + famName + ' · ' + esc(lib.name) + '</span></div>';
+    const sampleNote = '<div class="deep-sample">当前库 <b>' + d.totalGames + '</b> 局「' + famName + '」样本' +
+      '（手动导入，每库上限 ' + DEEP_MAX_GAMES + ' 局）</div>';
+    let body = '';
+    if (!d.final) {
+      const bGames = d.B.ready ? d.B.nGames : 0, wGames = d.W.ready ? d.W.nGames : 0;
+      const need = Math.max(0, DEEP_MIN_GAMES - Math.max(bGames, wGames));
+      body = '<div class="deep-empty">深度分析需要同一侧至少 ' + DEEP_MIN_GAMES + ' 局有效样本。' +
+        (need > 0 ? '还差 ' + need + ' 局；' : '') +
+        '分析棋谱后点「导入当前棋局」把结果加入本库（单局有效手 ≥ ' + (DEEP_MIN_HANDS * 2) + '）。</div>';
+    } else {
+      const f = d.final;
+      const sideLabel = f === d.B ? '执黑' : '执白';
+      const narrowPct = f.singleGap ? Math.max(0, Math.round((1 - f.gap / f.singleGap) * 100)) : 0;
+      const sideRow = s => s.ready
+        ? '<div class="deep-side-row"><span>' + (s === d.B ? '黑' : '白') + '</span><b>' + s.level + ' · ' +
+          (s.R === null ? 'R ' + s.lo + '–' + s.hi + '（区间）' : 'R ' + s.R) +
+          '</b><span>' + s.nGames + ' 局 / ' + s.nHands + ' 手 · ASL_w ' + s.aslW.toFixed(3) +
+          ' · 一选 ' + Math.round(s.keyRate * 100) + '%' + (s.nOutlier ? ' · 剔除 ' + s.nOutlier + ' 局离群' : '') + '</span></div>'
+        : '<div class="deep-side-row muted"><span>' + (s === d.B ? '黑' : '白') + '</span><span>样本不足（' + (s.count || 0) + '/' + DEEP_MIN_GAMES + ' 局）</span></div>';
+      body = '<div class="deep-result"><span class="deep-level">' + f.level + '</span>' +
+        '<div class="deep-score"><b>' + (f.R === null ? f.lo + '–' + f.hi : f.R) + '</b>' +
+        '<span>' + (f.provisional ? '仅区间（合并有效手 <20，不给点估计）' : 'R ' + f.lo + '–' + f.hi + '（±' + f.gap + '）') + '</span>' +
+        '<span>' + f.band.name + ' · ' + sideLabel + '样本（取较弱侧）</span></div></div>' +
+        '<div class="deep-precision">合并 ' + f.nGames + ' 局 / ' + f.nHands + ' 有效手，置信区间 ±' + f.gap +
+        (narrowPct > 0 ? '，较单局平均（±' + f.singleGap + '）收窄约 ' + narrowPct + '%' : '') + '。</div>' +
+        '<div class="deep-sides">' + sideRow(d.B) + sideRow(d.W) + '</div>';
+    }
+    const libGames = (lib.games || []).filter(g => (g.family || ratingFamilyOf(g.rule || 'freestyle')) === family);
+    const gameRows = libGames.map(g => {
+      const b = deepGameSideStats(g, 'B'), w = deepGameSideStats(g, 'W');
+      const outlier = d.final && d.final.perGame.some(p => p.date === g.date && p.outlier);
+      return '<span class="deep-game' + (outlier ? ' outlier' : '') + '">' + esc(deepGameLabel(g)) +
+        ' · ' + esc(g.date || '') + ' · B' + (b ? b.n : 0) + '/W' + (w ? w.n : 0) +
+        ' <button class="deep-game-remove" data-fp="' + esc(g.fp) + '" title="移出本库">×</button></span>';
+    }).join('');
+    const gameList = libGames.length ? '<div class="deep-games">' + gameRows + '</div>' : '';
+    const note = '<div class="deep-note">深度分析把本库多局的可评级逐手合并后按同一口径重新统计：开局/中盘/残局固定 ' +
+      '20%/50%/30% 等权（在合并后的大数据集上重新平衡），判据与当前版本完全一致；区间由手数与局间波动共同决定，' +
+      '离群局（ASL_w 偏离中位数超过 2.5 倍 MAD）自动剔除。≥' + DEEP_MIN_GAMES + ' 局才出结果，不与 1 局样本直接比较。' +
+      '样本仅存于本机浏览器，按登录用户隔离；不同库互不混用。</div>';
+    const actions = '<div class="deep-actions"><button class="btn btn-secondary" id="deep-import">导入当前棋局</button>' +
+      '<button class="btn btn-secondary" id="deep-export-pdf">导出库 PDF</button>' +
+      '<button class="btn btn-secondary" id="deep-clear">清空本库样本</button></div>';
+    box.innerHTML = libBar + head + sampleNote + body + gameList + note + actions;
+
+    const libSel = $('#deep-library-select');
+    if (libSel) libSel.onchange = () => {
+      const r = setActiveDeepLibrary(libSel.value);
+      if (!r.ok) { toast(r.reason); renderDeepRating(); return; }
+      toast('已切换到「' + (libs.find(l => l.id === libSel.value) || {}).name + '」');
+      renderDeepRating();
+    };
+    const newBtn = $('#deep-lib-new');
+    if (newBtn) newBtn.onclick = () => {
+      const name = window.prompt('新建深度分析库名称（最多 24 字）', '我的深度分析库');
+      if (name === null) return;
+      const r = createDeepLibrary(name);
+      if (!r.ok) { toast(r.reason); return; }
+      toast('已建立「' + r.lib.name + '」'); renderDeepRating();
+    };
+    const renameBtn = $('#deep-lib-rename');
+    if (renameBtn) renameBtn.onclick = () => {
+      const name = window.prompt('重命名深度分析库（最多 24 字）', lib.name);
+      if (name === null) return;
+      const r = renameDeepLibrary(lib.id, name);
+      if (!r.ok) { toast(r.reason); return; }
+      toast('已改名为「' + r.lib.name + '」'); renderDeepRating();
+    };
+    const delBtn = $('#deep-lib-delete');
+    if (delBtn) delBtn.onclick = () => {
+      if (!window.confirm('删除分析库「' + lib.name + '」？库内 ' + lib.games.length + ' 局样本将一并删除，无法恢复。')) return;
+      const r = deleteDeepLibrary(lib.id);
+      if (!r.ok) { toast(r.reason); return; }
+      toast('已删除「' + r.name + '」'); renderDeepRating();
+    };
+    const importBtn = $('#deep-import');
+    if (importBtn) importBtn.onclick = () => {
+      const r = commitDeepSample(analyzeInsight(), lib);
+      toast(r.ok ? '已导入「' + r.name + '」：' + deepGameLabel(r.game) : r.reason);
+      if (r.ok) renderDeepRating();
+    };
+    const exportBtn = $('#deep-export-pdf');
+    if (exportBtn) exportBtn.onclick = () => exportDeepLibraryPDF(lib, family, d);
+    const clear = $('#deep-clear');
+    if (clear) clear.onclick = () => {
+      if (!window.confirm('清空「' + lib.name + '」内的 ' + lib.games.length + ' 局样本？无法恢复。')) return;
+      const r = clearDeepLibrary(lib.id);
+      if (!r.ok) { toast(r.reason); return; }
+      toast('已清空「' + r.name + '」深度分析样本'); renderDeepRating();
+    };
+    box.querySelectorAll('.deep-game-remove').forEach(btn => {
+      btn.onclick = () => {
+        const r = removeDeepSample(lib.id, btn.dataset.fp);
+        if (!r.ok) { toast(r.reason); return; }
+        toast('已从本库移出该棋局'); renderDeepRating();
+      };
+    });
+  }
+
+  // 结果页必须标明本次分析实际采用的规则；否则用户按「无禁手」下完，
+  // 却看到按有禁手口径生成的漏防/禁手提示，会误以为规则被偷偷改了。
+  function updateInsightRuleBadge() {
+    const el = $('#insight-used-rule'); if (!el) return;
+    const rule = insightAnalyzedRule || insightRuleKey;
+    const name = (G.RULE_MAP[rule] || {}).name || rule;
+    const withForbidden = rule === 'forbidden' || isRenjuInsightRule(rule);
+    const mismatch = !!(game && game.rule && game.rule !== rule);
+    el.textContent = '本次规则：' + name + (withForbidden ? ' · 黑方有禁手' : ' · 无禁手限制') +
+      (mismatch ? ' · 与当前对局不同' : '');
+    el.classList.toggle('mismatch', mismatch);
+  }
+  // 分析期间每手都触发一次全量重算（analyzeInsight）+ 整张逐手列表重建，
+  // 200 手就是 O(n²)，快速预览下会明显卡顿。分析中把重绘压到约 1.2 秒一次并保证尾帧不丢；
+  // scan-done 与任何用户操作仍然即时全量重绘。
+  let insightRenderAt = 0, insightRenderSkipped = false, insightRenderTimer = null;
+  function insightRenderThrottled() {
+    const now = Date.now();
+    if (now - insightRenderAt >= 1200) {
+      insightRenderAt = now; insightRenderSkipped = false;
+      if (insightRenderTimer) { clearTimeout(insightRenderTimer); insightRenderTimer = null; }
+      insightRender();
+      return;
+    }
+    insightRenderSkipped = true;
+    if (insightRenderTimer) return;
+    insightRenderTimer = setTimeout(() => {
+      insightRenderTimer = null;
+      if (!insightRenderSkipped) return;
+      insightRenderSkipped = false; insightRenderAt = Date.now();
+      insightRender();
+    }, 1200 - (now - insightRenderAt));
   }
 
   function insightRender(opts) {
+    updateInsightRuleBadge();
     const scrollList = !!(opts && opts.scrollList);
     const pos = insightPos, total = insightMoves.length;
     const fake = insightFakeState(pos);
     drawBoard($('#insight-board'), fake, { insight: true });
     $('#insight-pos').textContent = pos + ' / ' + total;
+    const pvMeta = $('#insight-pv-meta');
+    if (pvMeta) pvMeta.textContent = pos > 0 ? ('第 ' + pos + ' 手后引擎一选') : '引擎一选主变化';
+    const analysisNow = analyzeInsight();
+    renderInsightTerminal(analysisNow);
+    renderInsightMoveDetail(analysisNow);
+    renderInsightPerformance(analysisNow);
+    const turnPoints = insightTurnPointSet(analysisNow);
+    const mistakeSet = insightMistakeSet(analysisNow);
 
     // 当前局面评估：走完 pos 手后，轮到的一方就是当前视角。
     const row = pos > 0 ? insightRows[pos - 1] : null;
@@ -2896,73 +8217,95 @@
     // 评估缺失时显示占位符，绝不能把 null 伪装成 50% 均势。
     $('#insight-eval-big').textContent = opening ? '—' : (missing ? '…' : pct + '%');
     $('#insight-eval-big').style.color = (opening || missing) ? 'var(--muted)' : (pct > 55 ? '#22272e' : (pct < 45 ? '#9a958a' : 'var(--ink)'));
-    $('#insight-eval-side').textContent = opening ? '开局不计分' : ('黑方胜率 · 轮到' + view.sideName);
+    $('#insight-eval-side').textContent = opening ? '开局不计分' : ('引擎绝对胜率 · 轮到' + view.sideName);
     $('#insight-eval-sub').textContent = opening ? '连珠前 5 手不统计胜率'
-      : (missing ? '等待评估' : '黑方 ' + pct + '% · 白方 ' + (100 - pct) + '%');
+      : (missing ? '等待评估' : (row && row.mate ? '引擎判杀 · ' : '') + '黑方 ' + pct + '% · 白方 ' + (100 - pct) + '%');
     $('#insight-eval-fill').style.left = (opening || missing) ? '50%' : (Math.min(50, pct) + '%');
     $('#insight-eval-fill').style.width = (opening || missing) ? '0%' : (Math.abs(pct - 50) + '%');
     $('#insight-eval-fill').style.background = pct >= 50 ? '#22272e' : '#b7b2a8';
     $('#insight-legend-left').textContent = '白方优势';
     $('#insight-legend-right').textContent = '黑方优势';
-    $('#insight-eval-depth').textContent = row ? ('深度 ' + row.depth) : '深度 —';
+    $('#insight-eval-depth').textContent = row ? ('深度 ' + row.depth + (row.seldepth ? '/' + row.seldepth : '')) : '深度 —';
     // 同时显示 Rapfi 原始 EVAL，便于直接核对胜率换算是否一致。
-    const evalText = row && row.eval ? ('EVAL ' + row.eval + ' · ') : '';
+    const evalText = row && row.eval ? ('EVAL（行棋方视角）' + row.eval + ' · ') : '';
     $('#insight-eval-nodes').textContent = row ? (evalText + '节点 ' + (row.nodes ? (row.nodes / 1000).toFixed(1) + 'K' : '—')) : '节点 —';
-    // 诊断：显示引擎实际收到的局面与原始输出，便于核对 50% 是否来自引擎本身。
-    const diagEl = $('#insight-diag');
-    if (diagEl && row && row.diag) {
-      diagEl.style.display = 'block';
-      diagEl.textContent = 'BOARD ' + row.diag.board + '\n' + row.diag.raw.join('\n');
-    }
+    const perfEl = $('#insight-eval-perf');
+    if (perfEl) perfEl.textContent = row
+      ? ('速度 ' + (row.nps ? (row.nps / 1000).toFixed(0) + 'K/s' : '—') + ' · 哈希 ' + (row.hashMb || insightOptions?.hashMb || '—') + 'MB')
+      : '速度 — · 哈希 —';
+    // 引擎原始输出（BOARD / INFO NODES 等）仅保留在 worker 诊断数据里，不再暴露到界面。
 
-    // PV 主变化
+    // PV 主变化：区分「正在分析 / 完成但无推荐 / 不计分局 / 尚未开始」，
+    // 避免进度已满 55/55 还显示「分析进行中」这种自相矛盾的文案。
     const pvBox = $('#insight-pv');
+    const evalMissingNow = row && row.blackWin === null && (!row.eval || row.eval === '');
     if (row && row.pv && row.pv.length) {
-      pvBox.innerHTML = '<b>推荐变化</b>　' + row.pv.map(p => G.coord(p.x, p.y)).join(' → ');
+      const coords = row.pv.map(p => G.coord(p.x, p.y));
+      const shown = coords.slice(0, 9);
+      pvBox.innerHTML = shown.map(c => '<span class="pv-chip">' + esc(c) + '</span>').join('<span class="pv-arrow">→</span>') +
+        (coords.length > shown.length ? '<span class="pv-more">共 ' + coords.length + ' 手</span>' : '');
     } else if (row && row.best) {
       pvBox.innerHTML = '<b>推荐着法</b>　' + G.coord(row.best.x, row.best.y);
-    } else {
+    } else if (insightBusy || !row) {
       pvBox.textContent = '分析进行中，稍后显示引擎推荐变化。';
+    } else if (evalMissingNow) {
+      pvBox.textContent = '本手评估缺失，无引擎推荐。可加大「每手思考」时间后重新分析。';
+    } else if (row.counted === false || row.opening) {
+      pvBox.textContent = '本手不计胜率（开局定式 / 强制手），无引擎推荐。';
+    } else {
+      pvBox.textContent = '本手引擎未给出推荐变化。';
     }
 
-    // 逐手列表
+    // 逐手列表（支持「只看失误」筛选；转折点与一句话归因都带手数，可直接点回棋盘）
     const list = $('#insight-move-list');
+    const entries = insightMoves.map((mv, i) => ({ mv: mv, i: i, ply: i + 1 }))
+      .filter(e => !insightOnlyMistakes || mistakeSet.has(e.ply));
     if (!insightMoves.length) { list.innerHTML = '<div class="move-empty">暂无棋谱</div>'; }
+    else if (!entries.length) { list.innerHTML = '<div class="move-empty">没有失误手。可关闭「只看失误」查看全部着法。</div>'; }
     else {
-      list.innerHTML = insightMoves.map((mv, i) => {
-        const ply = i + 1, r = insightRows[i];
+      list.innerHTML = entries.map(({ mv, i, ply }) => {
+        const r = insightRows[i];
         const view = insightPerspective(r, ply);
         const opening = !!(r && r.opening);
-        // 逐手胜率固定黑方视角，与曲线/评估卡一致，不再随轮到方翻转。
-        const w = view.blackWin === null ? null : Math.round(view.blackWin * 100);
+        // 逐手按「下这一手的一方」视角显示胜率（行棋方视角）。
+        // moverBlack 与 view.sideBlack（走完这手后轮到谁）恰好相反，别混用：
+        // short 仍按 sideBlack 显示「轮X」，胜率则按行棋方 moverBlack 换算。
+        // 曲线与评估卡继续固定黑方视角，不受此处影响。
+        const moverBlack = (i % 2 === 0);
+        const moverWin = view.blackWin === null ? null : (moverBlack ? view.blackWin : 1 - view.blackWin);
+        const w = moverWin === null ? null : Math.round(moverWin * 100);
         const short = view.sideBlack ? '黑' : '白';
         const cls = opening ? 'mid opening' : (w === null ? 'mid' : (w >= 55 ? 'good' : (w <= 45 ? 'bad' : 'mid')));
         const label = opening ? '开局' : (w === null ? '…' : w + '%');
         const grade = insightGradeOf(ply);
-        const analysis = analyzeInsight();
-        const meta = analysis && analysis.moves[i];
+        const meta = analysisNow && analysisNow.moves[i];
         const deadWater = !!(meta && meta.deadWater);
-        // v12：挡冲4/成五/局末死水都是无难度手，完全不计分，逐手一览统一显示「略」。
-        const noScore = !!(meta && !meta.counted && (meta.deadWater || meta.forced || meta.trivialWin));
+        // v14：挡冲4/成五/局末死水/多解一选都是无难度手，完全不计分，逐手一览统一显示「略」。
+        const noScore = !!(meta && !meta.counted && (meta.deadWater || meta.flat || meta.forced || meta.trivialWin));
         const gradeLabel = noScore ? '略' : (grade ? INSIGHT_GRADES[grade.key].short : '—');
         const gradeTitle = noScore
           ? ('不计分 · ' + (meta.countReason || '无难度手') + '（既不加分也不减分，不影响好手率与等级）')
+          : (meta && meta.evalMissing
+            ? '本手引擎未给出评估，不计棋力（可加大每手思考时间后重新分析）'
           : (grade
             ? (INSIGHT_GRADES[grade.key].label + ' · L=' + grade.L.toFixed(3) +
                ' · 一选 ' + Math.round(grade.wAfterBest * 100) + '% → 实战 ' + Math.round(grade.wAfterPlayed * 100) + '%' +
                (grade.rank > 1 && grade.rank < 99 ? ' · 第 ' + grade.rank + ' 选' : '') +
                (grade.note ? ' · ' + grade.note : '') +
                (meta && !meta.counted ? '（不计统计：' + (meta.countReason || (meta.inBook ? '定式期' : (meta.forbidden ? '禁手' : '已分胜负'))) + '）' : ''))
-            : (meta && meta.evalMissing ? '等待评估，不计棋力' : '定式期/等待评估，不计棋力'));
+            : (meta && meta.evalMissing ? '等待评估，不计棋力' : '定式期/等待评估，不计棋力')));
         const title = opening ? '连珠开局，前 5 手不计胜率'
-          : (w === null ? '等待评估' : ('第 ' + ply + ' 手后 · 黑方胜率 ' + w + '% · 轮到' + short + '方'));
+          : (w === null ? '等待评估' : ('第 ' + ply + ' 手 · ' + (moverBlack ? '黑方' : '白方') + '落子后行棋方胜率 ' + w + '% · 轮到' + short + '方'));
         const truncated = meta && (meta.countReason === '终局化后手数' || deadWater);
+        const reason = insightMoveReason(meta, mv, ply);
         return '<div class="im-row' + (ply === pos ? ' active' : '') + (truncated ? ' truncated' : '') + '" data-ply="' + ply + '">' +
           '<span class="im-no">' + ply + '.</span><span class="im-stone ' + (i % 2 === 0 ? 'b' : 'w') + '"></span>' +
           '<span class="im-coord">' + G.coord(mv.x, mv.y) + '</span>' +
           '<span class="im-turn ' + (view.sideBlack ? 'b' : 'w') + '" title="' + title + '">轮' + short + '</span>' +
-          '<span class="im-grade ' + (grade ? grade.key : '') + '" title="' + gradeTitle + '">' + gradeLabel + '</span>' +
-          '<span class="im-win ' + cls + '" title="' + title + '">' + label + '</span></div>';
+          '<span class="im-grade ' + (grade ? grade.key : '') + '" title="' + esc(gradeTitle) + '">' + gradeLabel +
+            (turnPoints.has(ply) ? '<i class="turn-dot" title="本局转折点">转</i>' : '') + '</span>' +
+          '<span class="im-win ' + cls + '" title="' + title + '">' + label + '</span>' +
+          (reason ? '<span class="im-reason" data-ply="' + ply + '">· ' + esc(reason) + '</span>' : '') + '</div>';
       }).join('');
       $$('.im-row').forEach(el => el.onclick = () => { insightPos = Number(el.dataset.ply); insightRender({ scrollList: true }); });
       // 仅在用户主动点击列表项/导航按钮时才滚动，且只滚动列表容器内部，
@@ -2979,6 +8322,7 @@
     }
     insightRenderGrades();
     renderRating();
+    renderDeepRating();
     insightDrawCurve();
   }
 
@@ -2988,19 +8332,41 @@
   const PDF_FONT = '"PingFang SC","Microsoft YaHei","Hiragino Sans GB",system-ui,sans-serif';
 
   function pdfWrap(ctx, text, maxW) {
+    const limit = Math.max(24, Number(maxW) || 240);
     const paras = String(text == null ? '' : text).split('\n');
     const out = [];
+    // 超过列宽的 ASCII 串（棋谱代码 / 长文件名等）必须按字符硬切，不能整块画出去。
+    const splitLong = tk => {
+      const parts = [];
+      let cur = '';
+      for (const ch of tk) {
+        if (cur && ctx.measureText(cur + ch).width > limit) {
+          parts.push(cur);
+          cur = ch;
+        } else {
+          cur += ch;
+        }
+      }
+      if (cur) parts.push(cur);
+      return parts.length ? parts : [tk];
+    };
     paras.forEach(p => {
       if (!p) { out.push(''); return; }
       const tokens = p.match(/[\u3400-\u9FFF]|[A-Za-z0-9_@.\-+/:%]+|\s+|[^\s]/g) || [p];
       let line = '';
       tokens.forEach(tk => {
-        if (line && ctx.measureText(line + tk).width > maxW) {
-          out.push(line.replace(/\s+$/, ''));
-          line = /^\s+$/.test(tk) ? '' : tk;
-        } else {
-          line += tk;
+        if (/^\s+$/.test(tk)) {
+          if (line && ctx.measureText(line + tk).width <= limit) line += tk;
+          return;
         }
+        const parts = ctx.measureText(tk).width > limit ? splitLong(tk) : [tk];
+        parts.forEach(part => {
+          if (line && ctx.measureText(line + part).width > limit) {
+            out.push(line.replace(/\s+$/, ''));
+            line = '';
+          }
+          line += part;
+        });
       });
       out.push(line.replace(/\s+$/, ''));
     });
@@ -3014,15 +8380,142 @@
     return arr;
   }
 
-  // 把每页 JPEG 包成标准 PDF：Catalog / Pages / Page / Image XObject / Content。
-  function pdfBuildDocument(pages, pageW, pageH) {
+  // 对照 Meter Gomoku 复盘报告补齐的展示板块：本局摘要 / 棋风画像 / 全局走势 /
+  // 关键时刻 / 双方表现与建议。全部从现有逐手分析 a.moves 派生，只做呈现：
+  // 绝不改评级口径，胜率仍是引擎绝对胜率，曲线仍固定黑方视角。
+  function pdfReportSections(d) {
+    const a = d && d.a, moves = a && Array.isArray(a.moves) ? a.moves : [];
+    const num = v => (typeof v === 'number' && isFinite(v));
+    const pct = v => num(v) ? Math.round(v * 100) + '%' : '—';
+    // m.wAfterPlayed 是行棋方视角；换算成黑方视角（与曲线/页面评估卡同源）。
+    const blackWin = m => {
+      if (!m || !num(m.wAfterPlayed)) return null;
+      const v = m.wAfterPlayed;
+      return m.side === 'W' ? 1 - v : v;
+    };
+    const validWins = [];
+    moves.forEach((m, i) => { const w = blackWin(m); if (w !== null) validWins.push({ ply: i + 1, w: w }); });
+
+    // ① 本局摘要：规则 / 结果 / 当前黑方胜率 / 领先易手 / 波动区间。
+    let leadChanges = 0, prevSide = null;
+    validWins.forEach(r => {
+      const side = r.w > 0.5 ? 'B' : (r.w < 0.5 ? 'W' : null);
+      if (side && prevSide && side !== prevSide) leadChanges++;
+      if (side) prevSide = side;
+    });
+    const ws = validWins.map(r => r.w);
+    const lo = ws.length ? Math.min.apply(null, ws) : null;
+    const hi = ws.length ? Math.max.apply(null, ws) : null;
+    const last = validWins.length ? validWins[validWins.length - 1] : null;
+    const result = a && a.terminalPly
+      ? ('第 ' + a.terminalPly + ' 手 ' + (a.terminalWinner || '终局'))
+      : (moves.length ? '下至第 ' + moves.length + ' 手未分胜负' : '—');
+    const favourite = !last ? '—'
+      : (last.w > 0.55 ? '黑方更被看好' : (last.w < 0.45 ? '白方更被看好' : '双方大致均势'));
+    const summary = [
+      '规则：' + (d.ruleName || '—') + '　结果：' + result + '　当前黑方胜率 ' + pct(last && last.w) + '，' + favourite + '。',
+      '全局领先易手 ' + leadChanges + ' 次；黑方胜率在 ' + pct(lo) + ' 至 ' + pct(hi) + ' 之间波动。'
+    ];
+
+    // ② 全局走势：按洞察页实际三阶段边界统计阶段初/末黑方胜率与阶段评述。
+    const pi = (a && a.phaseInfo) || {};
+    const total = moves.length;
+    const openingEnd = num(pi.openingEnd) ? Math.max(0, Math.min(pi.openingEnd, total)) : Math.min(15, total);
+    const endgameStart = num(pi.endgameStart) ? Math.max(openingEnd + 1, Math.min(pi.endgameStart, total + 1)) : total + 1;
+    const ranges = [
+      { key: 'opening', name: '开局', from: 1, to: openingEnd, range: '第 1–' + openingEnd + ' 手' },
+      { key: 'main', name: '中盘', from: openingEnd + 1, to: endgameStart - 1, range: '第 ' + (openingEnd + 1) + '–' + (endgameStart - 1) + ' 手' },
+      { key: 'endgame', name: '尾盘', from: endgameStart, to: total, range: '第 ' + endgameStart + '–' + total + ' 手' }
+    ];
+    const trendRows = [];
+    ranges.forEach(r => {
+      if (r.from > r.to) return;
+      const first = blackWin(moves[r.from - 1]), final = blackWin(moves[r.to - 1]);
+      if (first === null && final === null) return;
+      const delta = (num(first) && num(final)) ? final - first : 0;
+      const comment = delta > 0.04 ? '黑方扩大优势' : (delta < -0.04 ? '白方扩大优势' : '双方基本均衡');
+      // 阶段内最大波动手（相邻黑方胜率差绝对值最大），给一句可定位的说明。
+      let swingPly = null, swing = 0;
+      for (let i = r.from; i <= r.to; i++) {
+        const p = i > 1 ? blackWin(moves[i - 2]) : 0.5, q = blackWin(moves[i - 1]);
+        if (!num(p) || !num(q)) continue;
+        const diff = Math.abs(q - p);
+        if (diff > swing) { swing = diff; swingPly = i; }
+      }
+      const swingNote = swingPly && swing >= 0.05
+        ? '　本阶段最大波动在第 ' + swingPly + ' 手（' + (moves[swingPly - 1].point || '—') + '，' + pct(swing) + '）'
+        : '';
+      trendRows.push({ cells: [r.name, r.range, pct(first), pct(final), comment + swingNote] });
+    });
+    if (!trendRows.length) trendRows.push({ cells: ['—', '—', '—', '—', '暂无可用阶段数据'] });
+
+    // ③ 关键时刻：按胜率损失 L 排序取前 6 手，最佳→实战均为行棋方视角。
+    const gradeName = k => (k && d.gradeLabels && d.gradeLabels[k]) || k || '—';
+    const keyMoves = moves.map((m, i) => Object.assign({}, m, { _ply: i + 1 }))
+      .filter(m => m && num(m.L) && m.counted !== false)
+      .sort((x, y) => y.L - x.L).slice(0, 6);
+    const keyRows = keyMoves.map(m => {
+      const side = m.side === 'W' ? '白方' : '黑方';
+      const line = Array.isArray(m.bestLine) ? m.bestLine : [];
+      const rec = line.length ? line[0] : '—';
+      const loss = pct(m.L);
+      const levels = { blunder: '败着', mistake: '失误', imprecise: '不准确', good: '良好', great: '优秀', excellent: '极佳' };
+      const grade = levels[m.key] || gradeName(m.key);
+      const tone = m.key === 'blunder' ? '严重的败着，胜率损失很大，局面因此急转直下。'
+        : m.key === 'mistake' ? '明显的失误，让对手获得了可观的胜率回报。'
+        : m.key === 'imprecise' ? '略有偏差，没有抓住更好的选择，优势被削弱。'
+        : '本手对走势影响较大，值得单独复盘。';
+      const phaseName = m.phase === 'opening' ? '开局' : (m.phase === 'endgame' ? '收官' : '中盘');
+      return {
+        cells: [
+          '第 ' + m._ply + ' 手 · ' + side + ' ' + (m.point || '—') + ' · ' + grade + '（胜率损失 ' + loss + '）',
+          '最佳着胜率 ' + pct(m.wAfterBest) + ' → 实战 ' + pct(m.wAfterPlayed) + '（行棋方视角）；引擎推荐 ' + rec + '。',
+          tone + phaseName + '阶段每一步都关系到最终走向。',
+          '引擎线路：' + (line.length ? line.slice(0, 8).join(' ') : '—')
+        ]
+      };
+    });
+    if (!keyRows.length) keyRows.push({ cells: ['暂无关键时刻', '—', '分析完成后按胜率损失列出最值得复盘的 6 手。', '—'] });
+
+    // ④ 双方表现与建议：亮点、单步最大损失、改进建议。
+    const advice = [];
+    ['B', 'W'].forEach(side => {
+      const name = side === 'B' ? '黑方' : '白方';
+      const s = side === 'B' ? a.B : a.W;
+      const mine = moves.map((m, i) => ({ m: m, ply: i + 1 })).filter(x => x.m && x.m.side === side);
+      const top = mine.filter(x => num(x.m.L) && x.m.counted !== false)
+        .sort((x, y) => y.m.L - x.m.L)[0];
+      const good = s && s.goodRate !== undefined ? Math.round(s.goodRate * 100) + '%' : '—';
+      const core = s && s.nCore !== undefined ? s.nCore + ' 手' : '—';
+      const asl = s && num(s.ASLw) ? s.ASLw.toFixed(3) : '—';
+      const great = s && s.gradeDist ? (s.gradeDist.excellent || 0) + (s.gradeDist.great || 0) : null;
+      const high = s && num(s.keyRate) && s.keyRate >= 0.5;
+      const line1 = name + '好手率 ' + good + '，有效评分手 ' + core + '，ASL_w ' + asl + '。';
+      const line2 = great !== null
+        ? '亮点：极佳与优秀共 ' + great + ' 手；' + (top ? '单步最大胜率损失在第 ' + top.ply + ' 手（' + (top.m.point || '—') + '，' + pct(top.m.L) + '）。' : '本局无明显单步崩盘。')
+        : (top ? '单步最大胜率损失在第 ' + top.ply + ' 手（' + (top.m.point || '—') + '，' + pct(top.m.L) + '）。' : '—');
+      const line3 = high
+        ? '建议：关键局面判断在线，继续用高强度 VCF/VCT 题打磨计算深度与次序感。'
+        : '建议：先保证防守点不漏，再提升中盘攻守转换的算度；复盘时优先核对胜率损失最大的几手。';
+      advice.push({ cells: [name, line1, line2, line3] });
+    });
+    return { summary: summary, trendRows: trendRows, keyRows: keyRows, adviceRows: advice };
+  }
+
+  // 把每页 JPEG + 不可见文字层包成标准 PDF：Catalog / Pages / Page / Image XObject /
+  // Type0 字体 / ToUnicode CMap / Content。
+  // 可见层仍是原来那张整页 canvas 图，外观逐像素不变；叠加的 Tr 3 文字层不绘制任何
+  // 像素，但阅读器能选中、搜索、复制其中的文字——即「文字 + 图片」同一页。
+  function pdfBuildDocument(pages, pageW, pageH, pageTexts) {
     const enc = new TextEncoder();
     const chunks = [];
     let length = 0;
     const text = s => { const b = enc.encode(s); chunks.push(b); length += b.length; };
     const bytes = b => { chunks.push(b); length += b.length; };
     const n = pages.length;
-    const total = 2 + 3 * n;
+    // 三个共享对象：Type0 字体、CID 后代字体、ToUnicode 映射。
+    const fontId = 3 + 3 * n, cidId = fontId + 1, cmapId = fontId + 2;
+    const total = 5 + 3 * n;
     const off = new Array(total + 1).fill(0);
     text('%PDF-1.4\n');
     off[1] = length;
@@ -3035,24 +8528,67 @@
       bytes(p.bytes);
       text('\nendstream\nendobj\n');
     });
+    // 收集所有页绘制过的字符，码元直接映射到同一个 Unicode，复制出来就是原文字。
+    const codes = {};
+    (pageTexts || []).forEach(list => (list || []).forEach(rec => {
+      const s = String(rec.s == null ? '' : rec.s);
+      for (let k = 0; k < s.length; k++) codes[s.charCodeAt(k)] = true;
+    }));
+    const codeList = Object.keys(codes).map(Number).sort((a, b) => a - b);
+    const hex4 = v => ('0000' + v.toString(16).toUpperCase()).slice(-4);
     pages.forEach((_, i) => {
       const id = 3 + n + i;
       off[id] = length;
-      text(id + ' 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + pageW.toFixed(2) + ' ' + pageH.toFixed(2) + '] /Resources << /XObject << /Im1 ' + (3 + i) + ' 0 R >> >> /Contents ' + (3 + 2 * n + i) + ' 0 R >>\nendobj\n');
+      text(id + ' 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + pageW.toFixed(2) + ' ' + pageH.toFixed(2) + '] /Resources << /XObject << /Im1 ' + (3 + i) + ' 0 R >> /Font << /F1 ' + fontId + ' 0 R >> >> /Contents ' + (3 + 2 * n + i) + ' 0 R >>\nendobj\n');
     });
     pages.forEach((_, i) => {
       const id = 3 + 2 * n + i;
-      const stream = 'q\n' + pageW.toFixed(2) + ' 0 0 ' + pageH.toFixed(2) + ' 0 0 cm\n/Im1 Do\nQ\n';
+      let stream = 'q\n' + pageW.toFixed(2) + ' 0 0 ' + pageH.toFixed(2) + ' 0 0 cm\n/Im1 Do\nQ\n';
+      ((pageTexts && pageTexts[i]) || []).forEach(rec => {
+        const s = String(rec.s == null ? '' : rec.s);
+        if (!s) return;
+        let hex = '';
+        for (let k = 0; k < s.length; k++) hex += hex4(s.charCodeAt(k));
+        const size = Math.max(1, Number(rec.size) || 12);
+        const w = Number(rec.w) || 0;
+        let tx = Number(rec.x) || 0;
+        if (rec.align === 'center') tx -= w / 2;
+        else if (rec.align === 'right') tx -= w;
+        const yy = Number(rec.y) || 0;
+        const bl = rec.baseline || 'alphabetic';
+        const baseline = bl === 'top' ? yy + size * 0.82
+          : bl === 'middle' ? yy + size * 0.32
+          : bl === 'bottom' ? yy - size * 0.12 : yy;
+        const ty = pageH - baseline;
+        // Tr 3 = 不可见渲染：文字存在且可复制，但不会覆盖原页面图像。
+        stream += 'BT\n3 Tr\n/F1 ' + size.toFixed(2) + ' Tf\n1 0 0 1 ' +
+          tx.toFixed(2) + ' ' + ty.toFixed(2) + ' Tm\n<' + hex + '> Tj\nET\n';
+      });
       const b = enc.encode(stream);
       off[id] = length;
       text(id + ' 0 obj\n<< /Length ' + b.length + ' >>\nstream\n');
       bytes(b);
       text('\nendstream\nendobj\n');
     });
+    off[fontId] = length;
+    text(fontId + ' 0 obj\n<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /UniGB-UCS2-H /DescendantFonts [' + cidId + ' 0 R] /ToUnicode ' + cmapId + ' 0 R >>\nendobj\n');
+    off[cidId] = length;
+    text(cidId + ' 0 obj\n<< /Type /Font /Subtype /CIDFontType0 /BaseFont /STSong-Light /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 2 >> /DW 1000 >>\nendobj\n');
+    const cmap = '/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n' +
+      '/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n' +
+      '/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n' +
+      (codeList.length ? (codeList.length + ' beginbfchar\n' + codeList.map(c => '<' + hex4(c) + '> <' + hex4(c) + '>').join('\n') + '\nendbfchar\n') : '') +
+      'endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n';
+    const cb = enc.encode(cmap);
+    off[cmapId] = length;
+    text(cmapId + ' 0 obj\n<< /Length ' + cb.length + ' >>\nstream\n');
+    bytes(cb);
+    text('\nendstream\nendobj\n');
     const startxref = length;
     text('xref\n0 ' + (total + 1) + '\n0000000000 65535 f \n');
     for (let i = 1; i <= total; i++) text(String(off[i]).padStart(10, '0') + ' 00000 n \n');
-    text('trailer\n<< /Size ' + (total + 1) + ' /Root 1 0 R >>\nstartxref\n' + startxref + '\n%%EOF\n');
+    const idHex = ('00000000' + length.toString(16)).slice(-8).repeat(4);
+    text('trailer\n<< /Size ' + (total + 1) + ' /Root 1 0 R /ID [<' + idHex + '><' + idHex + '>] >>\nstartxref\n' + startxref + '\n%%EOF\n');
     return new Blob(chunks, { type: 'application/pdf' });
   }
 
@@ -3075,6 +8611,7 @@
     const [board, curve] = await Promise.all([loadImg(d.boardImg), loadImg(d.curveImg)]);
     const SCALE = 2, PW = 794, PH = 1123, M = 38, CW = PW - 2 * M;
     const pages = [];
+    const pageTexts = [];
     let cv = null, ctx = null, y = M;
     const newPage = () => {
       cv = document.createElement('canvas');
@@ -3082,7 +8619,22 @@
       ctx = cv.getContext('2d');
       ctx.scale(SCALE, SCALE);
       ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, PW, PH);
-      pages.push(cv); y = M;
+      // 同步记录每次 fillText：PDF 里据此叠加不可见文字层，让报告文字可选中复制。
+      // 只记录、不改动任何绘制调用，页面图像与改前逐像素一致。
+      const texts = [];
+      const drawText = ctx.fillText.bind(ctx);
+      ctx.fillText = function (s, x, yy) {
+        let w = 0;
+        try { w = ctx.measureText(s).width; } catch (e) {}
+        const fm = /([\d.]+)px/.exec(ctx.font || '');
+        texts.push({
+          s: String(s == null ? '' : s), x: x, y: yy, w: w,
+          size: fm ? parseFloat(fm[1]) : 12,
+          align: ctx.textAlign || 'left', baseline: ctx.textBaseline || 'alphabetic'
+        });
+        return drawText(s, x, yy);
+      };
+      pages.push(cv); pageTexts.push(texts); y = M;
     };
     const room = h => { if (y + h > PH - M) newPage(); };
     const para = (s, x, w, opt) => {
@@ -3108,15 +8660,28 @@
     };
     const table = (headers, rows, widths, center) => {
       const headH = 24, lh = 15, fs = 11;
+      // 列宽归一到正文宽度：任何调用方给错列宽都不会把表格画到页外。
+      const raw = widths.map(w => (Number.isFinite(w) && w > 0 ? w : 1));
+      const sum = raw.reduce((a, b) => a + b, 0) || 1;
+      const safeWidths = raw.map(w => w * CW / sum);
+      const clipCell = (x, yy, w, h, fn) => {
+        ctx.save();
+        ctx.beginPath(); ctx.rect(x + 1, yy + 1, Math.max(2, w - 2), Math.max(2, h - 2)); ctx.clip();
+        fn();
+        ctx.restore();
+      };
       const drawHead = () => {
         room(headH);
         ctx.fillStyle = '#f6f1e6'; ctx.fillRect(M, y, CW, headH);
         let x = M;
         headers.forEach((h, i) => {
-          ctx.font = '600 11px ' + PDF_FONT;
-          ctx.fillStyle = '#5c4a28'; ctx.textBaseline = 'middle';
-          ctx.fillText(h, x + 6, y + headH / 2);
-          x += widths[i];
+          const w = safeWidths[i] || 0;
+          clipCell(x, y, w, headH, () => {
+            ctx.font = '600 11px ' + PDF_FONT;
+            ctx.fillStyle = '#5c4a28'; ctx.textBaseline = 'middle';
+            ctx.fillText(h, x + 6, y + headH / 2);
+          });
+          x += w;
         });
         ctx.strokeStyle = '#e3ded3'; ctx.lineWidth = 1;
         ctx.strokeRect(M, y, CW, headH);
@@ -3127,24 +8692,28 @@
         ctx.font = fs + 'px ' + PDF_FONT;
         const isSpan = !!r.span;
         const cells = isSpan ? [r.cells[0]] : r.cells;
-        const ws = isSpan ? [CW] : widths;
-        const wrapped = cells.map((c, i) => pdfWrap(ctx, c, ws[i] - 12));
-        const h = Math.max(20, Math.max.apply(null, wrapped.map(a => a.length)) * lh + 8);
+        const ws = isSpan ? [CW] : safeWidths;
+        const wrapped = cells.map((c, i) => pdfWrap(ctx, c, Math.max(24, (ws[i] || 24) - 12)));
+        const lineCount = Math.max.apply(null, wrapped.map(a => a.length).concat([1]));
+        const h = Math.max(20, lineCount * lh + 8);
         if (y + h > PH - M) { newPage(); drawHead(); }
         if (r.section) { ctx.fillStyle = '#fbf6ea'; ctx.fillRect(M, y, CW, h); }
         ctx.strokeStyle = '#e3ded3'; ctx.lineWidth = 1;
         ctx.strokeRect(M, y, CW, h);
         let x = M;
         wrapped.forEach((lines, i) => {
-          lines.forEach((ln, li) => {
-            ctx.font = (r.section ? '600 ' : '') + fs + 'px ' + PDF_FONT;
-            ctx.fillStyle = r.section ? '#7a5a1e' : ((r.color && r.color[i]) || '#24292f');
-            ctx.textBaseline = 'top';
-            let tx = x + 6;
-            if (!isSpan && center && center[i]) tx = x + (ws[i] - ctx.measureText(ln).width) / 2;
-            ctx.fillText(ln, tx, y + 4 + li * lh);
+          const w = ws[i] || 24;
+          clipCell(x, y, w, h, () => {
+            lines.forEach((ln, li) => {
+              ctx.font = (r.section ? '600 ' : '') + fs + 'px ' + PDF_FONT;
+              ctx.fillStyle = r.section ? '#7a5a1e' : ((r.color && r.color[i]) || '#24292f');
+              ctx.textBaseline = 'top';
+              let tx = x + 6;
+              if (!isSpan && center && center[i]) tx = x + (w - ctx.measureText(ln).width) / 2;
+              ctx.fillText(ln, tx, y + 4 + li * lh);
+            });
           });
-          x += ws[i];
+          x += w;
         });
         y += h;
       });
@@ -3163,6 +8732,94 @@
       ctx.drawImage(img, x + (w - iw) / 2, yy + (h - ih) / 2, iw, ih);
       ctx.strokeStyle = '#e6e2d8'; ctx.strokeRect(x, yy, w, h);
     };
+    const finalize = async () => {
+      pages.forEach((page, idx) => {
+        const c = page.getContext('2d');
+        c.setTransform(SCALE, 0, 0, SCALE, 0, 0);
+        c.font = '10px ' + PDF_FONT; c.fillStyle = '#9aa0a6'; c.textBaseline = 'bottom';
+        c.fillText('棋间 GOMOKU · ' + (d.library ? '深度分析库报告' : '复盘分析报告') + ' · 第 ' + (idx + 1) + ' / ' + pages.length + ' 页', M, PH - 12);
+      });
+      const jpegs = [];
+      for (const page of pages) {
+        // 每页 1588×2246 的 JPEG 编码都会卡住主线程；页间让出一次，导出期间界面不至于整块冻住。
+        await new Promise(r => setTimeout(r, 0));
+        const url = page.toDataURL('image/jpeg', 0.92);
+        jpegs.push({ w: page.width, h: page.height, bytes: pdfBase64Bytes(url.split(',')[1]) });
+      }
+      return pdfBuildDocument(jpegs, 595.28, 841.89, pageTexts);
+    };
+
+    // 个人深度分析库：库级集成报告，复用 canvas → PDF 通道但不依赖单局棋盘/曲线。
+    if (d.library) {
+      const lib = d.library, result = d.result;
+      newPage();
+      ctx.fillStyle = '#c08a3e'; ctx.fillRect(M, y, CW, 3); y += 16;
+      ctx.font = '600 22px ' + PDF_FONT; ctx.fillStyle = '#24292f'; ctx.textBaseline = 'top';
+      ctx.fillText('个人深度分析库报告', M, y); y += 32;
+      ctx.font = '11px ' + PDF_FONT; ctx.fillStyle = '#6b7280';
+      ctx.fillText('棋间 GOMOKU · 生成于 ' + d.dateStr + ' · 引擎 Rapfi · ' + d.famName, M, y); y += 26;
+
+      room(84);
+      ctx.fillStyle = '#faf7f1'; ctx.fillRect(M, y, CW, 82);
+      ctx.strokeStyle = '#e6ddcc'; ctx.lineWidth = 1; ctx.strokeRect(M, y, CW, 82);
+      const libInfo = [
+        ['分析库', lib.name], ['规则族', d.famName],
+        ['样本局数', lib.games.length + ' 局'], ['建立日期', lib.createdAt || '—']
+      ];
+      libInfo.forEach((it, i) => {
+        const col = i % 2, row = Math.floor(i / 2);
+        const x = M + 14 + col * (CW / 2), yy = y + 10 + row * 26;
+        ctx.font = '11px ' + PDF_FONT; ctx.fillStyle = '#7a5a1e';
+        ctx.fillText(it[0] + '：', x, yy);
+        const labelW = ctx.measureText(it[0] + '：').width;
+        ctx.font = '600 11px ' + PDF_FONT; ctx.fillStyle = '#24292f';
+        ctx.fillText(pdfWrap(ctx, it[1], CW / 2 - labelW - 28)[0] || '', x + labelW, yy);
+      });
+      y += 94;
+
+      section('集成深度分析结论');
+      if (result.final) {
+        const f = result.final;
+        room(88);
+        ctx.fillStyle = '#f5ead8'; ctx.fillRect(M, y, CW, 84);
+        ctx.strokeStyle = '#e2d2b2'; ctx.strokeRect(M, y, CW, 84);
+        ctx.font = '600 30px ' + PDF_FONT; ctx.fillStyle = '#8a5a17'; ctx.textBaseline = 'middle';
+        ctx.fillText(f.level, M + 18, y + 42);
+        ctx.font = '600 22px ' + PDF_FONT; ctx.fillStyle = '#24292f';
+        ctx.fillText(f.R === null ? (f.lo + '–' + f.hi) : String(f.R), M + 84, y + 34);
+        ctx.font = '11px ' + PDF_FONT; ctx.fillStyle = '#6b7280';
+        ctx.fillText(f.provisional ? '仅区间（合并有效手 <20）' : ('R ' + f.lo + '–' + f.hi + '（±' + f.gap + '）'), M + 84, y + 56);
+        ctx.fillText(f.band.name + ' · ' + (f === result.B ? '执黑' : '执白') + '样本（取较弱侧）', M + 250, y + 56);
+        y += 96;
+        const sideVal = s => s.ready ? [
+          s.level + ' · ' + (s.R === null ? 'R ' + s.lo + '–' + s.hi + '（区间）' : 'R ' + s.R),
+          s.provisional ? '仅区间，不给点估计' : ('R ' + s.lo + '–' + s.hi + ' · ±' + s.gap),
+          s.nGames + ' 局 / ' + s.nHands + ' 手 · ASL_w ' + s.aslW.toFixed(3) + ' · 一选 ' + Math.round(s.keyRate * 100) + '%' +
+          (s.nOutlier ? ' · 剔除 ' + s.nOutlier + ' 局离群' : '')
+        ] : ['样本不足', '—', (s.count || 0) + '/' + DEEP_MIN_GAMES + ' 局'];
+        const sideRow = label => [label].concat(sideVal(label === '黑方' ? result.B : result.W));
+        table(['指标', '黑方', '白方'], [sideRow('评级'), sideRow('区间'), sideRow('样本')],
+          [CW * 0.16, CW * 0.42, CW * 0.42], [false, false, false]);
+      } else {
+        para('样本不足：同一侧至少需要 ' + DEEP_MIN_GAMES + ' 局有效样本才能输出集成结论。请继续分析棋谱并导入本库。',
+          M, CW, { size: 12, color: '#8a8172' });
+      }
+
+      section('库内样本清单');
+      const sampleRows = lib.games.map((g, i) => {
+        const bs = deepGameSideStats(g, 'B'), ws = deepGameSideStats(g, 'W');
+        const rs = [bs && bs.est ? 'B' + bs.est.R : '', ws && ws.est ? 'W' + ws.est.R : ''].filter(Boolean).join(' / ') || '—';
+        return [String(i + 1), deepGameLabel(g), g.date || '—', g.ruleName || g.rule || '—',
+          String(g.nb || (g.B || []).length), String(g.nw || (g.W || []).length), rs];
+      });
+      if (!sampleRows.length) sampleRows.push(['—', '本库暂无样本', '—', '—', '0', '0', '—']);
+      table(['#', '棋局 / 代码', '日期', '规则', '黑手', '白手', '单局 R'], sampleRows,
+        [24, 210, 70, 90, 50, 50, CW - 494], [true, false, true, false, true, true, false]);
+
+      section('集成口径说明');
+      para(d.note, M, CW, { size: 10, color: '#8a8172', lh: 15 });
+      return finalize();
+    }
 
     newPage();
     ctx.fillStyle = '#c08a3e'; ctx.fillRect(M, y, CW, 3);
@@ -3171,6 +8828,18 @@
     ctx.fillText('棋局复盘分析报告', M, y); y += 32;
     ctx.font = '11px ' + PDF_FONT; ctx.fillStyle = '#6b7280';
     ctx.fillText('棋间 GOMOKU · 生成于 ' + d.dateStr + ' · 引擎 Rapfi' + (d.gameMeta ? ' · RenjuNet 对局' : ''), M, y); y += 26;
+
+    // 终局/禁手结果前置到首页最显眼位置，而不是埋在说明表里。
+    if (d.a.terminalPly) {
+      room(42);
+      ctx.fillStyle = '#fff1d9'; ctx.fillRect(M, y, CW, 34);
+      ctx.strokeStyle = '#e6bd76'; ctx.lineWidth = 1; ctx.strokeRect(M, y, CW, 34);
+      ctx.font = '600 12px ' + PDF_FONT; ctx.fillStyle = '#8a5a17'; ctx.textBaseline = 'middle';
+      ctx.fillText('规则终局：第 ' + d.a.terminalPly + ' 手 ' + (d.a.terminalWinner || '终局') +
+        insightTerminalNote() + '· 本手只记结果，其后手数不计分', M + 12, y + 17);
+      ctx.textBaseline = 'top';
+      y += 44;
+    }
 
     // 棋谱库导入时，把双方姓名、对局等级分、规则、结果、日期、赛事写进报告。
     if (d.gameMeta) {
@@ -3197,13 +8866,27 @@
       y += 92;
     }
 
-    ctx.fillStyle = '#faf7f1'; ctx.fillRect(M, y, CW, 82);
-    ctx.strokeStyle = '#e6ddcc'; ctx.strokeRect(M, y, CW, 82);
+    // 棋谱代码必须按可用宽度折行，卡片高度随行数增长，不能固定 82px 后直接画一行。
+    ctx.font = '10px ' + PDF_FONT;
+    const rawCodeLines = pdfWrap(ctx, '棋谱代码：' + (d.code || ''), CW - 28);
+    const codeLines = rawCodeLines.slice(0, 4);
+    if (rawCodeLines.length > 4) codeLines[codeLines.length - 1] += '…';
+    const infoH = 90 + codeLines.length * 14;
+    room(infoH);
+    ctx.fillStyle = '#faf7f1'; ctx.fillRect(M, y, CW, infoH);
+    ctx.strokeStyle = '#e6ddcc'; ctx.lineWidth = 1; ctx.strokeRect(M, y, CW, infoH);
+    const truncateLabel = d.a.truncatedAt
+      ? ('第 ' + d.a.truncatedAt + ' 手（' + (d.a.truncateKind === 'rule' ? '规则终局' : '胜率终局化') + '）后不计分')
+      : '无';
     const infos = [
       ['对局规则', d.ruleName],
       ['总手数', d.a.moves.length + ' 手'],
+      ['规则终局', d.terminal ? ('第 ' + d.terminal.ply + ' 手 ' + d.terminal.winner) : '未出现终局'],
       ['有效手', d.a.nValid + ' 手 · 计入统计 ' + d.a.nCore + ' 手'],
-      ['终局化截断', d.a.truncatedAt ? ('第 ' + d.a.truncatedAt + ' 手') : '无']
+      ['截断口径', truncateLabel],
+      // B5 修复：坐标含 J10/I10 这类两位行号，不能用字符串长度/2 估算坐标数。
+      // 一手一个坐标，坐标数恒等于手数。
+      ['棋谱校验', d.a.moves.length + ' 个坐标 / ' + d.a.moves.length + ' 手']
     ];
     infos.forEach((it, i) => {
       const col = i % 2, row = Math.floor(i / 2);
@@ -3211,20 +8894,46 @@
       ctx.font = '11px ' + PDF_FONT; ctx.fillStyle = '#7a5a1e';
       ctx.fillText(it[0] + '：', x, yy);
       const labelW = ctx.measureText(it[0] + '：').width;
-      ctx.fillStyle = '#24292f'; ctx.font = '600 11px ' + PDF_FONT;
-      ctx.fillText(it[1], x + labelW, yy);
+      ctx.font = '600 11px ' + PDF_FONT;
+      const valLines = pdfWrap(ctx, String(it[1] || ''), CW / 2 - labelW - 28);
+      ctx.fillStyle = '#24292f';
+      valLines.slice(0, 2).forEach((ln, k) => ctx.fillText(ln, x + labelW, yy + k * 13));
     });
     ctx.font = '10px ' + PDF_FONT; ctx.fillStyle = '#444';
-    ctx.fillText('棋谱代码：' + (d.code.length > 150 ? d.code.slice(0, 150) + '…' : d.code), M + 14, y + 64);
-    y += 94;
+    codeLines.forEach((ln, i) => ctx.fillText(ln, M + 14, y + 90 + i * 14));
+    y += infoH + 12;
 
-    fitImage(board, M, y, 210, 210);
-    ctx.font = '600 14px ' + PDF_FONT; ctx.fillStyle = '#7a5a1e';
-    ctx.fillText('胜率轨迹', M + 226, y);
-    fitImage(curve, M + 226, y + 24, CW - 226, 152);
+    // 本局摘要（对照参考报告首页）：结果、当前胜率、领先易手、胜率波动区间。
+    const facts = pdfReportSections(d);
+    room(46);
+    ctx.fillStyle = '#f5ead8'; ctx.fillRect(M, y, CW, 40);
+    ctx.strokeStyle = '#e2d2b2'; ctx.lineWidth = 1; ctx.strokeRect(M, y, CW, 40);
+    ctx.font = '600 11px ' + PDF_FONT; ctx.fillStyle = '#5c4a28'; ctx.textBaseline = 'top';
+    facts.summary.forEach((ln, i) => {
+      pdfWrap(ctx, ln, CW - 24).slice(0, 1).forEach(text =>
+        ctx.fillText(text, M + 12, y + 7 + i * 17));
+    });
+    y += 52;
+
+    // 棋盘放大：原来 210×210 把 560px 画布缩了 2.7 倍，棋子上的手数/胜率缩到约 3px，
+    // 根本看不清。现在尽量占满正文宽度并居中（每格约 34px），标注清晰可读。
+    const boardSize = Math.min(CW, 520);
+    room(boardSize + 26);
+    fitImage(board, M + (CW - boardSize) / 2, y, boardSize, boardSize);
+    y += boardSize + 16;
+
+    // 胜率曲线移到棋盘下方整宽铺开，不再挤在棋盘右侧窄栏里被压扁。
+    room(40);
+    ctx.font = '600 14px ' + PDF_FONT; ctx.fillStyle = '#7a5a1e'; ctx.textBaseline = 'top';
+    ctx.fillText('胜率轨迹', M, y);
+    y += 22;
+    room(316);
+    fitImage(curve, M, y, CW, 300);
+    y += 306;
     ctx.font = '10px ' + PDF_FONT; ctx.fillStyle = '#8a8172';
-    ctx.fillText('胜率固定「黑方视角」：黑线与白线互补相加为 100%，不随轮到方翻转。', M + 226, y + 182);
-    y += 220;
+    const curveCaption = '黑线=黑方、浅灰线=白方，固定黑方视角并互补；纵轴为引擎绝对胜率（行棋方视角已换算为黑方，杀棋判 100%/0%），仅用于复盘，不计入评分。';
+    pdfWrap(ctx, curveCaption, CW).slice(0, 2).forEach((ln, i) => ctx.fillText(ln, M, y + i * 13));
+    y += 30;
 
     section('双方棋力评估');
     table(
@@ -3234,10 +8943,39 @@
       [false, false, false, false]
     );
 
+    section('全局走势');
+    table(['阶段', '手数', '阶段初胜率', '阶段末胜率', '阶段评述'],
+      facts.trendRows,
+      [CW * 0.10, CW * 0.16, CW * 0.15, CW * 0.15, CW * 0.44],
+      [true, true, true, true, false]);
+
+    section('关键时刻');
+    facts.keyRows.forEach((r, i) => {
+      room(76);
+      ctx.fillStyle = i % 2 ? '#fbfaf7' : '#ffffff';
+      ctx.fillRect(M, y, CW, 70);
+      ctx.strokeStyle = '#e8e2d5'; ctx.lineWidth = 1; ctx.strokeRect(M, y, CW, 70);
+      ctx.font = '600 11px ' + PDF_FONT; ctx.fillStyle = '#7a5a1e'; ctx.textBaseline = 'top';
+      pdfWrap(ctx, r.cells[0], CW - 24).slice(0, 1).forEach(t => ctx.fillText(t, M + 12, y + 6));
+      ctx.font = '10px ' + PDF_FONT; ctx.fillStyle = '#444';
+      let ky = y + 24;
+      [r.cells[1], r.cells[2], r.cells[3]].forEach(cell => {
+        pdfWrap(ctx, cell, CW - 24).slice(0, 2).forEach(t => {
+          if (ky > y + 66) return;
+          ctx.fillText(t, M + 12, ky); ky += 13;
+        });
+      });
+      y += 76;
+    });
+
+    section('双方表现与建议');
+    table(['方', '表现', '亮点 / 最大损失', '建议'], facts.adviceRows,
+      [CW * 0.08, CW * 0.24, CW * 0.34, CW * 0.34], [true, false, false, false]);
+
     section('逐手明细');
     const widths = [42, 32, 58, 56, 50, 54, 54, CW - 346];
     table(
-      ['手', '方', '坐标', '评级', 'L', '一选', '实战', '备注 / 推荐变化'],
+      ['手', '方', '坐标', '评级', 'L', '一选(黑)', '实战(黑)', '备注 / 推荐变化'],
       d.tableRows,
       widths,
       [true, true, true, true, true, true, true, false]
@@ -3245,19 +8983,7 @@
 
     section('评级口径说明');
     para(d.note, M, CW, { size: 10, color: '#8a8172', lh: 15 });
-
-    pages.forEach((page, idx) => {
-      const c = page.getContext('2d');
-      c.setTransform(SCALE, 0, 0, SCALE, 0, 0);
-      c.font = '10px ' + PDF_FONT; c.fillStyle = '#9aa0a6'; c.textBaseline = 'bottom';
-      c.fillText('棋间 GOMOKU · 复盘分析报告 · 第 ' + (idx + 1) + ' / ' + pages.length + ' 页', M, PH - 12);
-    });
-
-    const jpegs = pages.map(page => {
-      const url = page.toDataURL('image/jpeg', 0.92);
-      return { w: page.width, h: page.height, bytes: pdfBase64Bytes(url.split(',')[1]) };
-    });
-    return pdfBuildDocument(jpegs, 595.28, 841.89);
+    return finalize();
   }
 
   function exportInsightPDF() {
@@ -3297,7 +9023,10 @@
       const est = estimateGameRating(s);
       if (!s.n) return [{ section: true, span: true, cells: [name + '：暂无有效手数'] }];
       const rows = [];
-      rows.push({ section: true, span: true, cells: [name + (est ? '　估计等级分 ≈ ' + est.R + ' ±' + Math.max(est.R - est.lo, est.hi - est.R) + '（' + (est.R >= 3000 ? 'AI / 半神' : est.band.name) + '）' : '　等级分数据不足')] });
+      const estText = !est ? '　等级分数据不足（有效手 <' + COMBINED_MIN_HANDS + '）'
+        : est.provisional ? ('　估计等级分 R ' + est.lo + '–' + est.hi + '（' + COMBINED_MIN_HANDS + '–' + (COMBINED_FULL_HANDS - 1) + ' 手，仅区间）')
+        : ('　估计等级分 ≈ ' + est.R + ' ±' + Math.max(est.R - est.lo, est.hi - est.R) + '（' + (est.R >= 3000 ? 'AI / 半神' : est.band.name) + '）');
+      rows.push({ section: true, span: true, cells: [name + estText] });
       rows.push({ cells: [
         '好手率 ' + Math.round(s.goodRate * 100) + '%',
         '有效手 ' + s.nCore + ' 手（可评级 ' + s.nEval + '）',
@@ -3311,42 +9040,67 @@
         '错杀 ' + s.missedWin
       ] });
       rows.push({ cells: [
-        '唯一解 ' + s.keyHit + '/' + s.keyTotal + '（' + Math.round(s.keyRate * 100) + '%）',
+        '一选命中 ' + s.keyHit + '/' + s.keyTotal + '（' + Math.round(s.keyRate * 100) + '%）',
         '强制/成五 ' + (a.forcedCount || 0) + ' 手（不计分）',
         '局末死水 ' + (a.deadCount || 0) + ' 手（不计分）',
-        '战术 ' + Math.round(s.tacticRate * 100) + '%'
+        '多解一选 ' + (a.flatCount || 0) + ' 手（不计分） · 战术 ' + Math.round(s.tacticRate * 100) + '%'
       ] });
-      if (est) rows.push({ span: true, cells: ['画像：' + est.band.desc + ' · 风格：' + est.style + '（单局近似，锚定 RenjuNet WHR 分段）'] });
-      rows.push({ span: true, cells: ['六档分布：' + GRADE_KEYS.map(k => gradeLabel(k) + ' ' + s.gradeDist[k]).join(' · ')] });
+      if (est && !est.provisional) rows.push({ span: true, cells: ['画像：' + est.band.desc + ' · 风格：' + est.style + '（单局近似，锚定 RenjuNet WHR 分段）'] });
+      // B2 修复：六档合计必须等于「有效手」。只统计 counted 的有效手，
+      // 与页面评估卡的 s.gradeDist 同源；定式/强制/死水/终局后手数在明细里显示「略」且不进分布。
+      // 逐手明细行对 !counted 手已渲染为「略 + 不计分」，两处口径一致。
+      const shownDist = { excellent: 0, great: 0, good: 0, imprecise: 0, mistake: 0, blunder: 0 };
+      a.moves.filter(m => m.side === side && m.counted).forEach(m => { if (shownDist[m.key] !== undefined) shownDist[m.key]++; });
+      const shownSum = GRADE_KEYS.reduce((n, k) => n + shownDist[k], 0);
+      rows.push({ span: true, cells: ['六档分布（有效手同源）：' + GRADE_KEYS.map(k => gradeLabel(k) + ' ' + shownDist[k]).join(' · ') + ' · 合计 ' + shownSum + ' = 有效手 ' + s.nCore] });
+      // v17：分阶段评分与综合评分同时列出，PDF 与页面评估卡同一数据源。
+      rows.push({ section: true, span: true, cells: ['分阶段评估（开局前 15 手 / 中盘 16 手起 / 尾盘 胜负已定或死水起）'] });
+      PHASE_KEYS.forEach(ph => {
+        const ps = s.phases && s.phases[ph];
+        const pe = estimatePhaseRating(ps);
+        const val = !pe ? ('—（' + (ps ? ps.nEval : 0) + ' 手）')
+          : pe.provisional ? ('R ' + pe.lo + '–' + pe.hi + '（' + ps.nEval + ' 手，区间）')
+          : ('≈ ' + pe.R + ' ±' + Math.max(pe.R - pe.lo, pe.hi - pe.R) + '（' + ps.nEval + ' 手）');
+        rows.push({ cells: [PHASE_META[ph].name, val,
+          'ASL_w ' + (ps ? ps.ASLw.toFixed(3) : '—'), '一选 ' + (ps ? Math.round(ps.keyRate * 100) + '%' : '—')] });
+      });
       return rows;
     };
 
+    // B8 修复：m.wAfterBest / m.wAfterPlayed 是落子方视角，页面逐手列表用 insightDisplayWin 的黑方视角，
+    // 同一手会出现「页面 95% / PDF 9%」。这里统一翻成黑方视角（非杀棋局面等价于 row.blackWin，
+    // 杀棋局面 effWin 已饱和到 0/1，取反后与页面钉死的 100%/0% 一致），PDF 与页面逐字同源。
+    const blackView = (v, side) => (v === null || v === undefined) ? null : (side === 'W' ? 1 - v : v);
+    const pct = v => (v === null || v === undefined) ? '—' : Math.round(v * 100) + '%';
     const tableRows = a.moves.map(m => {
       const g = m.key ? INSIGHT_GRADES[m.key] : null;
       const counted = m.counted;
-      const noScore = !counted && (m.deadWater || m.forced || m.trivialWin);
+      const noScore = !counted && (m.deadWater || m.flat || m.forced || m.trivialWin || m.terminal || m.postTerminal);
       const color = m.side === 'B' ? '●' : '○';
       let reason = '';
       if (m.note) reason += m.note;
       if (m.rank > 1 && m.rank < 99) reason += (reason ? ' · ' : '') + '第 ' + m.rank + ' 选';
       if (!counted) reason += (reason ? ' · ' : '') + '不计统计' + (m.countReason ? '（' + m.countReason + '）' : '');
+      if (m.bestLine && m.bestLine.length) reason += (reason ? ' · ' : '') + '一选 ' + m.bestLine.slice(0, 5).join('→');
       return {
         muted: !counted,
         cells: [
           String(m.moveNo), color, String(m.point),
           noScore ? '略' : (g ? g.label : '—'),
           m.L === null || m.L === undefined ? '—' : m.L.toFixed(3),
-          m.wAfterBest === null || m.wAfterBest === undefined ? '—' : Math.round(m.wAfterBest * 100) + '%',
-          m.wAfterPlayed === null || m.wAfterPlayed === undefined ? '—' : Math.round(m.wAfterPlayed * 100) + '%',
+          pct(blackView(m.wAfterBest, m.side)),
+          pct(blackView(m.wAfterPlayed, m.side)),
           reason || (m.bestLine && m.bestLine.length ? '推荐 ' + m.bestLine.slice(0, 5).join('→') : '')
         ],
         color: [null, null, null, g ? g.color : null, null, null, null, null]
       };
     });
 
-    const note = '评级口径 v12：好手率只统计「极佳 + 优秀」（引擎一选且胜率损失极小）；「良好 / 本手」是不出错的常规着法，单列不计入好手率。挡冲4唯一防守点、成五点与局末死水全部完全不计分——从好手率、一选命中率、ASL 的所有分母中剔除，既不加分也不减分，不再因为「被迫下对 / 胜负已定的填子」而拉低评分；盘末死水从终局往前倒推，只有延续到收官的连续 5 手以上惰性才剔除、不设手数上限（20 手死水全剔），局面均势门槛放宽到 ±22% 让 60%/40% 的填子也能识别；中盘平衡相持后面还有实质手，倒推被截断而完整保留计分——相持本身体现功底。L = 一选胜率 − 实战胜率并扣除 4% 搜索噪声地板；六档先按禁手 / 漏防 / 错杀 / 送胜事件短路。所有有效手按开局 / 中盘 / 残局分桶等权（20% / 50% / 30%）统计。Rapfi 吊打人类，世界顶尖一选命中率也仅 40%–55%，好手率不会接近 100%。单局等级分 = 3200 − 3200 × ASL_w^0.55，经一选命中率闸门与漏防/错杀惩罚，≥3000 评为 AI / 半神；锚定 RenjuNet WHR 公开分段，为单局近似，非官方标准。';
+    const note = '评级口径 v18 · 主候选同源修正：一选与实战胜率优先取「落子前同一轮 YXNBEST 多候选」，实战手在候选内时直接取该候选胜率，避免下一局面独立搜索翻转胜率（旧版会把引擎推荐手自己判成 100% 损失）；跌出候选才回退到落子后独立评估。时间档每手用满设定预算再取最深结果，纯节点档仍以节点算完为准。好手率只统计「极佳 + 优秀」（引擎一选且胜率损失极小）；「良好 / 本手」是不出错的常规着法，单列不计入好手率。挡冲4唯一防守点、成五点、局末死水全部完全不计分——从好手率、一选命中率、ASL 的所有分母中剔除，既不加分也不减分，不再因为「被迫下对 / 胜负已定的填子」而拉高或拉低评分。盘末死水从终局往前倒推，只有延续到收官的连续 5 手以上惰性才剔除、不设手数上限（20 手死水全剔）。多解一选按逐手判定（取代连续段整段剔除）：当局面胜率贴 50%（±5%）、一选与实战胜率差 ≤5%、且无即时成五/胜负判定时，说明一选与大量候选点胜负接近，此手即便命中一选也不计分；唯一解、战术手、强制手等有难度着法照常计分，避免评分虚低。L = 一选胜率 − 实战胜率并扣除 4% 搜索噪声地板；六档先按禁手 / 漏防 / 错杀 / 送胜事件短路。v18 沿用三阶段：开局前 15 手、中盘第 16 手起至尾盘、尾盘自一方必胜或死水必和起至结束；分别评分后等权综合（20% / 50% / 30%）。Rapfi 吊打人类，世界顶尖一选命中率也仅 40%–55%，好手率不会接近 100%。单局等级分 = 3200 − 3200 × ASL_w^0.55 - 100；一选命中率闸门：≥60% 不封顶，50% 封顶 3000，40% 封顶 2900，30% 封顶 2700，20% 封顶 2450，12% 封顶 2200，其余封顶 1950；漏防每手 -40、错杀每手 -20、合计最多 -150；最终下限 1000、上限 3200。单阶段 ≥3 手给区间、≥5 手给点估计；综合 ≥3 手给区间、≥12 手给点估计。尾盘执行手重新纳入评估，只有规则终局（五连/禁手）之后的手数不计分；尾盘死水段无判断力信息仍不计分。≥3000 评为 AI / 半神；锚定 RenjuNet WHR 公开分段，为单局近似，非官方标准。';
 
-    pdfBuildReport({ ruleName, dateStr, code, boardImg, curveImg, a, gameMeta: insightGameMeta, sides: [sideRows('B', '黑方'), sideRows('W', '白方')], tableRows, note })
+    const gradeLabels = {};
+    GRADE_KEYS.forEach(k => { gradeLabels[k] = INSIGHT_GRADES[k].label; });
+    pdfBuildReport({ ruleName, dateStr, code, boardImg, curveImg, a, gradeLabels, terminal: insightTerminal, gameMeta: insightGameMeta, sides: [sideRows('B', '黑方'), sideRows('W', '白方')], tableRows, note })
       .then(blob => {
         pdfDownloadBlob(blob, '棋局复盘报告_' + stamp + '.pdf');
         toast('PDF 已生成并开始下载');
@@ -3354,56 +9108,139 @@
       .catch(err => { toast('PDF 生成失败：' + (err && err.message ? err.message : err)); });
   }
 
+  // 个人深度分析库：导出整库的集成深度分析报告。
+  async function exportDeepLibraryPDF(lib, family, result) {
+    if (!lib) { toast('请先建立深度分析库'); return; }
+    const now = new Date();
+    const pad = v => String(v).padStart(2, '0');
+    const dateStr = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()) + ' ' + pad(now.getHours()) + ':' + pad(now.getMinutes());
+    const stamp = now.getFullYear() + pad(now.getMonth() + 1) + pad(now.getDate()) + '_' + pad(now.getHours()) + pad(now.getMinutes());
+    toast('正在生成深度分析库 PDF…');
+    const note = '个人深度分析库由用户自行建立、命名并手动导入已分析棋局；同一库内按棋谱代码去重，不同库互不混用。' +
+      '集成分析把库内全部可评级逐手按 v15 判据重新合并统计：开局/中盘/残局固定 20%/50%/30% 等权，' +
+      '好手率只统计「极佳+优秀」，强制手/成五/局末死水/多解一选全部从分母剔除；区间由手数与局间波动共同决定，' +
+      '离群局（ASL_w 偏离中位数超过 2.5 倍 MAD）自动剔除；同一侧至少 ' + DEEP_MIN_GAMES + ' 局才输出结论，取较弱一侧作为保守结论。' +
+      'R = 3200 − 3200 × ASL_w^0.55 - 100，锚定 RenjuNet WHR 分段，为引擎近似评估，非官方标准。样本仅存本机浏览器并按登录用户隔离。';
+    try {
+      const blob = await pdfBuildReport({
+        library: { name: lib.name, games: lib.games || [], createdAt: lib.createdAt },
+        result: result || deepScoreLibrary(family, lib), famName: deepFamilyName(family),
+        dateStr: dateStr, note: note
+      });
+      const safeName = String(lib.name).replace(/[\\/:*?"<>|]/g, '_').slice(0, 24);
+      pdfDownloadBlob(blob, '深度分析库_' + safeName + '_' + stamp + '.pdf');
+      toast('深度分析库 PDF 已生成并开始下载');
+    } catch (err) {
+      toast('PDF 生成失败：' + (err && err.message ? err.message : err));
+    }
+  }
+
   // 胜率轨迹：固定「黑方视角」，画黑、白两条互补曲线，不再随轮到方逐手翻转。
   // 黑方线在上=黑优，白方线在上=白优；两条线始终互补相加为 100%，一眼可读。
   function insightDrawCurve() {
     const canvas = $('#insight-curve'); if (!canvas) return;
+    // 视图隐藏时 clientWidth=0，若此时绘制会按 320px 画完再被拉伸压扁；
+    // 隐藏时只做标记，等 showView 后重绘，保证曲线始终按真实宽度绘制。
+    if (!canvas.clientWidth || !canvas.offsetParent) { insightCurveDirty = true; return; }
+    insightCurveDirty = false;
     const dpr = window.devicePixelRatio || 1;
-    const w = canvas.clientWidth || 320, h = canvas.clientHeight || 150;
+    const w = canvas.clientWidth, h = canvas.clientHeight || 220;
     canvas.width = w * dpr; canvas.height = h * dpr;
     const ctx = canvas.getContext('2d'); ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, w, h);
-    const pad = { l: 6, r: 6, t: 8, b: 20 };
-    const cw = w - pad.l - pad.r, ch = h - pad.t - pad.b;
-    // 50% 基准线
-    ctx.strokeStyle = '#e4dfd4'; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
-    ctx.beginPath(); ctx.moveTo(pad.l, pad.t + ch / 2); ctx.lineTo(pad.l + cw, pad.t + ch / 2); ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = '#8c8b84'; ctx.font = '10px system-ui';
-    ctx.fillText('50%', pad.l + 2, pad.t + ch / 2 - 4);
-
-    // 固定黑方视角：blackWin 直接来自引擎，不再按轮到方换算。
+    // 绘图区四边留足内边距：纵轴百分比、图例、端点、转折点标注全部落在卡片内，
+    // 不让曲线的两端或标注顶到/越出卡片边框（用户反馈「两端限制在板块以内」）。
+    const pad = { l: 40, r: 18, t: 18, b: 24 };
+    const cw = Math.max(1, w - pad.l - pad.r), ch = Math.max(1, h - pad.t - pad.b);
+    const clampX = x => Math.max(pad.l, Math.min(pad.l + cw, x));
+    const clampY = y => Math.max(pad.t, Math.min(pad.t + ch, y));
+    // 深色手机主题用亮色曲线/图例；桌面浅色主题保持原墨色。
+    const darkUI = document.documentElement.classList.contains('is-mobile');
+    const C = darkUI
+      ? { grid: '#2c3a42', label: '#8fa0aa', black: '#e8eef1', white: '#e3b26a',
+          fill: 'rgba(232,238,241,.16)', outline: '#0f1418', empty: '#7f9099' }
+      : { grid: '#e4dfd4', label: '#8c8b84', black: '#22272e', white: '#b7b2a8',
+          fill: 'rgba(34,39,46,.16)', outline: '#fff', empty: '#b9b5ab' };
+    // 固定黑方视角，展示引擎绝对胜率（杀棋钉死 100%/0%）；评级同样用原始引擎胜率。
+    // v19：终局、终局后、定式占位、未分析行都不参与曲线；过去只过滤胜率为空，
+    // 主线程认定的 postTerminal 仍被画进去，禁手后的非法引擎值污染走势。
     const plotRows = insightRows
-      .map((r, i) => ({ ply: i + 1, blackWin: r && typeof r.blackWin === 'number' && isFinite(r.blackWin) ? r.blackWin : null }))
-      .filter(r => r.blackWin !== null);
+      .map((r, i) => ({ ply: i + 1, row: r, blackWin: insightDisplayWin(r) }))
+      .filter(r => r.blackWin !== null && r.row && !r.row.opening && !r.row.terminal && !r.row.postTerminal);
     if (!plotRows.length) {
-      ctx.fillStyle = '#b9b5ab';
-      ctx.fillText(insightSkipOpening ? '前 5 手为开局，暂不生成曲线' : '分析后生成曲线', pad.l + cw / 2 - 58, pad.t + ch / 2 + 22);
+      ctx.strokeStyle = C.grid; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(pad.l, pad.t + ch / 2); ctx.lineTo(pad.l + cw, pad.t + ch / 2); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = C.empty;
+      ctx.fillText(insightSkipOpening ? '前 5 手为开局，暂不生成曲线' : '分析后生成曲线',
+        Math.max(pad.l, pad.l + cw / 2 - 58), pad.t + ch / 2 + 22);
       return;
     }
-    const X = i => pad.l + (plotRows.length === 1 ? cw / 2 : i / (plotRows.length - 1) * cw);
-    const blackPts = plotRows.map((r, i) => ({ x: X(i), y: pad.t + (1 - r.blackWin) * ch, ply: r.ply, w: r.blackWin }));
-    const whitePts = plotRows.map((r, i) => ({ x: X(i), y: pad.t + r.blackWin * ch, ply: r.ply, w: 1 - r.blackWin }));
+    // 自适应纵轴：把全部数据的范围（并强制包含 50% 均势线）映射到画布全高。
+    // 固定 0–100 会让「黑方全程 96%–100% 必胜」这种曲线挤成贴顶直线、中段全空；
+    // 按数据范围放大后曲线饱满可读，左右角标注真实上下界，绝不篡改绝对胜率数值。
+    // 关键：白线 = 1 - blackWin，与黑线严格镜像。纵轴必须同时容纳黑线和白线的值，
+    // 否则当黑方单侧占优（如 50%→94%）时纵轴只取 [0.5,0.94]，白线 [0.06,0.5]
+    // 全部越出下界被 clamp 压平到图底，看起来「黑白曲线不对称」。
+    // 取 lo=min(黑, 1-黑)、hi=max(黑, 1-黑) 后 vLo+vHi 恒为 1，50% 线正好居中，两条线严格镜像。
+    const wins = plotRows.map(r => r.blackWin);
+    let lo = Math.min.apply(null, wins.map(w => Math.min(w, 1 - w)));
+    let hi = Math.max.apply(null, wins.map(w => Math.max(w, 1 - w)));
+    lo = Math.min(lo, 0.5); hi = Math.max(hi, 0.5);
+    const spanRaw = hi - lo;
+    // 上下各留 6% 余量，避免曲线贴边；最小跨度 0.2 防止噪声被过度放大。
+    const padV = Math.max(0.03, Math.min(0.06, spanRaw * 0.12));
+    let vLo = Math.max(0, lo - padV), vHi = Math.min(1, hi + padV);
+    if (vHi - vLo < 0.2) { const mid = (vLo + vHi) / 2; vLo = Math.max(0, mid - 0.1); vHi = Math.min(1, mid + 0.1); }
+    const span = vHi - vLo || 1;
+    const Y = w => pad.t + (vHi - w) / span * ch;
 
-    // 黑方线上方的淡色填充（黑优区域）
+    // 50% 基准线（位置随自适应刻度移动）
+    if (0.5 >= vLo && 0.5 <= vHi) {
+      const y50 = Y(0.5);
+      ctx.strokeStyle = C.grid; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(pad.l, y50); ctx.lineTo(pad.l + cw, y50); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = C.label; ctx.font = '9px system-ui';
+      ctx.fillText('50%', 4, Math.max(pad.t + 9, y50 - 3));
+    }
+    // 纵轴真实上下界标注，提示当前为放大刻度
+    ctx.fillStyle = C.label; ctx.font = '9px system-ui';
+    ctx.fillText(Math.round(vHi * 100) + '%', 4, pad.t + 8);
+    ctx.fillText(Math.round(vLo * 100) + '%', 4, pad.t + ch - 2);
+
+    const X = i => clampX(pad.l + (plotRows.length === 1 ? cw / 2 : i / (plotRows.length - 1) * cw));
+    const blackPts = plotRows.map((r, i) => ({ x: X(i), y: clampY(Y(r.blackWin)), ply: r.ply, w: r.blackWin }));
+    const whitePts = plotRows.map((r, i) => ({ x: X(i), y: clampY(Y(1 - r.blackWin)), ply: r.ply, w: 1 - r.blackWin }));
+
+    // 黑方线到 50% 基准线之间的淡色填充（黑优区域）
+    const yMid = Y(0.5);
     const grad = ctx.createLinearGradient(0, pad.t, 0, pad.t + ch);
-    grad.addColorStop(0, 'rgba(34,39,46,.16)'); grad.addColorStop(.5, 'rgba(140,139,132,.03)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.beginPath(); ctx.moveTo(blackPts[0].x, pad.t + ch / 2);
-    blackPts.forEach(p => ctx.lineTo(p.x, p.y)); ctx.lineTo(blackPts[blackPts.length - 1].x, pad.t + ch / 2); ctx.closePath();
+    grad.addColorStop(0, C.fill); grad.addColorStop(.5, 'rgba(140,139,132,.03)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.beginPath(); ctx.moveTo(blackPts[0].x, yMid);
+    blackPts.forEach(p => ctx.lineTo(p.x, p.y)); ctx.lineTo(blackPts[blackPts.length - 1].x, yMid); ctx.closePath();
     ctx.fillStyle = grad; ctx.fill();
 
-    // 白方线（浅色带描边，浅色背景上也能看清）
+    // 白方线（浅色带描边，两种主题下都能看清）
     ctx.beginPath(); whitePts.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
-    ctx.strokeStyle = '#b7b2a8'; ctx.lineWidth = 3; ctx.stroke();
-    ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.stroke();
-    // 黑方线（深色实线）
+    ctx.strokeStyle = C.white; ctx.lineWidth = 3; ctx.stroke();
+    ctx.strokeStyle = C.outline; ctx.lineWidth = 1; ctx.stroke();
+    // 黑方线
     ctx.beginPath(); blackPts.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
-    ctx.strokeStyle = '#22272e'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.strokeStyle = C.black; ctx.lineWidth = 2; ctx.stroke();
 
-    // 图例（固定黑白，不再随轮到方变化）
-    ctx.font = '10px system-ui';
-    ctx.fillStyle = '#22272e'; ctx.fillText('● 黑方', pad.l + cw - 84, pad.t + 11);
-    ctx.fillStyle = '#9a958a'; ctx.fillText('● 白方', pad.l + cw - 42, pad.t + 11);
+    // 转折点标注：黑方胜率相邻变化最大的 3 手，帮用户一眼定位关键手。
+    const turns = insightTurnPointSet(analyzeInsight());
+    turns.forEach(ply => {
+      const p = blackPts.find(q => q.ply === ply);
+      if (!p) return;
+      const tx = Math.max(pad.l, Math.min(p.x + 6, pad.l + cw - 28));
+      const ty = Math.max(pad.t + 10, Math.min(p.y - 6, pad.t + ch - 2));
+      ctx.beginPath(); ctx.arc(p.x, p.y, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = C.white; ctx.fill();
+      ctx.strokeStyle = C.black; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.font = '10px system-ui'; ctx.fillStyle = C.black;
+      ctx.fillText('转' + ply, tx, ty);
+    });
 
     // 当前位置游标：两条线各画一个点
     let cursor = -1;
@@ -3412,9 +9249,11 @@
       if (cursor < 0) for (let i = blackPts.length - 1; i >= 0; i--) if (blackPts[i].ply <= insightPos) { cursor = i; break; }
     }
     if (cursor >= 0) {
-      [[blackPts[cursor], '#22272e'], [whitePts[cursor], '#b7b2a8']].forEach(([p, color]) => {
-        ctx.beginPath(); ctx.arc(p.x, p.y, 4, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
-        ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke();
+      [[blackPts[cursor], C.black], [whitePts[cursor], C.white]].forEach(([p, color]) => {
+        ctx.beginPath();
+        ctx.arc(clampX(p.x), clampY(p.y), 4, 0, Math.PI * 2);
+        ctx.fillStyle = color; ctx.fill();
+        ctx.strokeStyle = C.outline; ctx.lineWidth = 1.5; ctx.stroke();
       });
     }
   }
@@ -3422,11 +9261,20 @@
   function insightLoadCurrent() {
     if (!game) { toast('当前没有对局'); return; }
     if (!game.moves || !game.moves.length) { toast('当前对局尚未落子'); return; }
-    $('#insight-input').value = game.moves.map(m => G.coord(m.x, m.y)).join('');
+    // v19：载入新对局即回到录入态，停掉正在跑的分析并清掉上一盘结果，
+    // 避免结果页仍显示旧棋谱的胜率/评级让人误以为是本局。
+    if (insightWorker) insightWorker.postMessage({ cmd: 'halt' });
+    insightToken++;
+    insightBusy = false; insightPaused = false; insightPausedAt = 0; insightRows = [];
+    insightAnalysis = null; insightTerminal = null;
+    syncInsightControls();
+    $('#insight-work').classList.add('hidden');
+    $('#insight-entry').classList.remove('hidden');
+    setInsightInput(game.moves.map(m => G.coord(m.x, m.y)).join(''), null);
     fillInsightRules();
     if (INSIGHT_RULE_ID[game.rule] !== undefined) $('#insight-rule').value = game.rule;
     updateInsightRuleHint();
-    toast('已载入当前对局棋谱与规则，共 ' + game.moves.length + ' 手');
+    toast('已载入当前对局棋谱与规则（共 ' + game.moves.length + ' 手），点开始洞察分析本局');
     $('#insight-input').focus();
   }
 
@@ -3434,9 +9282,26 @@
   function bind() {
     window.addEventListener('hashchange', route);
     window.addEventListener('resize', () => requestAnimationFrame(redraw));
+    puzzleBindBoard();
     // 切到后台/回到前台都立刻报到一次，减少后台节流造成的误判离线
-    document.addEventListener('visibilitychange', () => { heartbeat(true); if (!document.hidden) pollRoom(); });
-    window.addEventListener('pagehide', () => heartbeat(true));
+    document.addEventListener('visibilitychange', () => {
+      heartbeat(true);
+      if (!document.hidden) { pollRoom(); if (room) startPolling(); }
+    });
+    window.addEventListener('pagehide', () => {
+      heartbeat(true);
+      // bfcache 冻结/恢复不会触发 hashchange：离开时先把洞察转成暂停态，
+      // 回来时由 pageshow 自动续算，避免「worker 已死、insightBusy 还 true」的假进行。
+      if (!$('#view-insight').classList.contains('hidden') && typeof insightSuspendOnLeave === 'function') {
+        insightSuspendOnLeave();
+      }
+    });
+    window.addEventListener('pageshow', e => {
+      if (e && e.persisted && !$('#view-insight').classList.contains('hidden') &&
+          typeof autoResumeInsightOnEnter === 'function') {
+        try { autoResumeInsightOnEnter(); } catch (err) {}
+      }
+    });
     // 战绩分类标签
     $$('.records-tab').forEach(b => b.onclick = () => { recordsTab = b.dataset.tab; loadRecords(); });
     // 本地对局直接切换规则（切换即按新规则重开一局）
@@ -3460,24 +9325,79 @@
     $('#records-auth-btn').onclick = () => { if (authUser) signOut(); else openLogin(); };
     $('#header-copy').onclick = () => copyText(appUrl());
     $('#room-copy').onclick = () => copyText(appUrl('#/room/' + room.code), '邀请链接已复制，发给好友即可加入');
-    $('#sound-toggle').classList.toggle('sound-off', !soundOn);
-    $('#sound-toggle').onclick = () => {
-      soundOn = !soundOn; localStorage.setItem('qj_sound', soundOn ? '1' : '0');
-      $('#sound-toggle').classList.toggle('sound-off', !soundOn); $('#btn-sound').classList.toggle('active', soundOn);
-      if (soundOn) playTap(); toast(soundOn ? '落子音效已开启' : '落子音效已关闭');
+    // 棋盘四项设置（手数/坐标/皮肤/音效）统一走 data-board-pref 委托，
+    // 对局/拆棋/解题/洞察/复盘弹窗任一处按钮都能改全局状态，状态在所有按钮间同步。
+    mountBoardPrefBars();
+    syncBoardPrefs();
+    document.addEventListener('click', e => {
+      const el = e.target.closest('[data-board-pref]');
+      if (!el) return;
+      const pref = el.getAttribute('data-board-pref');
+      if (pref === 'theme') { openThemePicker(); return; }
+      if (pref === 'numbers') {
+        showNumbers = !showNumbers;
+        try { localStorage.setItem('qj_numbers', showNumbers ? '1' : '0'); } catch (err) {}
+      } else if (pref === 'coords') {
+        showCoords = !showCoords;
+        try { localStorage.setItem('qj_coords', showCoords ? '1' : '0'); } catch (err) {}
+      } else if (pref === 'sound') {
+        soundOn = !soundOn;
+        try { localStorage.setItem('qj_sound', soundOn ? '1' : '0'); } catch (err) {}
+        if (soundOn) playTap();
+      } else return;
+      syncBoardPrefs();
+      redraw();
+      toast((pref === 'numbers' ? '手数' : pref === 'coords' ? '坐标' : '音效') + (pref === 'sound' ? (soundOn ? '已开启' : '已关闭') : (pref === 'numbers' ? showNumbers : showCoords) ? '已开启' : '已关闭'));
+    });
+    // 人机对弈面板
+    const aiRuleSel = $('#ai-rule');
+    if (aiRuleSel) {
+      aiRuleSel.innerHTML = G.RULES.map(r => '<option value="' + r.key + '">' + r.name + '</option>').join('');
+      aiRuleSel.value = localStorage.getItem('qj_ai_rule') || 'freestyle';
+    }
+    $$('#ai-levels button').forEach(b => b.onclick = () => {
+      aiLevel = Number(b.dataset.level) || 2500;
+      localStorage.setItem('qj_ai_level', String(aiLevel));
+      renderAIPanel(); playTap();
+      toast('难度已设为「' + AI_LEVELS[aiLevel].label + ' ' + AI_LEVELS[aiLevel].rating + '」，下一手生效');
+    });
+    $$('#ai-styles button').forEach(b => b.onclick = () => {
+      aiStyle = AI_STYLES[b.dataset.style] ? b.dataset.style : 'balanced';
+      localStorage.setItem('qj_ai_style', aiStyle);
+      renderAIPanel(); playTap();
+      toast('风格已设为「' + AI_STYLES[aiStyle].label + '」，下一手生效');
+    });
+    const aiColorSel = $('#ai-color');
+    if (aiColorSel) aiColorSel.onchange = () => {
+      aiHumanColor = Number(aiColorSel.value) === W ? W : B;
+      localStorage.setItem('qj_ai_color', String(aiHumanColor));
+      renderAIPanel(); playTap(); toast('执色已更新，点击「开始对弈」生效');
     };
-    $('#btn-sound').classList.toggle('active', soundOn);
-    $('#btn-sound').onclick = () => $('#sound-toggle').click();
-    $('#btn-numbers').classList.toggle('active', showNumbers);
-    $('#btn-numbers').onclick = () => {
-      showNumbers = !showNumbers; localStorage.setItem('qj_numbers', showNumbers ? '1' : '0');
-      $('#btn-numbers').classList.toggle('active', showNumbers); redraw();
+    const aiTimeInput = $('#ai-time');
+    if (aiTimeInput) aiTimeInput.onchange = () => {
+      const mins = Number(aiTimeInput.value);
+      if (!Number.isFinite(mins) || mins < AI_TIME_MIN || mins > AI_TIME_MAX) {
+        toast('局时需在 ' + AI_TIME_MIN + '–' + AI_TIME_MAX + ' 分钟之间');
+        aiTimeInput.value = String(aiGameMinutes);
+        return;
+      }
+      aiGameMinutes = mins;
+      localStorage.setItem('qj_ai_minutes', String(aiGameMinutes));
+      if (mode === 'ai' && game) { aiClock = aiGameMinutes * 60 * 1000; aiBudgetLast = 0; }
+      renderAIPanel(); playTap(); toast('AI 局时已设为 ' + aiGameMinutes + ' 分钟' + (mode === 'ai' ? '，用时已重置' : '，下一局生效'));
     };
-    $('#btn-coords').classList.toggle('active', showCoords);
-    $('#btn-coords').onclick = () => {
-      showCoords = !showCoords; localStorage.setItem('qj_coords', showCoords ? '1' : '0');
-      $('#btn-coords').classList.toggle('active', showCoords); redraw();
+    const aiStart = $('#ai-start');
+    if (aiStart) aiStart.onclick = () => {
+      aiAbort();
+      const rule = (aiRuleSel && G.RULE_MAP[aiRuleSel.value]) ? aiRuleSel.value : 'freestyle';
+      const target = '#/ai/' + rule;
+      if (location.hash === target) startAI(rule); else location.hash = target;
     };
+    $('#btn-theme').onclick = openThemePicker;
+    const homeTheme = $('#btn-home-theme');
+    if (homeTheme) homeTheme.onclick = openThemePicker;
+    const heroBoard = document.querySelector('.hero-board');
+    if (heroBoard) { heroBoard.style.cursor = 'pointer'; heroBoard.title = '点击更换棋盘皮肤'; heroBoard.onclick = openThemePicker; }
 
     // 棋盘交互
     const canvas = $('#board-canvas');
@@ -3491,8 +9411,27 @@
     canvas.addEventListener('mousemove', e => { const p = locate(e); if ((p && hover && p.x === hover.x && p.y === hover.y) || (!p && !hover)) return; hover = p; redraw(); });
     canvas.addEventListener('mouseleave', () => { hover = null; redraw(); });
     canvas.addEventListener('click', e => { const p = locate(e); if (p) handleBoardClick(p.x, p.y); });
+    // 键盘落子：方向键移动选点、回车/空格落子，直接复用鼠标的 hover 渲染。
+    canvas.tabIndex = 0;
+    canvas.setAttribute('role', 'application');
+    canvas.setAttribute('aria-label', '五子棋棋盘：方向键移动选点，回车或空格落子');
+    canvas.addEventListener('keydown', e => {
+      const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+      if (d) {
+        e.preventDefault();
+        const cur = hover || { x: (N - 1) / 2 | 0, y: (N - 1) / 2 | 0 };
+        hover = { x: Math.max(0, Math.min(N - 1, cur.x + d[0])), y: Math.max(0, Math.min(N - 1, cur.y + d[1])) };
+        redraw();
+      } else if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        if (hover) handleBoardClick(hover.x, hover.y);
+      }
+    });
+    canvas.addEventListener('blur', () => { if (hover) { hover = null; redraw(); } });
 
     $('#btn-undo').onclick = () => doUndo(false);
+    $('#btn-local-timer').onclick = openLocalTimer;
+    $('#btn-draw').onclick = () => doDraw(false);
     $('#btn-resign').onclick = () => openModal('确认认输', '认输后本局立即结束，确定继续吗？', [
       { label: '再想想' }, { label: '确认认输', primary: true, onClick: resign }
     ]);
@@ -3510,6 +9449,9 @@
     $('#modal').onclick = e => { if (e.target === $('#modal')) closeModal(); };
     document.addEventListener('keydown', e => {
       if (e.key === 'Escape') closeModal();
+      // 输入框里的 Ctrl+Z 是文本撤销，不能被对局悔棋抢走。
+      const tag = String((e.target && e.target.tagName) || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target && e.target.isContentEditable)) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); doUndo(false); }
     });
 
@@ -3546,13 +9488,18 @@
       const s = mySeatInRoom();
       if (s === null) return;
       let handedOver = false;
+      const isTeam = room.roomMode === 'team';
       const ok = await saveRoom(draft => {
         draft.members[s] = null;
         const playing = draft.game && draft.game.status === 'playing';
-        // 非对局中房主离开时，把房主身份顺位交给仍在座位上的玩家，
-        // 否则房间会永远卡在「只有房主能开下一局」的状态。
-        if (!playing && s === 0 && draft.members[1]) {
-          draft.members[0] = draft.members[1]; draft.members[1] = null; handedOver = true;
+        // 非对局中房主离开时，把房主身份顺位交给仍在座位上的玩家。
+        // 联棋优先交给同队队友（座位 2），保持黑/白队座位映射不变。
+        if (!playing && s === 0) {
+          for (const t of (isTeam ? [2, 1, 3] : [1])) {
+            if (draft.members[t]) {
+              draft.members[0] = draft.members[t]; draft.members[t] = null; handedOver = true; break;
+            }
+          }
         }
       });
       renderRoom();
@@ -3587,40 +9534,176 @@
 
     /* 棋局洞察：对局页入口已移除，统一从顶部导航进入；仍可用「载入当前对局」 */
     $('#insight-load-current').onclick = insightLoadCurrent;
-    $('#insight-demo').onclick = () => { $('#insight-input').value = 'H8H9J9I8J8I7H7J10I9J7K8I10'; toast('已填入示例棋谱'); };
-    $('#insight-start').onclick = insightStart;
+    // 文本框为唯一真源：粘贴/键入时实时同步摆棋棋盘，避免出现「文本框有棋谱、棋盘 0 手」的假不一致。
+    const insightInput = $('#insight-input');
+    if (insightInput) insightInput.addEventListener('input', syncSetupFromInput);
+    // 「开始洞察 / 填入示例」改由 document 级事件委托处理（见下方 delegateInsightButtons），
+    // 避免 bind() 中途抛错导致按钮彻底失效、点下去毫无反应。
     $('#insight-first').onclick = () => { insightPos = 0; insightRender({ scrollList: true }); };
     $('#insight-prev').onclick = () => { insightPos = Math.max(0, insightPos - 1); insightRender({ scrollList: true }); };
     $('#insight-next').onclick = () => { insightPos = Math.min(insightMoves.length, insightPos + 1); insightRender({ scrollList: true }); };
     $('#insight-last').onclick = () => { insightPos = insightMoves.length; insightRender({ scrollList: true }); };
+    $('#insight-only-mistakes').onclick = e => {
+      insightOnlyMistakes = !insightOnlyMistakes;
+      e.currentTarget.setAttribute('aria-pressed', insightOnlyMistakes ? 'true' : 'false');
+      e.currentTarget.textContent = insightOnlyMistakes ? '显示全部' : '只看失误';
+      insightRender();
+    };
+    $('#insight-stop').onclick = insightTogglePause;
     $('#insight-export-pdf').onclick = exportInsightPDF;
     $('#insight-reedit').onclick = () => {
       if (insightWorker) insightWorker.postMessage({ cmd: 'halt' });
       insightToken++;
+      insightBusy = false; insightPaused = false; insightPausedAt = 0;
+      syncInsightControls();
+      const synced = syncSetupFromInput();
       $('#insight-work').classList.add('hidden');
       $('#insight-entry').classList.remove('hidden');
+      $('#insight-status').textContent = synced
+        ? '已回到录入：文本框与摆棋棋盘已同步为当前 ' + setupMoves.length + ' 手。'
+        : '已回到录入：请先修正文本框中的棋谱。';
     };
   }
 
-  // 补一个白方玩家卡片（HTML 中位于侧栏后动态插入，保证布局对称）
+  // 复盘高频快捷键：←/→ 切手、F 下一个失误、1–6 跳评级档；输入框内不拦截。
+  document.addEventListener('keydown', e => {
+    if (!$('#view-insight') || $('#view-insight').classList.contains('hidden')) return;
+    const tag = String((e.target && e.target.tagName) || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target && e.target.isContentEditable)) return;
+    // v19：不拦截浏览器组合键（Ctrl+F 查找、Ctrl+R 刷新、Meta/Alt 快捷键等）。
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'ArrowLeft') { insightPos = Math.max(0, insightPos - 1); insightRender({ scrollList: true }); }
+    else if (e.key === 'ArrowRight') { insightPos = Math.min(insightMoves.length, insightPos + 1); insightRender({ scrollList: true }); }
+    else if (e.key === 'f' || e.key === 'F') { insightJumpNextMistake(); }
+    else if (/^[1-6]$/.test(e.key)) { insightJumpGrade(Number(e.key)); }
+    else return;
+    e.preventDefault();
+  });
+
+  // 补一个白方玩家卡片：与黑方卡并列放在棋盘上方（桌面/手机一致），改布局后仍按 id 更新，不影响逻辑。
   function ensureWhiteCard() {
+    if ($('#player-white')) return;
     const top = $('#player-top');
     const white = document.createElement('aside');
     white.className = 'player-card'; white.id = 'player-white';
-    white.innerHTML = '<div class="player-avatar white"><span>●</span></div><div class="player-main"><div class="player-name">白方 <span class="turn-pill">思考中</span></div><div class="player-sub">后手 · WHITE</div></div><div class="player-clock"><span class="clock-time">--:--</span><span class="clock-move"></span><span class="clock-ring"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17"/><circle class="progress" cx="20" cy="20" r="17"/></svg></span></div>';
-    const side = $('.side-column');
-    side.insertBefore(white, side.firstChild);
+    white.innerHTML = '<div class="player-avatar white"><span>●</span></div><div class="player-main"><div class="player-name">白方 <span class="turn-pill">思考中</span><span class="player-nick"></span></div><div class="player-sub">后手 · WHITE</div></div><div class="player-clock"><span class="clock-time">--:--</span><span class="clock-move"></span><span class="clock-ring"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17"/><circle class="progress" cx="20" cy="20" r="17"/></svg></span></div>';
+    const bar = $('#players-bar') || top.parentNode;
+    bar.appendChild(white);
   }
 
   ensureWhiteCard(); bind(); renderHome();
+
+  // 录入页版本印记：任何截图都能直接看出跑的是哪一版前端。
+  (function stampBuild() {
+    const el = $('#ie-build');
+    if (el) el.textContent = '界面 ' + QJ_BUILD;
+  })();
+
+  // 关键按钮用 document 级捕获委托：绑定失效、按钮被包裹层改结构都不会让点击失灵；
+  // 真实鼠标点击与键盘回车（button 默认行为）都会走到这里。
+  document.addEventListener('click', function (e) {
+    const t = e.target;
+    const hit = (t && t.closest) ? t.closest('#insight-start, #insight-demo') : null;
+    if (!hit) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (hit.id === 'insight-start') insightStart();
+    else setInsightInput('H8H9J9I8J8I7H7J10I9J7K8I10', '示例棋谱');
+  }, true);
   // 注册 Service Worker：即使将来部署到不能自定义响应头的静态托管，
   // 也能在浏览器端补写 COOP/COEP/CORP，保住 Rapfi 多线程所需的隔离环境。
   // 当前 server.js 已注入这些头，因此这里失败也不影响现有功能。
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js?v=1').catch(function () {});
   }
-  // 在线状态心跳与本地时效刷新（不依赖云端轮询，离线状态也能及时翻转）
-  setInterval(heartbeat, 5000);
+  // 在线状态心跳与本地时效刷新（资源点治理：心跳 5s→8s，本地 UI 刷新保持 5s 不消耗云调用）
+  setInterval(heartbeat, 8000);
   setInterval(refreshPresenceUI, 5000);
   restoreAuth().then(initialRoute);
+
+  // 自检入口（诊断用）：
+  //   ?autotest=1 → 复现「连珠 RIF + 49 手全谱」（曾触发 b is not defined 的场景）
+  //   ?autotest=2 → 无禁手 + 10 手短谱
+  // 结果与任何报错都写进标题栏，便于无人值守核对。
+  if (/[?&]autotest=[12]/.test(location.search)) {
+    const RIF_CODE = 'H8H7G9I7I8J8J7H6K9H9G5G8F7I6J5I5I4H3H5J3G6E8G7J10I10G3I3H4F2K7G6H12I11I12H10J12E7F8D7C7K12H13K10G12F12E10F9F11K11I14';
+    const useRif = /[?&]autotest=1/.test(location.search);
+    setTimeout(function () {
+      try {
+        const ruleEl = $('#insight-rule');
+        if (ruleEl && useRif) {
+          const want = 'rif';
+          const has = Array.prototype.some.call(ruleEl.options, o => o.value === want);
+          if (has) { ruleEl.value = want; ruleEl.dispatchEvent(new Event('change', { bubbles: true })); }
+        }
+        const inp = $('#insight-input');
+        if (inp) {
+          inp.value = useRif ? RIF_CODE : 'H8H9J9I8J8I7H7J10I9J7K8I10';
+          inp.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        const btn = $('#insight-start');
+        if (btn) btn.click();
+        const report = function () {
+          const st = $('#insight-status');
+          const pg = $('#insight-progress-text');
+          // 抽第一手已算出的引擎结果，确认「只摆子不分析」时数据到底有没有写进 row。
+          let dataProbe = '';
+          try {
+            const r = insightRows.find(x => x && !x.opening && (x.blackWin !== null || x.eval || (x.pv && x.pv.length)));
+            if (r) dataProbe = ' · 首算手 bw=' + r.blackWin + ' eval=' + (r.eval || '-') + ' pv=' + ((r.pv || []).length);
+            else if (insightRows.length) dataProbe = ' · 已录' + insightRows.length + '手但无引擎数据';
+            // ★ v26 诊断：分别统计 row 里有胜率的手数、逐手列表 DOM 真正渲染出的百分比数、详情卡是否有 L 值。
+            // 用来区分「数据没算出来」和「算出来了但界面没渲染出来」——用户截图正是后者。
+            const withWin = insightRows.filter(x => x && !x.opening && x.blackWin !== null && x.blackWin !== undefined).length;
+            const list = document.getElementById('insight-move-list');
+            const domPct = list ? (list.textContent.match(/\d+%/g) || []).length : -1;
+            const detailTxt = (document.getElementById('insight-move-detail') || {}).textContent || '';
+            const hasL = /\d\.\d{3}/.test(detailTxt);
+            dataProbe += ' · rows有胜率=' + withWin + ' / 列表百分比DOM=' + domPct +
+              ' · 详情L值=' + (hasL ? '有' : '无') +
+              ' · insightAnalysis=' + (insightAnalysis ? (insightAnalysis.moves || []).length : 'null') +
+              ' · busy=' + insightBusy;
+          } catch (e) { dataProbe += ' · probeErr=' + (e && e.message); }
+          if (!/^⚠/.test(document.title)) {
+            document.title = 'AUTOTEST·' + (pg ? ('进度 ' + pg.textContent + ' · ') : '') +
+              (st ? st.textContent.slice(0, 48) : '无状态') + dataProbe;
+          }
+        };
+        [800, 5000, 10000, 20000].forEach(function (t) { setTimeout(report, t); });
+      } catch (e) { qjReportError('自检脚本执行失败', e); }
+    }, 1200);
+  }
+
+  // 解题引擎链路自检（诊断用）：?puzdiag=1
+  // 自动摆一道有 4 连黑的题、玩家落一手，然后把 boot / 引擎应手 / 错误横幅写进标题栏，
+  // 用来区分「玩家点击没生效」「引擎没启动」「引擎没回包」三种故障。
+  if (/[?&]puzdiag=1/.test(location.search)) {
+    setTimeout(function () {
+      const title = s => { try { document.title = 'PUZDIAG ' + s; } catch (e) {} };
+      try {
+        puzzleInit();
+        puzzleSet = { id: 'puzdiag', name: '引擎链路诊断' };
+        puzzleSource = [{ b: [[10,7],[11,7],[12,7],[13,7]], w: [[10,8],[11,8]], s: 'b' }];
+        puzzleItems = puzzleSource.slice();
+        puzzleIdx = 0; puzzleBookMode = null;
+        puzzleLoadCurrent();
+        const before = puzzleState.moves.length;
+        puzzleBoardClick(2, 2);
+        let ticks = 0;
+        const timer = setInterval(function () {
+          ticks++;
+          const bannerEl = $('#qj-banner');
+          const banner = bannerEl && !bannerEl.hidden ? String(bannerEl.textContent || '') : '';
+          const st = $('#puzzle-status');
+          const status = st ? String(st.textContent || '').slice(0, 40) : '';
+          const moves = puzzleState ? puzzleState.moves.length : -1;
+          title('t=' + ticks + ' boot=' + (!!insightBooted) + ' fail=' + (!!insightBootFailed) +
+            ' moves=' + before + '>' + moves + ' busy=' + (!!puzzleBusy) +
+            ' status=' + status + ' banner=' + banner.slice(0, 40) +
+            ' log=' + puzzleDiagLog.slice(-3).join('|'));
+          if (moves >= before + 2 || insightBootFailed || banner || ticks >= 240) clearInterval(timer);
+        }, 500);
+      } catch (e) { title('ERR ' + (e && e.message || e)); }
+    }, 1200);
+  }
 })();
