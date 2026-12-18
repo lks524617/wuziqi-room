@@ -4,6 +4,7 @@ const src = fs.readFileSync(__dirname + '/app.js', 'utf8');
 function grab(re) { const m = src.match(re); if (!m) throw new Error('not found: ' + re); return m[0]; }
 eval([
   grab(/const RATING_NOISE_FLOOR = [^\n]*/),
+  grab(/const RATING_SCORE_OFFSET = [^\n]*/),
   grab(/const INERT_L_MAX = [^\n]*/),
   grab(/const INERT_BALANCE_MAX = [^\n]*/),
   grab(/const DEAD_RUN_MIN = [^\n]*/),
@@ -17,7 +18,14 @@ eval([
   grab(/function gradeMove\(m\) \{[\s\S]*?\n  \}/),
   grab(/function isInertMove\([\s\S]*?\n  \}/),
   grab(/function markDeadWaterSegments\(moves\) \{[\s\S]*?\n  \}/),
-  grab(/function summarizeSide\(list\) \{[\s\S]*?\n  \}/)
+  grab(/const PHASE_KEYS = [^;]*;/),
+  grab(/const PHASE_MIN_HANDS = [^;]*;/),
+  grab(/const PHASE_FULL_HANDS = [^;]*;/),
+  grab(/const COMBINED_MIN_HANDS = [^;]*;/),
+  grab(/const COMBINED_FULL_HANDS = [^;]*;/),
+  grab(/function ratingCore\(s\) \{[\s\S]*?\n  \}/),
+  grab(/function rangeOf\([\s\S]*?\n  \}/),
+  grab(/function summarizeSide\(list(?:, opts)?\) \{[\s\S]*?\n  \}/)
 ].join('\n'));
 
 function mv(o) {
@@ -75,10 +83,10 @@ check('混合局面：有效手只算 3 手好手（强制手全剔除）', sMix
 check('混合局面：好手率 100%（不被强制手稀释）', Math.abs(sMixed.goodRate - 1) < 1e-9);
 check('混合局面：一选命中率 100%（不被强制手拉低）', Math.abs(sMixed.keyRate - 1) < 1e-9);
 const rMixed = estimateGameRating(sMixed);
-check('混合局面：等级分不被挡冲4压低（≥3000）', !!rMixed && rMixed.R >= 3000);
-check('混合局面：无 forcedRatio 额外扣分——与纯3好手等级分相同', (() => {
+check('混合局面：3 手小样本只给区间，强制手不污染样本', sMixed.n === 3 && rMixed && rMixed.provisional === true && rMixed.R === null);
+check('混合局面：无 forcedRatio 额外扣分——与纯3好手同样处理', (() => {
   const rPure = estimateGameRating(summarizeSide([mv({ unique: true }), mv({ unique: true }), mv({ unique: true })]));
-  return !!rMixed && !!rPure && rMixed.R === rPure.R;
+  return rMixed && rPure && rMixed.provisional && rPure.provisional && rMixed.lo === rPure.lo;
 })());
 
 // --- 盘末死水：从终局倒推，只有延续到收官的连续惰性才剔除 ---
@@ -136,7 +144,7 @@ check('一选命中按有效手计 = 100%', Math.abs(sFlatmix.keyRate - 1) < 1e-
 // --- 正常局面与旧行为 ---
 const normal = Array.from({ length: 10 }, () => solid());
 const rNormal = estimateGameRating(summarizeSide(normal));
-check('正常局面等级分不受影响', !!rNormal && rNormal.R >= 3000);
+check('正常局面 3–11 手只给区间（v17 分阶段门槛）', !!rNormal && rNormal.provisional === true && rNormal.lo >= 2500);
 
 console.log('\n' + (fail ? fail + ' 项失败' : '全部通过'));
 if (fail) process.exitCode = 1;
