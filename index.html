@@ -5,27 +5,61 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#f6f3ed">
 <title>棋间 · 五子棋</title>
-<link rel="stylesheet" href="styles.css?v=35">
+<meta name="description" content="棋间：在线五子棋，支持本地对战、人机对弈、联机房间、棋局洞察复盘、解题训练与棋谱库。">
+<meta property="og:type" content="website">
+<meta property="og:title" content="棋间 · 五子棋">
+<meta property="og:description" content="本地对战、人机对弈、联机房间、引擎棋局洞察、解题训练与棋谱库。">
+<link rel="canonical" href="https://wzq-room.app.workbuddy.host/">
+<!-- 内联图标：托管对静态资源做分享码校验，/favicon.ico 只会拿到 HTML 外壳或 403。 -->
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23dcb37b'/%3E%3Ccircle cx='32' cy='32' r='18' fill='%231b1b1b'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css?v=87">
+<link rel="stylesheet" href="mobile.css?v=56">
+<script>
+/* 首屏就定好端侧：app.js 要等脚本下载完才切 is-mobile，
+   中间会先按桌面米色样式画一帧再跳成手机深色版（闪屏）。
+   判定条件必须与 app.js 的 applyDeviceMode 保持一致。 */
+(function () {
+  try {
+    var m = window.matchMedia('(max-width:760px)').matches ||
+            (window.matchMedia('(pointer:coarse)').matches && window.innerWidth <= 1024);
+    var r = document.documentElement;
+    r.classList.toggle('is-mobile', m);
+    r.classList.toggle('is-desktop', !m);
+    var t = document.querySelector('meta[name="theme-color"]');
+    if (t) t.setAttribute('content', m ? '#0f1418' : '#f6f3ed');
+  } catch (e) {}
+})();
+</script>
 </head>
 <body>
 <div class="paper-grain"></div>
+<div id="qj-banner" hidden></div>
 
 <header class="site-header">
   <a class="brand" href="#/home">
     <span class="brand-mark"><span class="brand-stone"></span></span>
     <span class="brand-text">棋间 <em>GOMOKU</em></span>
   </a>
+  <div class="m-mode-switch" id="m-mode-switch" aria-label="模式切换">
+    <a href="#/local" data-mmode="game">对局</a>
+    <a href="#/insight" data-mmode="insight">洞察</a>
+    <a href="#/puzzle" data-mmode="puzzle">解题</a>
+    <a href="#/library" data-mmode="library">棋谱</a>
+  </div>
   <nav class="site-nav" id="site-nav">
     <a href="#/home" data-nav="home">首页</a>
     <a href="#/local" data-nav="local">本地对战</a>
+    <a href="#/ai" data-nav="ai">人机对弈</a>
     <a href="#/room" data-nav="room">联机房间</a>
     <a href="#/records" data-nav="records">战绩</a>
     <a href="#/insight" data-nav="insight">棋局洞察</a>
+    <a href="#/analysis" data-nav="analysis">拆棋分析</a>
+    <a href="#/puzzle" data-nav="puzzle">解题</a>
     <a href="#/library" data-nav="library">棋谱库</a>
     <a href="#/rules" data-nav="rules">规则</a>
   </nav>
   <div class="header-actions">
-    <button class="icon-btn" id="sound-toggle" title="落子音效" aria-label="落子音效">
+    <button class="icon-btn" id="sound-toggle" data-board-pref="sound" title="落子音效" aria-label="落子音效">
       <svg viewBox="0 0 24 24" class="ico-sound-on"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>
       <svg viewBox="0 0 24 24" class="ico-sound-off"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="m16 9 5 6m0-6-5 6"/></svg>
     </button>
@@ -47,10 +81,22 @@
             <svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/></svg>
             本地对战
           </a>
+          <a class="btn btn-secondary" href="#/ai">
+            <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.2"/><circle cx="15" cy="9" r="1.2"/><path d="M9 15h6M12 12v3"/></svg>
+            人机对弈
+          </a>
           <a class="btn btn-secondary" href="#/room">
             <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6m3-3h-6"/></svg>
             创建房间
           </a>
+          <a class="btn btn-secondary" href="#/room/team">
+            <svg viewBox="0 0 24 24"><circle cx="8" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M2 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2M16 14h2a4 4 0 0 1 4 4v2"/></svg>
+            双人联棋
+          </a>
+          <button class="btn btn-secondary" id="btn-home-theme" type="button">
+            <svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.4-.3-.4-.5-.9-.5-1.6 0-1.1.9-2 2-2H16a5 5 0 0 0 5-5c0-4-4-7-9-7Z"/><circle cx="7.5" cy="11.5" r="1.2"/><circle cx="10" cy="7.5" r="1.2"/><circle cx="15" cy="7.5" r="1.2"/></svg>
+            换皮肤
+          </button>
         </div>
         <form class="room-join" id="room-join-form">
           <input id="room-code-input" type="text" maxlength="12" placeholder="输入房间号，进入指定房间" autocomplete="off">
@@ -85,6 +131,11 @@
         <p>八种规则单击即换：无禁手、一手交换、Swap2、RIF、山口、SosoF8、塔十、简单有禁手；包干、加秒、无限步时与自定义局时 / 步时。</p>
         <span class="hf-go">开始对局 →</span>
       </a>
+      <a class="hf-card" href="#/ai">
+        <span class="hf-icon">机</span><b>人机对弈</b>
+        <p>本地 Rapfi 引擎陪练，约 2500 / 约 2800 / 3000+ 三档棋力，保守、均衡、激进三种风格自由切换；无需登录，落子即走。</p>
+        <span class="hf-go">开始对弈 →</span>
+      </a>
       <a class="hf-card" href="#/room">
         <span class="hf-icon">约</span><b>好友约棋</b>
         <p>创建房间、转发分享链接邀请好友；实时同步落子，支持观战、换位、重开与棋局洞察。</p>
@@ -92,12 +143,12 @@
       </a>
       <a class="hf-card" href="#/records">
         <span class="hf-icon">绩</span><b>战绩记录</b>
-        <p>用户名 + 密码轻量登录，云端保存联机战绩；本地对局只存本设备。回看每局的走子过程与坐标，一键导入复盘。</p>
+        <p>用户名 + 密码轻量登录，战绩保存在本设备；无需联网、不依赖云服务。回看每局的走子过程与坐标，一键导入复盘。</p>
         <span class="hf-go">查看战绩 →</span>
       </a>
       <a class="hf-card" href="#/insight">
         <span class="hf-icon">析</span><b>棋局洞察</b>
-        <p>Rapfi 引擎本地分析：胜率曲线固定黑方视角、黑 / 白双线对照；逐手一览、自动播放与落子声；思考时间、线程与哈希表可调。</p>
+        <p>Rapfi 引擎本地分析：可复现单线程 + 固定节点，规则终局立即停止计分；胜率曲线为引擎绝对胜率（黑 / 白双线对照，杀棋判 100%/0%）；逐手一览、自动播放与落子声。</p>
         <span class="hf-go">开始分析 →</span>
       </a>
       <a class="hf-card" href="#/insight">
@@ -144,23 +195,43 @@
         <strong id="room-code-display">------</strong>
         <button class="mini-btn" id="room-copy">复制邀请链接</button>
       </div>
-      <div class="room-online"><span class="live-dot"></span> <span id="room-member-count">1</span> 人在线 · 云端同步</div>
+      <div class="room-online"><span class="live-dot"></span> <span id="room-member-count">1</span> 人在线 · 本机同步</div>
     </div>
 
     <div class="room-layout">
       <div class="room-main">
-        <div class="seat-row">
-          <div class="seat-card" id="seat-0">
-            <div class="seat-avatar">1</div>
-            <div class="seat-info"><b>玩家 1</b><span>等待加入</span></div>
-            <button class="seat-btn" data-seat="0">加入</button>
+        <div class="seat-row" id="room-seat-row">
+          <div class="team-block" id="team-black">
+            <div class="team-label">黑队 · 先手</div>
+            <div class="seat-card" id="seat-0">
+              <div class="seat-avatar">1</div>
+              <div class="seat-info"><b>玩家 1</b><span>等待加入</span></div>
+              <button class="seat-btn" data-seat="0">加入</button>
+            </div>
+            <div class="seat-card hidden" id="seat-2">
+              <div class="seat-avatar">3</div>
+              <div class="seat-info"><b>玩家 3</b><span>等待加入</span></div>
+              <button class="seat-btn" data-seat="2">加入</button>
+            </div>
           </div>
           <div class="seat-vs">VS</div>
-          <div class="seat-card" id="seat-1">
-            <div class="seat-avatar">2</div>
-            <div class="seat-info"><b>玩家 2</b><span>等待加入</span></div>
-            <button class="seat-btn" data-seat="1">加入</button>
+          <div class="team-block" id="team-white">
+            <div class="team-label">白队 · 后手</div>
+            <div class="seat-card" id="seat-1">
+              <div class="seat-avatar">2</div>
+              <div class="seat-info"><b>玩家 2</b><span>等待加入</span></div>
+              <button class="seat-btn" data-seat="1">加入</button>
+            </div>
+            <div class="seat-card hidden" id="seat-3">
+              <div class="seat-avatar">4</div>
+              <div class="seat-info"><b>玩家 4</b><span>等待加入</span></div>
+              <button class="seat-btn" data-seat="3">加入</button>
+            </div>
           </div>
+        </div>
+        <div class="room-mode-row" id="room-mode-row">
+          <span class="room-mode-badge" id="room-mode-badge">单人对弈 1v1</span>
+          <span class="room-mode-tip" id="room-mode-tip">两人轮流落子</span>
         </div>
         <div class="room-status" id="room-status">选择座位加入游戏，也可仅观战</div>
         <div class="my-identity" id="my-identity"></div>
@@ -170,7 +241,7 @@
           <button class="btn btn-secondary" id="room-continue" hidden>观战 / 继续对局</button>
           <button class="ghost-btn" id="room-leave" hidden>离开座位</button>
         </div>
-        <div class="room-note">云端房间已开启：复制邀请链接发给好友，<b>跨设备、跨浏览器</b>都能进入同一房间。房间状态保存在云端，刷新页面后仍可继续对局。</div>
+        <div class="room-note">本机房间已开启：在<b>同一台设备</b>另开一个窗口打开邀请链接，即可两人轮流对弈。房间状态保存在本设备，刷新页面后仍可继续对局（去云化后不支持跨设备联机）。</div>
       </div>
 
       <aside class="room-settings">
@@ -263,26 +334,30 @@
       <a href="#/home" class="back-link" id="game-back">← 返回</a>
       <div class="game-meta"><span class="rule-badge" id="game-rule-badge">无禁手</span><span class="meta-sep">·</span><span id="game-subtitle">本地对战</span><select id="local-rule-select" class="local-rule-select hidden" aria-label="切换本地规则"></select></div>
       <div class="game-tools">
-        <button class="tool-chip" id="btn-numbers"><span class="chip-dot"></span>手数</button>
-        <button class="tool-chip" id="btn-coords"><span class="chip-dot"></span>坐标</button>
-        <button class="tool-chip active" id="btn-sound"><span class="chip-dot"></span>音效</button>
+        <button class="tool-chip hidden" id="btn-local-timer">计时</button>
+        <button class="tool-chip" id="btn-numbers" data-board-pref="numbers"><span class="chip-dot"></span>手数</button>
+        <button class="tool-chip" id="btn-coords" data-board-pref="coords"><span class="chip-dot"></span>坐标</button>
+        <button class="tool-chip" id="btn-theme" data-board-pref="theme"><span class="chip-dot"></span>皮肤</button>
+        <button class="tool-chip active" id="btn-sound" data-board-pref="sound"><span class="chip-dot"></span>音效</button>
       </div>
     </div>
 
     <div class="game-layout">
-      <aside class="player-card" id="player-top">
-        <div class="player-avatar black"><span>●</span></div>
-        <div class="player-main">
-          <div class="player-name">黑方 <span class="turn-pill">思考中</span></div>
-          <div class="player-sub">先手 · BLACK</div>
-        </div>
-        <div class="player-clock"><span class="clock-time">--:--</span><span class="clock-move"></span><span class="clock-ring"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17"/><circle class="progress" cx="20" cy="20" r="17"/></svg></span></div>
-      </aside>
+      <div class="players-bar" id="players-bar">
+        <aside class="player-card" id="player-top">
+          <div class="player-avatar black"><span>●</span></div>
+          <div class="player-main">
+            <div class="player-name">黑方 <span class="turn-pill">思考中</span><span class="player-nick"></span></div>
+            <div class="player-sub">先手 · BLACK</div>
+          </div>
+          <div class="player-clock"><span class="clock-time">--:--</span><span class="clock-move"></span><span class="clock-ring"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17"/><circle class="progress" cx="20" cy="20" r="17"/></svg></span></div>
+        </aside>
+      </div>
 
       <section class="board-column">
         <div class="board-status" id="board-status">黑方落子</div>
         <div class="board-frame" id="board-frame">
-          <canvas id="board-canvas"></canvas>
+          <canvas id="board-canvas" role="application" aria-label="五子棋棋盘：方向键移动选点，回车或空格落子"></canvas>
           <div class="board-overlay hidden" id="board-overlay">
             <div class="overlay-card">
               <div class="overlay-mark">●</div>
@@ -298,6 +373,7 @@
         </div>
         <div class="board-controls">
           <button class="ctrl-btn" id="btn-undo"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>悔棋</button>
+          <button class="ctrl-btn" id="btn-draw"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg>提和</button>
           <button class="ctrl-btn" id="btn-resign"><svg viewBox="0 0 24 24"><path d="M4 20 20 4M4 4l16 16"/></svg>认输</button>
           <button class="ctrl-btn" id="btn-restart"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>重开</button>
           <button class="ctrl-btn" id="btn-exit"><svg viewBox="0 0 24 24"><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/><path d="M21 19V5"/></svg>退出</button>
@@ -305,6 +381,35 @@
       </section>
 
       <aside class="side-column">
+        <div class="ai-panel hidden" id="ai-panel">
+          <div class="ai-head"><span class="ai-ico">✦</span><b>Rapfi 人机对弈</b><span class="ai-tag">本地引擎</span></div>
+          <details class="ai-desc-wrap"><summary>规则与引擎说明（点开查看）</summary><p class="ai-desc">开局前 15 手，所有难度统一走 Rapfi 满血一选（不限强度、不限节点、用满线程），像职业选手一样把定式走准——开局定式/研究各档都不会走错；从第 16 手起引擎仍是满强度 Rapfi，档位差距只体现在复杂局面的判断精度：约 2500 档在候选胜率差 ≤ 18% 的范围内按 60% 概率走次优，约 2800 档为 ≤ 12% / 30%，3000+ 完全按引擎一选。胜率损失超限的必防/必杀一律照引擎一选，不会漏防。均衡风格完全服从 Rapfi 原生最佳手，保守/激进只在引擎 multiPV 胜率极接近的候选间做轻微取舍，不削弱棋力。采用动态用时：你自定义每方局时（1–600 分钟），AI 在复杂局面多算、简单局面少算，落子仍由引擎正式搜索决定。连珠规则按《漱星阁开局指南》的平衡打数选开局：五手两打取 2 打平衡，塔十取 10 打以内平衡，山口取极大平衡打数；对手开不平衡局则直接交换。若对手的应手不在指南定式中，第 5 手候选改由 Rapfi 按当前规则实算，不会用随机空点凑数。</p></details>
+          <div class="ai-group"><label>难度</label>
+            <div class="ai-seg" id="ai-levels">
+              <button type="button" data-level="2500">进阶<em>≈2500</em></button>
+              <button type="button" data-level="2800">高手<em>≈2800</em></button>
+              <button type="button" data-level="3000">顶尖<em>3000+</em></button>
+            </div>
+          </div>
+          <div class="ai-group"><label>风格</label>
+            <div class="ai-seg" id="ai-styles">
+              <button type="button" data-style="defensive">保守<em>重防守</em></button>
+              <button type="button" data-style="balanced">均衡<em>攻守兼备</em></button>
+              <button type="button" data-style="aggressive">激进<em>重进攻</em></button>
+            </div>
+          </div>
+          <div class="ai-row">
+            <label>我执 <select id="ai-color"><option value="1">黑 · 先手</option><option value="2">白 · 后手</option></select></label>
+            <label>规则 <select id="ai-rule"></select></label>
+          </div>
+          <div class="ai-row ai-time-row">
+            <label>每方局时（1–600 分钟，可自定义）<span class="time-input"><input type="number" id="ai-time" min="1" max="600" step="1" value="10" inputmode="numeric"><span>分钟</span></span></label>
+          </div>
+          <div class="ai-clock" id="ai-clock">AI 用时 10:00 / 10分</div>
+          <div class="ai-opening hidden" id="ai-opening"></div>
+          <div class="ai-status" id="ai-panel-status">引擎待命中</div>
+          <button class="btn btn-primary ai-start" id="ai-start" type="button">按此配置开始对弈</button>
+        </div>
         <div class="action-card" id="action-card">
           <div class="action-head"><span class="action-icon">✦</span><b id="action-title">准备开局</b></div>
           <p id="action-desc">黑方先落子</p>
@@ -322,7 +427,7 @@
   <!-- ============ INSIGHT / REVIEW ============ -->
   <section class="view hidden" id="view-insight">
     <div class="insight-head">
-      <div><span class="section-kicker">INSIGHT</span><h1>棋局洞察</h1><p>粘贴棋谱或载入当前对局，让引擎逐手评估胜率与推荐着法。</p></div>
+      <div><span class="section-kicker">INSIGHT</span><h1>棋局洞察</h1><p>粘贴棋谱或载入当前对局，让引擎逐手评估胜率与推荐着法。<span class="ie-build" id="ie-build"></span></p></div>
       <div class="insight-head-actions">
         <button class="ghost-btn" id="insight-load-current">载入当前对局</button>
         <a class="text-link" href="#/home">返回首页 →</a>
@@ -334,10 +439,12 @@
         <div class="ie-title">棋谱录入</div>
         <p class="ie-sub">主流棋谱代码写法：<b>A1–O15</b> 连续无空格（如 <code>H8H9J9I8</code>），也兼容空格、逗号或换行分隔；黑先白后自动交替。<br>规则决定引擎的禁手与长连判定；仅连珠类规则（RIF / 山口 / 索索夫 8 / 塔十）有正式开局，前 5 手会直接摆出且不计入胜率，分析从第 6 手开始；无禁手、一手交换、Swap2 等规则全部手数照常计入。<br>每手思考时间可自定义 0.1–600 秒；分析时棋盘会自动逐手播放并伴随落子声。</p>
         <textarea id="insight-input" spellcheck="false" placeholder="例如：H8H9J9I8J8I7H7J10"></textarea>
+        <div class="ie-input-msg" id="insight-input-msg" hidden></div>
         <div class="ie-setup" id="ie-setup">
           <div class="ies-head"><b>棋盘摆棋</b><span>在棋盘上依次点击落子（黑先白后），可一键导入复盘</span></div>
           <div class="ies-body">
-            <div class="ies-board-frame"><canvas id="setup-board"></canvas></div>
+            <div class="board-pref-bar" data-pref-host></div>
+            <div class="ies-board-frame"><canvas id="setup-board" role="img" aria-label="棋谱录入棋盘：点击依次摆子"></canvas></div>
             <div class="ies-side">
               <div class="ies-status" id="setup-status">已摆 0 手 · 黑方落子</div>
               <div class="ies-moves" id="setup-moves">棋谱代码会显示在这里</div>
@@ -351,20 +458,21 @@
         </div>
         <div class="ie-row">
           <label>对局规则 <select id="insight-rule"></select></label>
-          <label>每手思考 <span class="time-input"><input type="number" id="insight-budget" min="0.1" max="600" step="0.5" value="5"><span>秒</span></span></label>
+          <label>每手思考 <span class="time-input"><input type="number" id="insight-budget" min="0.1" max="600" step="0.5" value="10"><span>秒</span></span><span class="ie-budget-presets" id="insight-budget-presets"><button type="button" data-sec="1" title="1 秒/手">1</button><button type="button" data-sec="3" title="3 秒/手">3</button><button type="button" data-sec="5" title="5 秒/手">5</button><button type="button" class="active" data-sec="10" title="10 秒/手 → 50 手约 8 分钟">10</button><button type="button" data-sec="30" title="30 秒/手 → 50 手约 25 分钟">30</button><button type="button" data-sec="60" title="60 秒/手 → 50 手约 50 分钟">60</button><button type="button" data-sec="120" title="深度复盘 120 秒/手 → 50 手约 1.7 小时">深度120</button><button type="button" data-sec="300" title="超深复盘 300 秒/手 → 50 手约 4 小时">深度300</button></span></label>
           <div class="ie-buttons"><button class="ghost-btn" id="insight-demo">填入示例</button><button class="btn btn-primary" id="insight-start">开始洞察</button></div>
         </div>
         <div class="ie-rule-hint" id="insight-rule-hint"></div>
         <div class="ie-perf">
           <div class="ip-head"><b>引擎上限</b><span id="insight-cap-info">正在检测设备…</span></div>
           <div class="ip-grid">
-            <label>强度档位 <select id="insight-profile"><option value="standard">标准分析（较快）</option><option value="max" selected>上限强度（推荐）</option><option value="rating">评级模式 v12（计入等级）</option></select></label>
-            <label>计算线程 <span class="time-input"><input type="number" id="insight-threads" min="1" max="1" step="1" value="1"><span>线程</span></span></label>
-            <label>哈希表 <span class="time-input"><input type="number" id="insight-hash" min="128" max="1536" step="128" value="1024"><span>MB</span></span></label>
+            <label>强度档位 <select id="insight-profile"><option value="standard">快速预览（80K 节点）</option><option value="max" selected>复盘·最强（每手思考自定，推荐）</option><option value="rating">评级·可复现（需 1 线程 / 300K 纯节点）</option></select></label>
+            <label>计算线程 <span class="time-input"><input type="number" id="insight-threads" min="1" max="1" step="1" value="1"><span>线程</span></span><span class="ip-limit" id="insight-threads-limit">自检中…</span></label>
+            <label>哈希表 <span class="time-input"><input type="number" id="insight-hash" min="128" max="1536" step="128" value="1024"><span>MB</span></span><span class="ip-limit" id="insight-hash-limit">自检中…</span></label>
           </div>
           <p class="ip-note" id="insight-perf-note">正在检测设备算力…</p>
         </div>
-        <div class="ie-status" id="insight-status">引擎首次使用需加载约 10MB 网络权重，请稍候。</div>
+        <div class="ie-status" id="insight-status">引擎首次使用需加载约 38MB 网络权重，请稍候。</div>
+        <div class="ie-last-move" id="insight-last-move">尚未开始分析。深度复盘请先确认档位为「复盘·最强」，并把每手思考调到 10 秒以上。</div>
       </div>
     </div>
 
@@ -372,6 +480,7 @@
       <div class="insight-game-meta hidden" id="insight-game-meta"></div>
       <div class="insight-toolbar">
         <div class="it-progress"><span id="insight-progress-text">准备中</span><div class="it-bar"><i id="insight-progress-bar"></i></div></div>
+        <span class="it-rule" id="insight-used-rule"></span>
         <div class="it-nav">
           <button class="ctrl-btn" id="insight-first">« 起</button>
           <button class="ctrl-btn" id="insight-prev">‹ 上一手</button>
@@ -379,49 +488,274 @@
           <button class="ctrl-btn" id="insight-next">下一手 ›</button>
           <button class="ctrl-btn" id="insight-last">末 »</button>
         </div>
+        <button class="ctrl-btn" id="insight-only-mistakes" aria-pressed="false" title="只看失误 / 漏防 / 错杀 / 败着">只看失误</button>
+        <button class="ctrl-btn" id="insight-stop" title="暂停分析，已完成的手数会保留">暂停</button>
         <button class="ctrl-btn" id="insight-export-pdf" title="直接下载电子版 PDF 复盘报告">导出 PDF</button>
         <button class="ctrl-btn" id="insight-reedit">重新录入</button>
       </div>
+      <div class="ie-last-move work-last-move" id="insight-last-move-work">等待分析开始…</div>
 
       <div class="insight-layout">
-        <section class="insight-board-col">
-          <div class="insight-board-frame"><canvas id="insight-board"></canvas></div>
-          <div class="insight-pv" id="insight-pv"></div>
-        </section>
-        <aside class="insight-side">
-          <div class="ins-card eval-card">
-            <div class="ins-card-title">局面评估 <span id="insight-eval-side">黑方胜率</span></div>
-            <div class="eval-big" id="insight-eval-big">50%</div>
-            <div class="eval-sub" id="insight-eval-sub">黑方 50% · 白方 50%</div>
-            <div class="eval-bar"><i id="insight-eval-fill"></i></div>
-            <div class="eval-legend"><span id="insight-legend-left">白方优势</span><span>均势</span><span id="insight-legend-right">黑方优势</span></div>
-            <div class="eval-meta"><span id="insight-eval-depth">深度 —</span><span id="insight-eval-nodes">节点 —</span></div>
-            <pre id="insight-diag" style="display:none;white-space:pre-wrap;word-break:break-all;font:11px/1.5 monospace;color:#888;margin:8px 0 0;max-height:90px;overflow:auto"></pre>
+        <div class="insight-col insight-col-board">
+          <section class="insight-board-col">
+            <div class="insight-terminal" id="insight-terminal-banner"></div>
+            <div class="board-pref-bar" data-pref-host></div>
+            <div class="insight-board-frame"><canvas id="insight-board" role="img" aria-label="洞察复盘棋盘"></canvas></div>
+          </section>
+          <div class="ins-card list-card">
+            <div class="ins-card-title">逐手一览 <span>行棋方胜率 · <span id="insight-list-count">0 手</span> · 棋盘上手数在上/胜率在下 · ←/→ 切手 · F 失误 · 1–6 评级档</span></div>
+            <div class="insight-move-list" id="insight-move-list"></div>
           </div>
-          <div class="ins-card curve-card">
-            <div class="ins-card-title">胜率轨迹 <span>固定黑方视角 · 黑/白双线</span></div>
-            <canvas id="insight-curve"></canvas>
+          <div class="ins-card deep-card">
+            <div class="ins-card-title">深度分析库 <span>个人库 · 手动导入 · 多局集成 · ≥2 局出结果</span></div>
+            <div id="deep-summary" class="deep-summary">建立个人分析库并导入已分析棋局后显示集成结果</div>
           </div>
-        </aside>
-      </div>
-      <div class="insight-lower">
-        <div class="ins-card list-card">
-          <div class="ins-card-title">逐手一览 <span>黑方胜率 · <span id="insight-list-count">0 手</span></span></div>
-          <div class="insight-move-list" id="insight-move-list"></div>
         </div>
-        <div class="ins-card grade-card">
-          <div class="ins-card-title">棋力评估 <span>v12 · 好手稀缺化 · 强制手/成五/死水完全不计分</span></div>
-          <div id="insight-grade-summary" class="grade-summary">分析完成后显示双方本局指标</div>
-        </div>
-        <div class="ins-card rating-card">
-          <div class="ins-card-title">棋手等级 <span>协议 12 · ASL_w + 一选命中双闸门</span></div>
-          <div class="rating-toolbar"><label>规则族 <select id="rating-family"><option value="renju">连珠族</option><option value="freestyle">无禁手族</option><option value="swap">交换类</option></select></label><span id="rating-source">自定义复盘不计入</span></div>
-          <div id="rating-summary" class="rating-summary">选择「评级模式 v12」分析棋谱后累计等级</div>
+        <div class="insight-col insight-col-info">
+          <aside class="insight-side">
+            <div class="ins-card eval-card">
+              <div class="ins-card-title">局面评估 <span id="insight-eval-side">黑方胜率</span></div>
+              <div class="eval-big" id="insight-eval-big">50%</div>
+              <div class="eval-sub" id="insight-eval-sub">黑方 50% · 白方 50%</div>
+              <div class="eval-bar"><i id="insight-eval-fill"></i></div>
+              <div class="eval-legend"><span id="insight-legend-left">白方优势</span><span>均势</span><span id="insight-legend-right">黑方优势</span></div>
+              <div class="eval-meta"><span id="insight-eval-depth">深度 —</span><span id="insight-eval-nodes">节点 —</span><span id="insight-eval-perf">NPS — · 哈希 —</span></div>
+            </div>
+            <div class="ins-card curve-card">
+              <div class="ins-card-title">胜率轨迹 <span>黑线=黑方 · 浅灰线=白方 · 引擎绝对胜率（杀棋判 100%/0%）</span></div>
+              <canvas id="insight-curve"></canvas>
+            </div>
+            <div class="ins-card pv-card">
+              <div class="ins-card-title">推荐变化 <span id="insight-pv-meta">引擎一选主变化</span></div>
+              <div class="insight-pv" id="insight-pv"></div>
+            </div>
+            <div class="ins-card" id="insight-detail-card">
+              <div class="ins-card-title">本手详情 <span>落子前的引擎判断</span></div>
+              <div class="insight-move-detail" id="insight-move-detail"></div>
+            </div>
+          </aside>
+          <aside class="insight-assess">
+            <div class="ins-card grade-card">
+              <div class="ins-card-title">棋力评估 <span>v18 · 主候选同源评级 · 三阶段分别评估 · 多解一选逐手判定 · 等级按有效手给区间或点估计</span></div>
+              <div id="insight-grade-summary" class="grade-summary">分析完成后显示双方本局指标</div>
+              <div id="insight-performance" class="insight-performance">本局表现分将在分析完成后显示</div>
+            </div>
+            <div class="ins-card rating-card">
+              <div class="ins-card-title">棋手等级 <span>按棋手分别建档 · 执黑执白合并 · 双闸门</span></div>
+              <div class="rating-toolbar"><label>规则族 <select id="rating-family"><option value="renju">连珠族</option><option value="freestyle">无禁手族</option><option value="swap">交换类</option></select></label><span id="rating-source">自定义复盘不计入</span></div>
+              <div id="rating-summary" class="rating-summary">选择「评级·可复现」分析棋谱后累计等级</div>
+            </div>
+          </aside>
         </div>
       </div>
     </div>
   </section>
+
+  <!-- ============ ANALYSIS / 拆棋分析 ============ -->
+  <section class="view hidden" id="view-analysis">
+    <div class="page-head">
+      <div>
+        <div class="section-kicker">RAPFI ENGINE ANALYSIS</div>
+        <h1>拆棋分析</h1>
+        <p>自由摆棋、任意拆招，Rapfi NNUE 引擎实时给出胜率、多候选与完整变化图。所有计算在本机浏览器完成。</p>
+      </div>
+      <div class="analysis-status" id="analysis-status">引擎待命 · 按需加载</div>
+      <input type="text" id="an-debug" class="hidden" readonly value="diag: init">
+    </div>
+
+    <div class="an-meter">
+      <div class="an-main">
+        <div class="an-board-shell">
+          <div class="an-board-frame"><canvas id="analysis-board" role="img" aria-label="拆棋分析棋盘：点击落子、悬停看变化、右键出菜单"></canvas></div>
+          <div class="an-board-tip" id="an-board-tip">点击落子 · 悬停候选点看后续变化，滚轮逐步展开（同款棋子） · 右键/长按出菜单 · 圈内数字=轮到方落在这里的胜率</div>
+          <div class="board-pref-bar" data-pref-host></div>
+        </div>
+        <div id="an-ctx-menu" class="an-ctx-menu hidden" role="menu" aria-label="拆棋分析菜单"></div>
+
+        <div class="an-stepbar">
+          <div class="an-steps5">
+            <button class="an-step" id="an-undo" title="上一步">上一步</button>
+            <button class="an-step key-play" id="an-play-one" title="让引擎计算一手并落子">计算一手</button>
+            <button class="an-step" id="an-redo" title="下一步">下一步</button>
+            <button class="an-step" id="an-code-toggle" title="局面代码">局面</button>
+            <button class="an-step key-danger" id="an-restart" title="清空棋盘">重开</button>
+          </div>
+          <div class="an-steps5">
+            <button class="an-step key-play" id="an-analyze">计算分析</button>
+            <button class="an-step" id="an-stop" disabled>停止</button>
+            <button class="an-step" id="an-scan">扫描</button>
+            <button class="an-step" id="an-load-current">载入对局</button>
+            <span class="an-pos" id="an-pos">0 手 · 黑先</span>
+          </div>
+        </div>
+
+        <div class="an-stats">
+          <div class="an-stat"><span>深度</span><b id="an-eval-depth">—</b></div>
+          <div class="an-stat"><span>速度</span><b id="an-eval-nps">—</b></div>
+          <div class="an-stat"><span>节点</span><b id="an-eval-nodes">—</b></div>
+          <div class="an-stat"><span>用时</span><b id="an-eval-time">—</b></div>
+        </div>
+
+        <div class="an-code-box" id="an-code-box">
+          <input type="text" id="an-code-input" spellcheck="false" placeholder="局面代码，如 H8H9J9I8 或 7,7 8,8（黑先白后交替）">
+          <button class="ctrl-btn" id="an-code-load">载入</button>
+          <button class="ctrl-btn" id="an-code-copy">复制当前</button>
+          <span class="an-code-msg" id="an-code-msg"></span>
+        </div>
+      </div>
+
+      <aside class="an-side">
+        <div class="an-card an-wr-card">
+          <div class="an-card-title">上一手胜率 <span id="an-eval-side">上一手落子方视角</span></div>
+          <div class="an-wr-head"><b id="an-eval-big">50%</b><span id="an-eval-score">分数 —</span><span id="an-eval-sub">落子方 50% · 对方 50%</span></div>
+          <div class="an-eval-bar"><i id="an-eval-fill"></i></div>
+        </div>
+
+        <div class="an-card an-route-card">
+          <div class="an-card-title">分析路线 <span id="an-cand-meta">轮到方视角 · 点选候选可在棋盘查看变化</span></div>
+          <div class="an-candidates" id="an-candidates">点「计算分析」后显示各候选点胜率</div>
+        </div>
+
+        <!-- 棋谱库搜索：按「同一手数局面完全相同」检索 16 万局历史对局。次要功能，默认收起 -->
+        <details class="an-card an-search-card an-fold">
+          <summary class="an-card-title">棋谱库搜索 <span id="an-search-sub">同手数局面匹配</span></summary>
+          <div class="an-fold-body">
+          <div class="an-search-bar">
+            <button class="an-search-go" id="an-search-go" type="button" title="按棋盘当前局面检索历史对局">搜索此局面</button>
+            <span class="an-search-ply" id="an-search-ply">0 手</span>
+          </div>
+          <div class="an-search-filters">
+            <label>规则
+              <select id="an-search-rule">
+                <option value="">全部规则</option>
+                <option value="rif">RIF 规则</option>
+                <option value="freestyle">无禁手</option>
+                <option value="taraguchi10">塔拉山口 10</option>
+                <option value="yamaguchi">山口规则</option>
+                <option value="sosof8">索索夫 8 规则</option>
+                <option value="swap2">Swap2 长连不胜</option>
+                <option value="oneswap">一手交换</option>
+              </select>
+            </label>
+            <label>结果
+              <select id="an-search-result">
+                <option value="">全部结果</option>
+                <option value="b">黑胜</option>
+                <option value="w">白胜</option>
+                <option value="d">和棋</option>
+              </select>
+            </label>
+            <label>等级分 ≥
+              <input type="number" id="an-search-rating" min="0" max="3000" step="100" value="0" placeholder="不限">
+            </label>
+            <label>排序
+              <select id="an-search-sort">
+                <option value="date">最新优先</option>
+                <option value="rating">等级分优先</option>
+              </select>
+            </label>
+            <label class="an-search-mode-label">匹配口径
+              <select id="an-search-mode">
+                <option value="seq">逐手顺序（推荐）</option>
+                <option value="set">同盘面任意次序</option>
+              </select>
+            </label>
+          </div>
+          <div class="an-search-stat" id="an-search-stat">摆出局面后点「搜索此局面」，默认按落子先后逐手匹配；「同盘面任意次序」只看黑白落点</div>
+          <div class="an-search-list" id="an-search-list"></div>
+          <div class="an-search-more-wrap hidden" id="an-search-more-wrap">
+            <button class="an-search-more" id="an-search-more" type="button">加载更多</button>
+          </div>
+          </div>
+        </details>
+
+        <div class="an-card an-pv-card">
+          <div class="an-card-title">选中变化 <span id="an-pv-meta">引擎主变化</span></div>
+          <div class="an-pv" id="an-pv">暂无变化图</div>
+        </div>
+
+        <details class="an-card an-settings-card an-fold">
+          <summary class="an-card-title">引擎设置 <span>展开调整</span></summary>
+          <div class="an-fold-body">
+          <div class="an-settings">
+            <label>规则 <select id="an-rule"></select></label>
+            <label>分析点数 <input type="number" id="an-count" min="1" max="20" step="1" value="6"></label>
+            <label class="an-infinite"><input type="checkbox" id="an-infinite" checked> 无限分析（手动停止）</label>
+            <label>思考时间 <span class="time-input"><input type="number" id="an-budget" min="0.2" max="600" step="0.2" value="5" disabled><span>秒</span></span></label>
+            <label>线程 <input type="number" id="an-threads" min="1" max="1" step="1" value="1" disabled></label>
+            <label>哈希 <span class="time-input"><input type="number" id="an-hash" min="128" max="512" step="128" value="256"><span>MB</span></span></label>
+          </div>
+          <div class="an-setting-note" id="an-setting-note">首次分析需加载约 10MB 引擎权重；计算分析会一直持续，直到你点停止或继续摆子。</div>
+          </div>
+        </details>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ============ PUZZLE / 解题 ============ -->
+  <section class="view hidden" id="view-puzzle">
+    <div class="page-head">
+      <div>
+        <div class="section-kicker">PUZZLE TRAINING</div>
+        <h1>解题训练</h1>
+        <p>精选连珠题库（统一按连珠有禁手规则：黑方三三/四四/长连禁手，恰好五连才算胜）：你执题面待走方，Rapfi 引擎执另一方当对手实时应手；先连成五子的一方获胜。每道题的先后手与规则见「本题」卡片。</p>
+      </div>
+      <div class="puzzle-head-stat" id="puzzle-head-stat">题库加载中…</div>
+    </div>
+
+    <div class="puzzle-sets" id="puzzle-sets"></div>
+
+    <div class="puzzle-work">
+      <section class="puzzle-board-col">
+        <div class="puzzle-status" id="puzzle-status">选择上方题集开始解题</div>
+        <div class="puzzle-board-frame"><canvas id="puzzle-board" role="img" aria-label="解题棋盘"></canvas></div>
+        <div class="board-pref-bar" data-pref-host></div>
+        <div class="puzzle-tip">点击棋盘落子 · 你执<span id="puzzle-my-side">黑</span> · 引擎执另一方自动应手 · 你先连五即解出</div>
+      </section>
+      <aside class="puzzle-panel">
+        <div class="pz-card">
+          <div class="pz-card-title">本题 <span id="puzzle-set-name">—</span></div>
+          <div class="puzzle-meta" id="puzzle-meta">尚未选题</div>
+          <div class="puzzle-progress"><div class="puzzle-progress-bar" id="puzzle-progress-bar"></div></div>
+          <div class="puzzle-count" id="puzzle-count">—</div>
+        </div>
+        <div class="pz-card">
+          <div class="pz-card-title">对局</div>
+          <div class="puzzle-result" id="puzzle-result">你走一步，引擎立即应手；你先连五即解出</div>
+          <div class="puzzle-actions">
+            <button class="btn btn-secondary" id="puzzle-hint" type="button">提示一步</button>
+            <button class="btn btn-secondary" id="puzzle-retry" type="button">重做本题</button>
+            <button class="btn btn-secondary" id="puzzle-fav" type="button">☆ 收藏本题</button>
+            <button class="btn btn-secondary" id="puzzle-unwrong" type="button" style="display:none">移出错题本</button>
+            <button class="btn btn-primary" id="puzzle-next" type="button">下一题 →</button>
+          </div>
+          <div class="puzzle-note" style="margin-top:8px">输给引擎（对方先连五）自动收进错题本；赢下引擎后自动移出。收藏可长期保存，随时在上方「我的收藏」重做。</div>
+          <div class="puzzle-answer-line" id="puzzle-answer-line"></div>
+        </div>
+        <div class="pz-card">
+          <div class="pz-card-title">筛选 / 顺序</div>
+          <div class="puzzle-filters">
+            <label>题集 <select id="puzzle-set-select"></select></label>
+            <label>难度 <select id="puzzle-level-select"><option value="0">全部</option><option value="1">入门</option><option value="2">初级</option><option value="3">中级</option><option value="4">进阶</option><option value="5">高级</option></select></label>
+            <label class="pz-check"><input type="checkbox" id="puzzle-random"> 随机出题</label>
+          </div>
+          <div class="puzzle-note" id="puzzle-note">所有题（含经典题集与网站题）都由 Rapfi 引擎执对手方实时应手，不再逐手比对预设答案；引擎需先加载，首次应手会稍慢。</div>
+        </div>
+      </aside>
+    </div>
+  </section>
+
 </main>
+
+<nav class="mobile-nav" id="mobile-nav" aria-label="快捷导航">
+  <a href="#/home" data-nav="home"><svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M9 20v-6h6v6"/></svg><span>首页</span></a>
+  <a href="#/local" data-nav="game"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><circle cx="15" cy="15" r="2"/></svg><span>对局</span></a>
+    <a href="#/insight" data-nav="insight"><svg viewBox="0 0 24 24"><path d="M3 17l5-5 4 3 8-9"/><path d="M3 21h18"/></svg><span>洞察</span></a>
+    <a href="#/analysis" data-nav="analysis"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v9l6 4"/><circle cx="12" cy="12" r="1.5"/></svg><span>拆棋</span></a>
+    <a href="#/puzzle" data-nav="puzzle"><svg viewBox="0 0 24 24"><path d="M9 3h6v4l3 3v8l-4 3H8l-4-3v-8l3-3z"/><path d="M9 7h6M9 12h6M12 12v6"/></svg><span>解题</span></a>
+    <a href="#/library" data-nav="library"><svg viewBox="0 0 24 24"><path d="M4 4h7a3 3 0 013 3v13a3 3 0 00-3-3H4z"/><path d="M20 4h-3a3 3 0 00-3 3v13a3 3 0 013-3h3z"/></svg><span>棋谱库</span></a>
+  <a href="#/records" data-nav="records"><svg viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 01-8 0z"/><path d="M8 6H5v2a3 3 0 003 3"/><path d="M16 6h3v2a3 3 0 01-3 3"/><path d="M12 13v4M9 20h6"/></svg><span>战绩</span></a>
+</nav>
 
 <footer class="site-footer">
   <span>棋间 · Gomoku</span><span class="footer-dot">·</span><span>让游戏回归纯粹</span>
@@ -437,7 +771,7 @@
       <button class="replay-close" id="replay-close" title="关闭">×</button>
     </div>
     <div class="replay-body">
-      <div class="replay-board-frame"><canvas id="replay-board"></canvas></div>
+      <div class="replay-board-frame"><canvas id="replay-board" role="img" aria-label="战绩复盘棋盘"></canvas></div>
       <div class="replay-side">
         <div class="replay-nav">
           <button class="ctrl-btn" id="replay-first">« 起</button>
@@ -451,13 +785,131 @@
     </div>
     <div class="replay-actions">
       <span id="replay-tip">点击任一手可直接跳转</span>
+      <div class="board-pref-bar" data-pref-host></div>
       <button class="btn btn-primary" id="replay-import">一键导入棋局洞察</button>
     </div>
   </div>
 </div>
-
-<script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
-<script src="gomoku.js?v=22"></script>
-<script src="app.js?v=74"></script>
+<div class="modal hidden" id="theme-modal">
+  <div class="theme-card">
+    <div class="theme-head">
+      <div><h3>棋盘与棋子</h3><p>选择一套皮肤，立即应用到首页、对局、复盘与洞察</p></div>
+      <button class="replay-close" id="theme-close" title="关闭" aria-label="关闭">×</button>
+    </div>
+    <div class="theme-grid" id="theme-grid"></div>
+  </div>
+</div>
+<!-- 去云化：本地数据适配层替代云 SDK，零云服务消耗（接口与云 SDK 完全一致） -->
+<script src="local-cloud.js?v=1"></script>
+<script src="renju-forbidden.js?v=1"></script>
+<script src="gomoku.js?v=30"></script>
+<script src="openings-data.js?v=2"></script>
+<!-- puzzles-data.js（约 1.9MB）由 app.js 在首次进入解题页时按需加载 -->
+<script src="ai-opening.js?v=7"></script>
+<script src="engine-profiles.js?v=5"></script>
+<script src="lizzie-assets.js?v=4"></script>
+<script src="sabaki-assets.js?v=1"></script>
+<script src="renju-search.js?v=3"></script>
+<script src="renju-main-fallback.js?v=2"></script>
+<script src="app.js?v=254"></script>
+<script>
+(function () {
+  // 手机端顶部模式切换高亮：对局/洞察/棋谱，随 hash 路由同步（桌面端元素隐藏，无影响）。
+  function syncMMode() {
+    var h = location.hash || '#/home';
+    var r = h.indexOf('#/game/') === 0 ? 'game' : (h.match(/^#\/([a-z]+)/) || [, 'home'])[1];
+    document.querySelectorAll('#m-mode-switch a').forEach(function (a) {
+      a.classList.toggle('active', a.dataset.mmode === r ||
+        (r === 'game' && a.dataset.mmode === 'game') ||
+        (r === 'ai' && a.dataset.mmode === 'game') ||
+        (r === 'room' && a.dataset.mmode === 'game'));
+    });
+  }
+  window.addEventListener('hashchange', syncMMode);
+  syncMMode();
+})();
+</script>
+<script>
+/* 构建号自检：页面若跑的是旧缓存（HTML/JS 未更新），自动刷新一次拿到新版本。
+   三处必须一致：本脚本 BUILD、app.js 的 QJ_BUILD、version.json 的 build。 */
+(function () {
+  var BUILD = '20261217-2100';
+  var KEY = 'qj_build_reload';
+  // 全局强制更新入口：任何页面都能调用。刷新前把已分析好的洞察结果落盘，
+  // 结果缓存跨构建号有效（键里只有评级协议+设置+棋谱，不含 BUILD），刷新后秒开恢复。
+  window.QJ_FORCE_UPDATE = function () {
+    try { if (window.QJ_FLUSH_INSIGHT_CACHE) window.QJ_FLUSH_INSIGHT_CACHE(); } catch (e) {}
+    var u = new URL(location.href);
+    u.searchParams.set('_uf', String(Date.now()));
+    try { sessionStorage.removeItem(KEY); } catch (e) {}
+    location.replace(u.href);
+  };
+  function share() {
+    try { return new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) { return ''; }
+  }
+  function scriptVersion() {
+    var el = document.querySelector('script[src*="app.js"]');
+    var m = el && /app\.js\?v=(\d+)/.exec(String(el.src || el.getAttribute('src') || ''));
+    return m ? m[1] : '';
+  }
+  function check() {
+    // ★ v26 死锁修复：任何一次版本刷新前都必须过忙碌闸门，首次检查也不能豁免。
+    // 过去首次检查（页面加载 1.2s 后）不过闸门直接 location.replace，而 autotest/
+    // 用户点开始洞察也在 1.2s 左右启动——整页刷新把刚起头的分析打断，留下
+    // 「进度 1/N + busy=true + 逐手全 —」的死锁态，正是「胜率一出来就没了」。
+    // 分析/对局/拆棋进行中一律不刷，只给非破坏性提示；空闲后下一轮照常刷新，
+    // 「打开旧页面必刷」铁律在空闲态依然成立。
+    // 忙碌中直接跳过本轮，不注入任何提示链接：过去「一 busy 就显示新版本已就绪」
+    // 既不区分是否真的 stale、又用 innerHTML 拍平状态栏，用户误以为胜率被系统撤回。
+    // 分析/对局结束后下一轮检查会正常刷新，无需在忙碌态打扰。
+    if (window.QJ_BUSY && window.QJ_BUSY()) return;
+    var sc = share();
+    var url = 'version.json?t=' + Date.now() + (sc ? '&sharecode=' + encodeURIComponent(sc) : '');
+    fetch(url, { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        if (!j || !j.build) return;
+        var wantScript = (j.resources && j.resources['app.js']) || '';
+        // 三处校验：HTML 内 BUILD、script 版本号、实际已执行的 app.js 构建号。
+        // 过去只看 sessionStorage 标记：第一次刷新被缓存的旧 HTML 命中后标记已写，
+        // 之后永远不会再刷新——用户因此连续几轮都跑在旧脚本上，改了等于没改。
+        var stale = BUILD !== j.build || (wantScript && scriptVersion() !== wantScript) ||
+          (window.QJ_BUILD && window.QJ_BUILD !== j.build);
+        if (!stale) {
+          try { sessionStorage.removeItem(KEY); } catch (e) {}
+          return;
+        }
+        // 防循环关键：只有当「URL 已带正确 _v 参数」且「本次会话已针对该构建刷过」才跳过。
+        // 旧逻辑只看 sessionStorage 标记——用户从历史 URL(如 ?t=1031)再次打开时，标记还在，
+        // 明明跑的是旧 HTML 却被判定为「已刷过」直接 return，于是又停在旧版（反复出现的问题）。
+        var wantV = j.build + '-' + (wantScript || 'x');
+        var curV = '';
+        try { curV = new URLSearchParams(location.search).get('_v') || ''; } catch (e) {}
+        var lastBuild = '';
+        try { lastBuild = sessionStorage.getItem(KEY) || ''; } catch (e) {}
+        // 存储被禁用（隐私模式 / 内嵌 WebView）时拿不到标记，闸门永不成立会每 120 秒刷一次。
+        // 必须显式探测可用性：存储可用但标记为空是「本会话首次检查」，仍然要刷。
+        var canStore = true;
+        try { sessionStorage.setItem('__qj_probe', '1'); sessionStorage.removeItem('__qj_probe'); } catch (e) { canStore = false; }
+        var mark = j.build + ':' + (wantScript || '');
+        // URL 尚未带正确构建参数 → 一定要刷（这是从旧链接/历史记录打开的主因）。
+        // URL 已带正确参数但仍 stale → 真缓存问题，用 mark 防死循环，只刷一次。
+        var gateOk = curV === wantV && lastBuild === mark;
+        // 存储不可用时只能认 _v：URL 已带正确构建参数说明页面是按新参数取的，再刷多半无效。
+        if (gateOk || (curV === wantV && !canStore)) return;
+        // 带构建号整体换 URL，强制绕过 HTML/CDN 缓存；保留 sharecode 与 hash 路由。
+        var u = new URL(location.href);
+        u.searchParams.set('_v', wantV);
+        try { sessionStorage.setItem(KEY, mark); } catch (e) {}
+        location.replace(u.href);
+      })
+      .catch(function () {});
+  }
+  window.QJ_CHECK_UPDATE = check;
+  setTimeout(check, 1200);
+  // 周期检查缩短到 20 秒：用户常开标签页时，修复能尽快送达，而不是干等 2 分钟。
+  setInterval(check, 20000);
+})();
+</script>
 </body>
 </html>
