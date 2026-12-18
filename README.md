@@ -68,11 +68,11 @@
 
 ### 4. 联机房间（`#/room`）
 
-创建房间后复制分享链接邀请好友，双方在同一房间内实时同步落子，支持观战、换位、重开与对局中直接开洞察。房间数据现为**本机同源多窗口同步**：去云化后由 `local-cloud.js` 用 `localStorage` 模拟原云 SDK 接口，同一浏览器、同一站点的多个标签页/窗口之间可以联机对弈；无需实名、无需付费、不依赖任何外部云服务。
+创建房间后复制分享链接邀请好友，双方在同一房间内实时同步落子，支持观战、换位、重开与对局中直接开洞察。**支持真正的异地联机**（不同设备、不同网络）：把邀请链接发给好友即可对弈，无需注册、无需付费、不依赖任何云数据库或付费服务。
 
-房间有心跳与过期清理机制，长期无活动的房间会被自动删除，避免数据无限堆积。
+技术实现：联机走 **PeerJS（WebRTC 点对点直连）**，`peer-cloud.js` 以同签名接口替代原云 SDK——创房者是房间权威节点，加入者通过 DataChannel 读写，落子/座位/重开都实时同步；信令只用公共免费的 STUN 服务器（不存任何对局数据）。`peerjs.min.js` 本地优先、CDN 兜底，两者都失败时自动降级为本机同源多窗口模式（同机双开仍可玩）。
 
-> 去云化说明：早期版本使用 WorkBuddy 云服务做跨设备联机与账号/战绩存储。2026-12 起已改为本地存储适配层 `local-cloud.js`，因此**异地联机不再可用**，其余功能不受影响。代码保留兼容接口，如需接回任何云后端，只需实现同签名的适配层。
+> 去中心化说明：早期版本用 WorkBuddy 云服务做跨设备联机与账号/战绩存储，2026-12 先完成本地化（`local-cloud.js`），后于 12-18 用 `peer-cloud.js` + PeerJS 恢复异地联机，全程零云服务消耗。账号与战绩仍保存在各自设备本机，不上传任何服务器。注意：**房主需保持页面打开**，房主关闭后房间即失效——这是点对点直连（无中央存档）的固有特性。
 
 ### 5. 战绩（`#/records`）
 
@@ -170,7 +170,7 @@ for f in *test.js; do echo "=== $f ==="; node "$f"; done
 - **纯原生前端**：无前端框架、无打包器，原生 JavaScript + Canvas 棋盘渲染 + Web Audio 落子音效；
 - **hash 路由单页应用**：视图包括 home / local / ai / room / records / insight / analysis / puzzle / library / rules / game；
 - **Web Worker 分析线程**：`insight-worker.js` 封装 Rapfi WASM 与analysis / ai / puzzle / library 等命令，采用 Blob 引导启动（主线程 fetch 源码、校验后注入路径执行），避免托管环境下脚本加载失败；
-- **本地云适配层**：`local-cloud.js` 以同签名接口模拟原云 SDK 的 `database.from(...).select/insert/update/delete` 与 `rpc(...)`，数据落 `localStorage`；
+- **P2P 联机适配层**：`peer-cloud.js` 以同签名接口模拟原云 SDK 的 `database.from(...).select/insert/update/delete` 与 `rpc(...)`；房间状态走 PeerJS WebRTC DataChannel（创房者当权威节点），账号/战绩落 `localStorage`。`local-cloud.js` 保留为纯本机版；
 - **Service Worker**：`sw.js` 仅补充 COOP / COEP 响应头，不缓存带 `?v=` 的业务文件；
 - **版本与自动刷新**：`version.json` 记录构建号与各资源版本，前端轮询发现新版本自动刷新；构建号在 `index.html`、`app.js`、`version.json` 三处保持一致。
 
@@ -184,7 +184,9 @@ for f in *test.js; do echo "=== $f ==="; node "$f"; done
 | `renju-forbidden.js`、`renju-main-fallback.js` | 连珠禁手判定与兜底 |
 | `insight-worker.js` | Rapfi WASM 与分析 / AI / 解题流水线 Worker |
 | `engine/` | Rapfi WASM 引擎与神经网络权重（单线程 / 多线程 SIMD） |
-| `local-cloud.js` | 云服务兼容适配层（本地存储实现） |
+| `peer-cloud.js` | 异地联机适配层（PeerJS WebRTC P2P，创房者为权威节点） |
+| `peerjs.min.js` | PeerJS 库本地副本（CDN 加载失败时兜底） |
+| `local-cloud.js` | 云服务兼容适配层的纯本机版（localStorage 实现） |
 | `lizzie-assets.js`、`sabaki-assets.js` | 棋盘与棋子贴图资源 |
 | `openings-data.js`、`ai-opening.js` | 开局库数据与选点逻辑 |
 | `puzzles-data.js`、`build-puzzles.js` | 题库数据与生成脚本 |
@@ -210,4 +212,4 @@ for f in *test.js; do echo "=== $f ==="; node "$f"; done
 
 ## 六、项目背景
 
-本项目是一款个人兴趣作品，强调「让游戏回归纯粹」：无广告、无内购、无强制登录，核心功能开箱即用。2026-12 起完成去云化改造，运行期不依赖任何付费云服务，因此无需实名认证、无需账号即可使用全部核心功能。
+本项目是一款个人兴趣作品，强调「让游戏回归纯粹」：无广告、无内购、无强制登录，核心功能开箱即用。2026-12 完成去云化改造，运行期不依赖任何付费云服务，无需实名认证、无需账号即可使用全部核心功能；同月用 PeerJS 恢复异地联机，好友间点对点直连对弈，依然零云服务消耗。
