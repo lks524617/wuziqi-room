@@ -20,6 +20,7 @@ const TYPES = {
   '.data': 'application/octet-stream',
   '.toml': 'text/plain; charset=utf-8',
   '.png': 'image/png',
+  '.pdf': 'application/pdf',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
   '.txt': 'text/plain; charset=utf-8'
