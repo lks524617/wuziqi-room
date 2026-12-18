@@ -4,6 +4,7 @@ const src = fs.readFileSync('app.js', 'utf8');
 function grab(re) { const m = src.match(re); if (!m) throw new Error('not found: ' + re); return m[0]; }
 eval([
   grab(/const RATING_NOISE_FLOOR = [^;]*;/),
+  grab(/const RATING_SCORE_OFFSET = [^;]*;/),
   grab(/const PHASE_WEIGHT = [^;]*;/),
   grab(/function effectiveLoss\([\s\S]*?\n  \}/),
   grab(/const RATING_LEVELS = \[[\s\S]*?\n  \];/),
@@ -12,7 +13,14 @@ eval([
   grab(/function estimateGameRating\(s\) \{[\s\S]*?\n  \}/),
   grab(/function percentile\(values, p\) \{[\s\S]*?\n  \}/),
   grab(/function gradeMove\(m\) \{[\s\S]*?\n  \}/),
-  grab(/function summarizeSide\(list\) \{[\s\S]*?\n  \}/)
+  grab(/const PHASE_KEYS = [^;]*;/),
+  grab(/const PHASE_MIN_HANDS = [^;]*;/),
+  grab(/const PHASE_FULL_HANDS = [^;]*;/),
+  grab(/const COMBINED_MIN_HANDS = [^;]*;/),
+  grab(/const COMBINED_FULL_HANDS = [^;]*;/),
+  grab(/function ratingCore\(s\) \{[\s\S]*?\n  \}/),
+  grab(/function rangeOf\([\s\S]*?\n  \}/),
+  grab(/function summarizeSide\(list(?:, opts)?\) \{[\s\S]*?\n  \}/)
 ].join('\n'));
 
 // 真实模型：Rapfi 吊打人类。即便世界顶尖，一选命中率也只有 40-60%；
@@ -84,7 +92,7 @@ check('本手率 > 好手率（常规等价手不计好手）', p.B.solidRate > 
 check('引擎一选不被误判坏手', [w,p,c,a].every(r => r.rank1Bad === 0));
 check('一选命中率是真实比例（<70%）', w.B.keyRate < 0.70 && a.B.keyRate < 0.20);
 check('顶尖好手率 > 业余 2 倍', w.B.goodRate > a.B.goodRate * 2);
-check('世界顶尖等级分在 2700+', w.eB.R >= 2700);
+check('世界顶尖等级分在 2600+（v15 整体 -100）', w.eB.R >= 2600);
 check('等级分随水平单调递减', w.eB.R > p.eB.R && p.eB.R > c.eB.R && c.eB.R > a.eB.R);
 console.log(fail ? `\n${fail} 项失败` : '\n全部通过');
 if (fail) process.exitCode = 1;
