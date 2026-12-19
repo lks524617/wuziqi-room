@@ -7,7 +7,7 @@
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261218-2300';
+  const QJ_BUILD = '20261219-1330';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -5247,6 +5247,13 @@
   let insightOptions = null, insightAnalysis = null, insightTerminal = null, insightLastNodesCap = 0;
   // 同一个 requestId 的终局消息只写回一次，防止暂停/切手后旧搜索覆盖新结果。
   const insightAppliedTokens = new Set();
+  // 多 Worker 并行洞察（GitHub Pages 无 COOP/COEP、引擎只能单线程时的多核加速）。
+  // 主 insightWorker 仍服务拆棋/AI/解题；并行池只在洞察逐手分析这条路径上启用。
+  let insightPool = [];              // [{ worker, url, from, to, idx, done }]
+  let insightPoolActive = false;     // 本轮是否走并行
+  let insightPoolReady = 0;          // 已 booted 的分片数
+  let insightPoolToken = 0;          // 并行轮次 token（与 insightToken 同步）
+  let insightPoolMeta = null;        // 本轮参数快照，用于收尾与降级
   let insightOnlyMistakes = false, insightPaused = false, insightPausedAt = 0, insightActiveCacheKey = '';
   const INSIGHT_CACHE_KEY = 'qj_insight_cache_v1';
   // 复盘摆棋：独立的一组落子（黑先白后），与棋谱输入框互不影响，可一键导入
@@ -5788,13 +5795,183 @@
     return true;
   }
 
+  /* ---------- 多 Worker 并行洞察（无 COOP/COEP 时的多核加速） ----------
+   * GitHub Pages 不发 COOP/COEP → crossOriginIsolated=false → Rapfi 只能单线程。
+   * 但逐手洞察天然可并行：第 i 手只依赖前 i 手落子，与其他手的分析结果无关。
+   * 这里把整局切成 N 段，每段一个独立 worker（各自单线程引擎），并行算完再按
+   * ply 合并。分片消息复用现有 scan-progress / scan-done 收尾逻辑，评级/缓存/
+   * 状态栏零改动。主 insightWorker 不参与，拆棋/AI/解题路径完全不受影响。
+   */
+  function insightParallelCaps() {
+    const caps = typeof detectInsightCaps === 'function' ? detectInsightCaps() : (insightCaps || { cores: 1, isolated: false });
+    // 已跨源隔离时主 worker 就是真多线程，无需并行池；单核也没有并行意义。
+    if (caps.isolated || caps.cores < 2) return { shards: 0, cores: caps.cores };
+    // 上限 4 片：每片一份 10MB 权重 + 哈希表，再多移动设备内存吃紧。
+    return { shards: Math.min(4, caps.cores), cores: caps.cores };
+  }
+  function insightPoolTerminate() {
+    insightPool.forEach(s => { try { s.worker.terminate(); } catch (e) {} try { if (s.url) URL.revokeObjectURL(s.url); } catch (e) {} });
+    insightPool = []; insightPoolReady = 0; insightPoolActive = false; insightPoolMeta = null;
+  }
+  // meta: { token, moves, ruleId, budgetMs, skipOpening, options, watchdogMs, hashMb, total }
+  // 返回 true 表示已启动并行（调用方应 return，不再走单 worker scan）。
+  function insightParallelStart(meta) {
+    const cap = insightParallelCaps();
+    if (cap.shards < 2) return false;
+    const total = meta.moves.length;
+    if (total < 4) return false; // 手数太少，分片反而慢
+    const shards = Math.min(cap.shards, total);
+    insightPoolTerminate();
+    insightPoolActive = true;
+    insightPoolToken = meta.token;
+    insightPoolMeta = Object.assign({}, meta, { shards: shards });
+    let shareCode = '';
+    try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
+    const engineBase = new URL('engine/', location.href).href;
+    const scriptUrl = new URL('insight-worker.js?v=67' + (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : ''), location.href).href;
+    const bootSrc = [
+      'self.__QJ_ENGINE_BASE__ = ' + JSON.stringify(engineBase) + ';',
+      'self.__QJ_SHARECODE__ = ' + JSON.stringify(shareCode) + ';',
+      'self.onmessage = function(e) {',
+      '  if (!e.data || e.data.cmd !== "__qj_bootstrap") return;',
+      '  fetch(e.data.url, { cache: "no-store" }).then(function(r) {',
+      '    if (!r.ok) throw new Error("HTTP " + r.status);',
+      '    return r.text();',
+      '  }).then(function(src) {',
+      '    (0, eval)(src);',
+      '    self.postMessage({ evt: "__qj_bootstrap_ok" });',
+      '  }).catch(function(err) {',
+      '    self.postMessage({ evt: "bootfail", message: "分片引擎装载失败：" + ((err && err.message) || err) });',
+      '  });',
+      '};'
+    ].join('\n');
+    // 每片独立 Blob URL（各自 eval 独立的 worker 实例，避免共享作用域）。
+    const sent = [];
+    for (let i = 0; i < shards; i++) {
+      const from = Math.floor(i * total / shards) + 1;
+      const to = Math.floor((i + 1) * total / shards);
+      let url, worker;
+      try {
+        url = URL.createObjectURL(new Blob([bootSrc], { type: 'text/javascript' }));
+        worker = new Worker(url);
+      } catch (e) {
+        insightPoolTerminate();
+        return false; // 创建失败 → 退回单 worker
+      }
+      const shard = { worker: worker, url: url, from: from, to: to, idx: i, done: false, rows: [] };
+      insightPool.push(shard);
+      worker.onerror = (ev) => {
+        const t = '分片 ' + (i + 1) + '/' + shards + ' 引擎错误：' + ((ev && ev.message) || '未知');
+        if (insightPoolActive && meta.token === insightPoolToken) insightParallelFail(t);
+      };
+      worker.onmessage = e => {
+        const m = e.data || {};
+        if (!insightPoolActive || meta.token !== insightPoolToken) return;
+        if (m.evt === '__qj_bootstrap_ok') {
+          try { worker.postMessage({ cmd: 'boot', multi: false, threads: 1, hashMb: meta.hashMb }); } catch (er) {}
+          return;
+        }
+        if (m.evt === 'booted') {
+          insightPoolReady++;
+          if (insightPoolReady === insightPool.length) insightParallelDispatch();
+          return;
+        }
+        if (m.evt === 'bootfail') { insightParallelFail('分片引擎加载失败：' + (m.message || '未知')); return; }
+        if (m.evt === 'scan-progress' && m.row && m.row.ply) {
+          // 实时归位：复用主 handler 的同一套 row 写入，让棋盘/进度逐手推进。
+          insightParallelApplyRow(m.row, m.done, m.total);
+          return;
+        }
+        if (m.evt === 'scan-done') {
+          shard.rows = m.rows || [];
+          shard.done = true;
+          insightParallelCollect(m);
+          return;
+        }
+        if (m.evt === 'scanfail' || m.evt === 'scanfault' || m.evt === 'workerfault') {
+          insightParallelFail('分片分析失败：' + (m.message || '未知'));
+        }
+      };
+      sent.push(shard);
+    }
+    $('#insight-status').textContent = '正在用 ' + shards + ' 个引擎线程并行洞察…（多核加速）';
+    return true;
+  }
+  // 全部分片 boot 完成后统一下发，避免早到的分片先算、后到的拖尾。
+  function insightParallelDispatch() {
+    const meta = insightPoolMeta;
+    if (!meta || !insightPoolActive) return;
+    insightPool.forEach(s => {
+      try {
+        s.worker.postMessage({
+          cmd: 'scan', token: meta.token, moves: meta.moves, ruleId: meta.ruleId,
+          budgetMs: meta.budgetMs, skipOpening: meta.skipOpening, options: meta.options,
+          watchdogMs: meta.watchdogMs, startPly: s.from, endPly: s.to,
+          shard: s.idx, shardCount: insightPool.length
+        });
+      } catch (e) { insightParallelFail('分片下发失败：' + (e && e.message || e)); }
+    });
+  }
+  // 单个分片实时行归位：按 ply 写入 insightRows，刷新进度与棋盘（与主 handler 同口径）。
+  function insightParallelApplyRow(row, done, total) {
+    const prev = insightRows[row.ply - 1];
+    const incomingEngine = !!(row && Number(row.nodes) > 0);
+    const incomingPlaceholder = !!(row && (row.opening || row.terminal || row.postTerminal));
+    if (prev && !prev.opening && Number(prev.nodes) > 0 && !incomingEngine && !incomingPlaceholder) return;
+    insightRows[row.ply - 1] = row;
+    // 进度按已归位的最大 ply 计，多片乱序到达也不会倒退。
+    let maxDone = 0;
+    for (let k = 0; k < insightRows.length; k++) if (insightRows[k]) maxDone = Math.max(maxDone, k + 1);
+    insightSetProgress(maxDone, total || insightMoves.length);
+    setInsightLastMove('第 ' + row.ply + ' 手：' + (row.opening ? '连珠定式' :
+      (row.terminal || row.postTerminal ? '规则终局手' :
+        '深度 ' + (row.depth || 0) + ' · ' + Number(row.nodes || 0).toLocaleString() + ' 节点')));
+  }
+  // 每片 scan-done 收集，全部到齐后合成一条 scan-done 投给主 worker 的 onmessage，
+  // 完整复用现有收尾（评级归档 / 缓存 / 状态栏 / 终局游标回退）。
+  function insightParallelCollect(lastMsg) {
+    if (!insightPoolActive) return;
+    if (!insightPool.every(s => s.done)) return;
+    const meta = insightPoolMeta;
+    const rows = [];
+    for (let k = 0; k < meta.total; k++) rows.push(insightRows[k] || null);
+    // 任何分片缺失真实引擎行 → 视为失败降级，绝不把残缺结果当成功归档。
+    const engineRows = rows.filter(r => r && !r.opening && Number(r.nodes) > 0).length;
+    if (engineRows === 0) { insightParallelFail('所有分片均无有效引擎结果'); return; }
+    const merged = {
+      evt: 'scan-done', token: meta.token, rows: rows,
+      startPly: 1, endPly: meta.total, shard: 0, shardCount: 1,
+      skipOpening: meta.skipOpening, protocolVersion: 4,
+      deterministic: false, threads: insightPool.length, cutoff: (meta.options && meta.options.cutoff) || 'nodes',
+      movetimeMs: meta.budgetMs || 0, nodesCap: (meta.options && meta.options.nodesCap) || 0,
+      watchdogHits: 0, terminalPly: lastMsg && lastMsg.terminalPly || 0,
+      terminalWinner: lastMsg && lastMsg.terminalWinner || null,
+      hashAllocMb: meta.hashMb
+    };
+    insightPoolTerminate();
+    // 交给主 handler 的 scan-done 分支做统一收尾。
+    if (insightWorker && typeof insightWorker.onmessage === 'function') {
+      insightWorker.onmessage({ data: merged });
+    }
+  }
+  function insightParallelFail(text) {
+    if (!insightPoolActive) return;
+    const meta = insightPoolMeta;
+    insightPoolTerminate();
+    if (insightBusy && meta) {
+      const full = text + '（并行分析已降级，可点「继续分析」改用单线程从第 ' + (insightRows.length + 1) + ' 手续算）';
+      $('#insight-status').textContent = full;
+      try { qjBanner(full); } catch (e) {}
+    }
+  }
+
   function insightEnsureWorker() {
     if (insightWorker) return insightWorker;
     let bootstrapUrl = '';
     var shareCode = '';
     try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
     // 重建时带 cache-buster（时间戳 + 重试次数），绕过损坏的缓存响应。
-    var scriptUrl = new URL('insight-worker.js?v=66' +
+    var scriptUrl = new URL('insight-worker.js?v=67' +
       (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : '') +
       (insightWorkerRetries > 0 ? '&r=' + Date.now() + '_' + insightWorkerRetries : ''), location.href).href;
     // 本次 boot 采用的引擎参数：跨源隔离 + 用户线程设置。
@@ -6538,6 +6715,15 @@
       const scanOptions = Object.assign({}, engineOptions, {
         authoritativeTerminal: insightAuthoritativeTerminal(insightMoves, insightRuleKey)
       });
+      // 多核加速：非跨源隔离环境（如 GitHub Pages）用多 worker 并行逐手分析。
+      // 首手 watchdog 只针对单 worker 路径——分片路径各有自己的收尾，不走这个看门狗。
+      const paraMeta = {
+        token: insightToken, moves: insightMoves, ruleId: engineRule, budgetMs: budgetMs,
+        skipOpening: insightSkipOpening, options: scanOptions, watchdogMs: engineOptions.watchdogMs,
+        hashMb: Math.max(128, Math.min(512, Math.round(insightBootHash / Math.min(4, Math.max(1, insightParallelCaps().shards || 1))))),
+        total: insightMoves.length
+      };
+      if (insightParallelStart(paraMeta)) { clearInterval(firstGuard); return; }
       worker.postMessage({
         cmd: 'scan', token: insightToken, moves: insightMoves, ruleId: engineRule,
         budgetMs: budgetMs, skipOpening: insightSkipOpening, options: scanOptions,
@@ -6562,6 +6748,7 @@
   // 返回洞察页后按钮显示「继续分析」，进度保留，点一下从下一手续算。
   function insightSuspendOnLeave() {
     if (!insightBusy && !insightPaused) return;
+    if (insightPoolActive) insightPoolTerminate();
     if (insightWorker) insightWorker.postMessage({ cmd: 'halt' });
     insightToken++;
     if (insightBusy && insightRows.length < insightMoves.length) {
@@ -6575,6 +6762,7 @@
   // 暂停 / 继续：已完成的手保留，继续时只把未完成区间发给引擎。
   function insightTogglePause() {
     if (insightBusy) {
+      if (insightPoolActive) insightPoolTerminate();
       if (insightWorker) insightWorker.postMessage({ cmd: 'halt' });
       insightToken++;
       insightPausedAt = insightRows.length;
@@ -6597,6 +6785,7 @@
   // 出错重建后恢复都走这里——绝不从头 insightStart()（那会 insightRows=[] 清空，
   // 让用户看到「分析出来几手又没了、反复从头」）。
   function insightResumeScan(startPly, statusText) {
+    if (insightPoolActive) insightPoolTerminate();
     const worker = insightEnsureWorker();
     if (!worker) return;
     insightToken++;
@@ -9272,6 +9461,7 @@
     if (!game.moves || !game.moves.length) { toast('当前对局尚未落子'); return; }
     // v19：载入新对局即回到录入态，停掉正在跑的分析并清掉上一盘结果，
     // 避免结果页仍显示旧棋谱的胜率/评级让人误以为是本局。
+    if (insightPoolActive) insightPoolTerminate();
     if (insightWorker) insightWorker.postMessage({ cmd: 'halt' });
     insightToken++;
     insightBusy = false; insightPaused = false; insightPausedAt = 0; insightRows = [];
@@ -9561,6 +9751,7 @@
     $('#insight-stop').onclick = insightTogglePause;
     $('#insight-export-pdf').onclick = exportInsightPDF;
     $('#insight-reedit').onclick = () => {
+      if (insightPoolActive) insightPoolTerminate();
       if (insightWorker) insightWorker.postMessage({ cmd: 'halt' });
       insightToken++;
       insightBusy = false; insightPaused = false; insightPausedAt = 0;
