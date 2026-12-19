@@ -1614,7 +1614,7 @@ function makesFive(board, x, y, color, ruleId) {
   return false;
 }
 
-async function scan(token, moves, budgetMs, ruleId, skipOpening, rawOptions, startPly, watchdogMs) {
+async function scan(token, moves, budgetMs, ruleId, skipOpening, rawOptions, startPly, watchdogMs, endPly, shard, shardCount) {
   if (!booted) { self.postMessage({ evt: 'scanfail', token: token, message: '引擎尚未就绪' }); return; }
   if (token !== scanToken) return;
   lastHashAllocKb = 0;
@@ -1636,7 +1636,10 @@ async function scan(token, moves, budgetMs, ruleId, skipOpening, rawOptions, sta
   var deterministic = requested.cutoff === 'nodes' && requested.threads === 1
     && requested.ttClear === 'move' && fixedNodes > 0;
   var watchdogHits = 0;
-  applySetup(ruleId, scanOptions, clampInt(startPly, 1, moves.length, 1) <= 1);
+  // 分片模式（显式 endPly）里每个 worker 虽是新实例，但 boot 时按 ruleId=1 做过 setup；
+  // 强制重置保证规则/哈希按本片参数生效，绝不继承 boot 的口径。
+  var isShard = endPly !== undefined && endPly !== null && endPly > 0;
+  applySetup(ruleId, scanOptions, isShard || clampInt(startPly, 1, moves.length, 1) <= 1);
   // 只有连珠规则（Rapfi ruleId=4）才跳过开局前 5 手的胜率统计
   var skip = !!skipOpening && Number(ruleId) === 4;
   var rows = [];
@@ -1654,6 +1657,8 @@ async function scan(token, moves, budgetMs, ruleId, skipOpening, rawOptions, sta
   // 断点续算：主线程保留已完成的手，只把未完成区间交给 worker。
   // 这里先把已完成的手摆回内部棋盘；没有权威终局时才用 makesFive 兜底检测。
   var begin = clampInt(startPly, 1, total, 1);
+  // 多 Worker 分片：只算 [begin, finish]，缺省仍到末尾（单线程/断点续算路径完全不变）。
+  var finish = clampInt(endPly, begin, total, total);
   for (var p = 1; p < begin; p++) {
     var pm = moves[p - 1], pc = colorOfPly(p);
     boardArr[pm.y * 15 + pm.x] = pc;
@@ -1665,7 +1670,7 @@ async function scan(token, moves, budgetMs, ruleId, skipOpening, rawOptions, sta
   // 照抄复盘器：整局扫描时匹配总超时给极大值，让每手 TIMEOUT_TURN 真正跑满；
   // 单手卡死由主线程 watchdog（safetyMs）兜底，不再用总时长约束引擎。
   cmd('INFO TIMEOUT_MATCH 6000000');
-  for (var i = begin; i <= total; i++) {
+  for (var i = begin; i <= finish; i++) {
     if (token !== scanToken) return;
     // 连珠定式前 5 手不进入胜率统计，也不浪费引擎时间逐手搜索。
     // 直接生成占位行让主线程立即摆出棋盘，并从第 6 手开始真正的洞察。
@@ -1856,7 +1861,8 @@ async function scan(token, moves, budgetMs, ruleId, skipOpening, rawOptions, sta
     self.postMessage({ evt: 'scan-progress', token: token, done: i, total: total, row: rows[rows.length - 1] });
   }
   self.postMessage({ evt: 'scan-done', token: token, rows: rows, skipOpening: skip, protocolVersion: 4,
-    startPly: begin, deterministic: deterministic, threads: scanOptions.threads,
+    startPly: begin, endPly: finish, shard: shard || 0, shardCount: shardCount || 1,
+    deterministic: deterministic, threads: scanOptions.threads,
     cutoff: scanOptions.cutoff, movetimeMs: scanOptions.movetimeMs,
     nodesCap: fixedNodes, watchdogHits: watchdogHits,
     terminalPly: terminalPly, terminalWinner: terminalWinner,
@@ -1892,15 +1898,17 @@ self.onmessage = qjWorkerMessage;
 function handleMessage(msg) {
   if (msg.cmd === 'boot') { boot(msg); return; }
   if (msg.cmd === 'scan') {
-    // 同一 token + 同一起始手已经有一轮在跑：重复投递直接丢弃，绝不并发两轮搜索。
-    var scanKey = String(msg.token || 0) + '|' + clampInt(msg.startPly, 1, (msg.moves || []).length, 1);
+    // 同一 token + 同一起始手 + 同一分片已经有一轮在跑：重复投递直接丢弃，绝不并发两轮搜索。
+    // 分片模式下每片 shard 不同，去重键必须带上 shard，否则并行分片会被误判为重复而被吞。
+    var scanKey = String(msg.token || 0) + '|' + clampInt(msg.startPly, 1, (msg.moves || []).length, 1) + '|' + (msg.shard || 0);
     if (scanInflightKey === scanKey) return;
     scanInflightKey = scanKey;
     scanToken = msg.token || ++scanToken;
     var budget = clampInt(msg.budgetMs, 100, 600000, 5000);
     var rule = msg.ruleId === undefined || msg.ruleId === null ? 0 : Number(msg.ruleId);
     Promise.resolve(scan(scanToken, msg.moves || [], budget, rule, !!msg.skipOpening, msg.options,
-      clampInt(msg.startPly, 1, (msg.moves || []).length, 1), clampInt(msg.watchdogMs, 500, 1800000, 15000)))
+      clampInt(msg.startPly, 1, (msg.moves || []).length, 1), clampInt(msg.watchdogMs, 500, 1800000, 15000),
+      msg.endPly == null ? 0 : Number(msg.endPly), Number(msg.shard) || 0, Number(msg.shardCount) || 1))
       .catch(function (err) { reportFault('scanfault', msg.token, err); })
       .then(function () { if (scanInflightKey === scanKey) scanInflightKey = ''; });
     return;
