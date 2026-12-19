@@ -7,7 +7,7 @@
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261219-1330';
+  const QJ_BUILD = '20261219-1510';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -5336,7 +5336,10 @@
     const coi = typeof crossOriginIsolated !== 'undefined' ? !!crossOriginIsolated
       : (typeof SharedArrayBuffer !== 'undefined');
     const sab = typeof SharedArrayBuffer !== 'undefined';
-    const isolated = coi && sab;
+    // 诊断开关：?nomulti=1 强制按「无跨源隔离」跑，便于在已下发 COOP/COEP 的
+    // 本地环境复现 GitHub Pages 的多 Worker 分片路径（正常用户不会带此参数）。
+    const forceNoIso = /[?&]nomulti=1/.test(location.search);
+    const isolated = !forceNoIso && coi && sab;
     const threadCap = isolated ? Math.max(1, Math.min(16, cores)) : 1;
     const memGB = navigator.deviceMemory
       ? Number(navigator.deviceMemory)
@@ -5817,6 +5820,7 @@
   // 返回 true 表示已启动并行（调用方应 return，不再走单 worker scan）。
   function insightParallelStart(meta) {
     const cap = insightParallelCaps();
+    window.__qjParallelLast = 0;
     if (cap.shards < 2) return false;
     const total = meta.moves.length;
     if (total < 4) return false; // 手数太少，分片反而慢
@@ -5892,8 +5896,13 @@
           insightParallelFail('分片分析失败：' + (m.message || '未知'));
         }
       };
+      // 关键：Blob 引导 Worker 只有收到 __qj_bootstrap 才会 eval insight-worker.js。
+      // 旧实现漏发这条消息，4 个分片永远停在 boot 前，表现为「并行中但 0/12 不动」。
+      try { worker.postMessage({ cmd: '__qj_bootstrap', url: scriptUrl }); }
+      catch (e) { insightPoolTerminate(); return false; }
       sent.push(shard);
     }
+    window.__qjParallelLast = shards; // 自检探针：记录本轮是否真正启用多 Worker 分片
     $('#insight-status').textContent = '正在用 ' + shards + ' 个引擎线程并行洞察…（多核加速）';
     return true;
   }
@@ -9863,13 +9872,26 @@
               ' · 详情L值=' + (hasL ? '有' : '无') +
               ' · insightAnalysis=' + (insightAnalysis ? (insightAnalysis.moves || []).length : 'null') +
               ' · busy=' + insightBusy;
+            try {
+              const pc = insightParallelCaps();
+              dataProbe += ' · 并行能力=' + pc.cores + '/' + pc.shards +
+                ' 上次并行=' + (window.__qjParallelLast || 0);
+            } catch (e) {}
           } catch (e) { dataProbe += ' · probeErr=' + (e && e.message); }
           if (!/^⚠/.test(document.title)) {
             document.title = 'AUTOTEST·' + (pg ? ('进度 ' + pg.textContent + ' · ') : '') +
               (st ? st.textContent.slice(0, 48) : '无状态') + dataProbe;
           }
         };
-        [800, 5000, 10000, 20000].forEach(function (t) { setTimeout(report, t); });
+        setTimeout(report, 800);
+        // 多 Worker 分片常在 20s 后才收齐，旧固定打点会让标题停在「并行洞察中」误判卡死。
+        // 自检标题持续刷新到 busy 结束（或最多 3 分钟），便于无人值守核对最终结果。
+        var autoTicks = 0;
+        var autoTimer = setInterval(function () {
+          report();
+          autoTicks++;
+          if ((!insightBusy && autoTicks > 2) || autoTicks >= 120) clearInterval(autoTimer);
+        }, 1500);
       } catch (e) { qjReportError('自检脚本执行失败', e); }
     }, 1200);
   }

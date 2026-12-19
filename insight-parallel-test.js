@@ -132,6 +132,57 @@ console.log('\n=== 3. 分片控制流实跑（mock 引擎） ===');
   check('手数太少不分片', /total < 4/.test(start));
   check('每片 boot 强制单线程引擎（multi:false）', /cmd: 'boot', multi: false/.test(start));
   check('创建失败自动降级（return false）', /insightPoolTerminate\(\);\s*return false/.test(start));
+  check('源码含 __qj_bootstrap 下发', /postMessage\(\{ cmd: '__qj_bootstrap', url: scriptUrl \}\)/.test(start));
+
+  // 真实执行 insightParallelStart：旧实现只创建 Worker、漏发 bootstrap，
+  // 分片永远停在「并行中但 0/N 不动」。这里用 mock Worker 直接复现。
+  (function () {
+    const workers = [];
+    class FakeURL extends URL {
+      static createObjectURL() { return 'blob:fake'; }
+      static revokeObjectURL() {}
+    }
+    class FakeWorker {
+      constructor() { this.posted = []; workers.push(this); }
+      postMessage(m) { this.posted.push(m); }
+      terminate() {}
+    }
+    const sb = {
+      console, Math, JSON, Object, Array, String, Number, encodeURIComponent,
+      URL: FakeURL, Blob: class {}, Worker: FakeWorker, URLSearchParams,
+      location: { href: 'http://local.test/', search: '' },
+      $: () => ({ textContent: '' }),
+      insightParallelCaps: () => ({ shards: 2, cores: 2 }),
+      insightPoolTerminate: () => {
+        sb.insightPool.length = 0; sb.insightPoolReady = 0; sb.insightPoolActive = false;
+      },
+      insightPool: [], insightPoolReady: 0, insightPoolActive: false,
+      insightPoolToken: '', insightPoolMeta: null,
+      insightParallelFail: () => {}, insightParallelApplyRow: () => {}, insightParallelCollect: () => {}
+    };
+    sb.window = sb;
+    vm.createContext(sb);
+    vm.runInContext('var startImpl = ' + start + ';', sb);
+    const meta = {
+      token: 't', moves: [{ x: 1, y: 1 }, { x: 2, y: 2 }, { x: 3, y: 3 }, { x: 4, y: 4 }],
+      ruleId: 0, budgetMs: 100, skipOpening: false, options: {}, watchdogMs: 1000,
+      hashMb: 128, total: 4
+    };
+    const ok = sb.startImpl(meta);
+    check('每片确实收到 bootstrap（复现旧 bug）', ok && workers.length === 2 &&
+      workers.every(w => w.posted[0] && w.posted[0].cmd === '__qj_bootstrap' &&
+        /insight-worker\.js\?v=67/.test(w.posted[0].url)),
+      'workers=' + workers.length + ' posted=' + JSON.stringify(workers.map(w => w.posted[0])));
+    // 旧实现：删掉 bootstrap 下发后，Worker 收到 0 条消息 —— 精确复现「并行中但 0/N 不动」。
+    const oldStart = start.replace(/try \{ worker\.postMessage\(\{ cmd: '__qj_bootstrap', url: scriptUrl \}\); \}\s*catch \(e\) \{ insightPoolTerminate\(\); return false; \}/, '');
+    workers.length = 0;
+    vm.runInContext('var oldStartImpl = ' + oldStart + ';', sb);
+    sb.oldStartImpl(meta);
+    check('旧实现确实漏发 bootstrap（0 条消息）', workers.length === 2 &&
+      workers.every(w => w.posted.length === 0),
+      'posted=' + JSON.stringify(workers.map(w => w.posted.length)));
+  })();
+
   check('暂停/离开/重开均终止并行池', ['insightTogglePause', 'insightSuspendOnLeave', 'insightLoadCurrent'].every(fn => {
     const m = new RegExp('function ' + fn + '\\(\\)[\\s\\S]*?\\n  \\}').exec(appSrc);
     return m && /insightPoolActive\) insightPoolTerminate\(\)/.test(m[0]);
