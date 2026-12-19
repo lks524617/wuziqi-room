@@ -89,7 +89,7 @@ console.log('\n=== 兜底行为的真实复现 ===');
       check('旧实现直接抛错、没有兜底：红字 Failed to fetch', /post\(\{ evt: 'error'[\s\S]*?loadError/.test(fs.readFileSync(path.join(__dirname, 'renju-search-worker.js'), 'utf8')));
 
       console.log('\n=== 资源版本一致性 ===');
-      check('页面加载兜底脚本', /<script src="renju-main-fallback\.js\?v=2"><\/script>/.test(htmlSrc));
+      check('页面加载兜底脚本', /<script src="[^"]*renju-main-fallback\.js\?v=2"><\/script>/.test(htmlSrc));
       check('版本清单登记兜底脚本', ver.resources['renju-main-fallback.js'] === '2');
       check('app.js 构建号已升级', appSrc.includes("const QJ_BUILD = '" + ver.build + "'"));
       check('HTML 构建号与资源版本一致', htmlSrc.includes("var BUILD = '" + ver.build + "'") && htmlSrc.includes('app.js?v=' + ver.resources['app.js']));

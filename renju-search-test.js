@@ -101,7 +101,7 @@ check('空库不抛错', RS.search([], null, query, {}).total === 0);
 check('分析页有搜索按钮与选项', /id="an-search-go"/.test(htmlSrc) && /id="an-search-list"/.test(htmlSrc) &&
   /id="an-search-rule"/.test(htmlSrc) && /id="an-search-result"/.test(htmlSrc) &&
   /id="an-search-sort"/.test(htmlSrc) && /id="an-search-rating"/.test(htmlSrc));
-check('主线程加载共用检索模块', /<script src="renju-search\.js\?v=\d+"><\/script>/.test(htmlSrc));
+check('主线程加载共用检索模块', /<script src="[^"]*renju-search\.js\?v=\d+"><\/script>/.test(htmlSrc));
 check('检索用独立 Worker 且带 sharecode 与构建号',
   /renju-search-worker\.js\?v=' \+ encodeURIComponent\(QJ_BUILD\)/.test(appSrc) &&
   /sharecode=' \+ encodeURIComponent\(sc\)/.test(appSrc));
