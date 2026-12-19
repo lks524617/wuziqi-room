@@ -7,7 +7,7 @@
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261219-1510';
+  const QJ_BUILD = '20261219-1435';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -5336,10 +5336,16 @@
     const coi = typeof crossOriginIsolated !== 'undefined' ? !!crossOriginIsolated
       : (typeof SharedArrayBuffer !== 'undefined');
     const sab = typeof SharedArrayBuffer !== 'undefined';
+    // GitHub Pages 上 sw.js 会给导航补 COOP/COEP，crossOriginIsolated 会变成 true，
+    // 于是主线程误选 pthread 引擎（40MB 权重）。但静态托管下该权重下载极慢，且
+    // 206 分片响应在部分网络会永久挂住。这里按托管域名强制单线程引擎，
+    // 算力由下面的多 Worker 分片并行池补足，避免首次打开卡在下载 0%。
+    const staticHost = typeof location !== 'undefined' &&
+      (/(^|\.)github\.io$/i.test(location.hostname || '') || /\.github\.io\//i.test(location.href || ''));
     // 诊断开关：?nomulti=1 强制按「无跨源隔离」跑，便于在已下发 COOP/COEP 的
     // 本地环境复现 GitHub Pages 的多 Worker 分片路径（正常用户不会带此参数）。
-    const forceNoIso = /[?&]nomulti=1/.test(location.search);
-    const isolated = !forceNoIso && coi && sab;
+    const forceNoIso = typeof location !== 'undefined' && /[?&]nomulti=1/.test(location.search || '');
+    const isolated = !forceNoIso && coi && sab && !staticHost;
     const threadCap = isolated ? Math.max(1, Math.min(16, cores)) : 1;
     const memGB = navigator.deviceMemory
       ? Number(navigator.deviceMemory)
@@ -5347,7 +5353,7 @@
     // wasm 线性内存上限 2GB，预留给权重/栈/堆，哈希表最高给 1536MB。
     // 按设备内存分级：4GB→1024MB，6GB+→1536MB；最低 256MB。
     const hashCap = Math.max(256, Math.min(1536, Math.floor((Number(memGB) || 4) * 256)));
-    return { cores, threadCap, hashCap, isolated, coi, sab, memGB: Number(memGB) || 4 };
+    return { cores, threadCap, hashCap, isolated, coi, sab, staticHost: !!staticHost, memGB: Number(memGB) || 4 };
   }
   // 每个档位独立记住用户的线程/哈希设置；没改过就沿用配置表推荐值。
   function insightCustomThreads(profileKey) {
@@ -5832,7 +5838,7 @@
     let shareCode = '';
     try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
     const engineBase = new URL('engine/', location.href).href;
-    const scriptUrl = new URL('insight-worker.js?v=67' + (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : ''), location.href).href;
+    const scriptUrl = new URL('insight-worker.js?v=68' + (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : ''), location.href).href;
     const bootSrc = [
       'self.__QJ_ENGINE_BASE__ = ' + JSON.stringify(engineBase) + ';',
       'self.__QJ_SHARECODE__ = ' + JSON.stringify(shareCode) + ';',
@@ -5980,7 +5986,7 @@
     var shareCode = '';
     try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
     // 重建时带 cache-buster（时间戳 + 重试次数），绕过损坏的缓存响应。
-    var scriptUrl = new URL('insight-worker.js?v=67' +
+    var scriptUrl = new URL('insight-worker.js?v=68' +
       (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : '') +
       (insightWorkerRetries > 0 ? '&r=' + Date.now() + '_' + insightWorkerRetries : ''), location.href).href;
     // 本次 boot 采用的引擎参数：跨源隔离 + 用户线程设置。
@@ -6047,7 +6053,7 @@
       }
       // 解题页复用同一 worker：ai-done/ai-fail 先分流给解题判定，再走对局逻辑。
       if (typeof puzzleOnWorkerMessage === 'function') puzzleOnWorkerMessage(m);
-      const assetName = m.name === 'wasm' ? '多线程引擎' : 'NNUE 权重';
+      const assetName = m.name === 'wasm' ? (insightBootMulti ? '多线程引擎' : '单线程引擎') : 'NNUE 权重';
       // 首次加载/下载进度同步显示到拆棋页：拆棋页看不到隐藏的 #insight-status，
       // 旧实现只写洞察页状态 → 拆棋页永远停在「正在加载引擎权重（约 38MB）」，像卡死。
       const setEngineBootStatus = (txt) => {
@@ -6055,7 +6061,10 @@
         if (anPendingStart) { const as = $('#analysis-status'); if (as) as.textContent = txt; }
       };
       if (m.evt === 'asset-start') {
-        setEngineBootStatus('正在下载 ' + assetName + '（' + (m.name === 'wasm' ? '约 1.3MB' : '约 38MB') + '），首次使用会自动保存到本机…');
+        const sizeHint = m.name === 'wasm'
+          ? (insightBootMulti ? '约 1.3MB' : '约 1.2MB')
+          : (insightBootMulti ? '约 38MB' : '约 10MB');
+        setEngineBootStatus('正在下载 ' + assetName + '（' + sizeHint + '），首次使用会自动保存到本机…');
       } else if (m.evt === 'asset-download') {
         const mb = a => (a / 1048576).toFixed(1);
         const pct = m.total ? Math.round(m.loaded * 100 / m.total) : 0;
@@ -6538,7 +6547,7 @@
     setupRender();
     if (autoResume) insightRestoreLastResult();
     if (!insightWorker) {
-      $('#insight-status').textContent = '引擎首次使用需下载约 38MB 权重与 1.3MB 多线程引擎并保存到本机，支持断点续传与 SHA-256 校验，请稍候。';
+      $('#insight-status').textContent = '引擎首次使用需下载权重与引擎文件并保存到本机（支持断点续传与 SHA-256 校验），请稍候。';
       insightEnsureWorker();
     }
     // v20：经导航/路由进入洞察页时，把被离开页面切断的任务自动续上；

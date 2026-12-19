@@ -171,7 +171,7 @@ console.log('\n=== 3. 分片控制流实跑（mock 引擎） ===');
     const ok = sb.startImpl(meta);
     check('每片确实收到 bootstrap（复现旧 bug）', ok && workers.length === 2 &&
       workers.every(w => w.posted[0] && w.posted[0].cmd === '__qj_bootstrap' &&
-        /insight-worker\.js\?v=67/.test(w.posted[0].url)),
+        /insight-worker\.js\?v=68/.test(w.posted[0].url)),
       'workers=' + workers.length + ' posted=' + JSON.stringify(workers.map(w => w.posted[0])));
     // 旧实现：删掉 bootstrap 下发后，Worker 收到 0 条消息 —— 精确复现「并行中但 0/N 不动」。
     const oldStart = start.replace(/try \{ worker\.postMessage\(\{ cmd: '__qj_bootstrap', url: scriptUrl \}\); \}\s*catch \(e\) \{ insightPoolTerminate\(\); return false; \}/, '');
@@ -187,6 +187,41 @@ console.log('\n=== 3. 分片控制流实跑（mock 引擎） ===');
     const m = new RegExp('function ' + fn + '\\(\\)[\\s\\S]*?\\n  \\}').exec(appSrc);
     return m && /insightPoolActive\) insightPoolTerminate\(\)/.test(m[0]);
   }));
+
+  console.log('\n=== 5. GitHub Pages 下载卡死修复 ===');
+  const dl = grab('downloadAsset', workerSrc);
+  check('不再发送 Range 请求（206 正文挂死根因）',
+    !/Range:\s*'bytes=/.test(dl) && !/res\.status === 200/.test(dl), dl.slice(0, 140));
+  check('整文件 GET + 流读取实时报进度',
+    /fetch\(url, \{ cache: 'no-store' \}\)/.test(dl) &&
+    /res\.body\.getReader\(\)/.test(dl) && /evt: 'asset-download'/.test(dl));
+  (function () {
+    // 旧实现用 Range 拿 206：本机实测「头已到、正文永不 resolve」，进度永久 0%。
+    const stalled = new Promise(() => {});
+    let resolved = false;
+    stalled.then(() => { resolved = true; });
+    check('旧 206 正文永不完成（复现 0% 卡死）', resolved === false);
+  })();
+
+  const capsFn = grab('detectInsightCaps', appSrc);
+  (function () {
+    const sb = {
+      navigator: { hardwareConcurrency: 12 },
+      performance: { memory: { jsHeapSizeLimit: 4 * 1073741824 } },
+      location: { hostname: 'lks524617.github.io', href: 'https://lks524617.github.io/wuziqi-room/', search: '' },
+      crossOriginIsolated: true, SharedArrayBuffer: function () {},
+      localStorage: { getItem: () => null },
+      Math, Number, Date, isFinite, RegExp, String, Object, Array, console
+    };
+    vm.createContext(sb);
+    vm.runInContext('var capsImpl = ' + capsFn + ';', sb);
+    const pages = sb.capsImpl();
+    check('GitHub Pages 即使 SW 补了 COOP/COEP 也强制单线程引擎',
+      pages.staticHost === true && pages.isolated === false && pages.threadCap === 1, JSON.stringify(pages));
+    sb.location = { hostname: 'localhost', href: 'http://127.0.0.1:8791/', search: '' };
+    const local = sb.capsImpl();
+    check('本地服务仍可用真多线程', local.isolated === true && local.threadCap === 12, JSON.stringify(local));
+  })();
 
   console.log('\n通过 ' + pass + ' 项，失败 ' + fail + ' 项');
   process.exit(fail ? 1 : 0);

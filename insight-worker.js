@@ -209,7 +209,10 @@ function chunkKey(key, idx) { return ASSETS[key].file + '|' + ASSET_VERSION + '|
 function saveChunk(key, idx, buf) { return dbPut('chunks', chunkKey(key, idx), buf); }
 function getChunk(key, idx) { return dbGet('chunks', chunkKey(key, idx)); }
 
-// 分块下载 + 断点续传：从 chunks store 恢复已完成块，仅请求缺失区间。
+// 整文件下载 + 本机分块缓存 + 断点续传。
+// 关键：不再发 Range 请求——GitHub Pages 的 206 响应在部分网络下「头已到、正文永不来」，
+// 表现为进度永久停在 0%。改为一次 GET 拿整文件，用 ReadableStream 实时报进度，
+// 到达后本地切成 2MB 块写 IndexedDB；下次只补缺失块，仍然支持断点续传。
 function downloadAsset(key) {
   var meta = ASSETS[key];
   var total = meta.size;
@@ -217,31 +220,46 @@ function downloadAsset(key) {
   var url = assetUrl(meta.file);
   var buffers = new Array(nchunks);
   var resumed = 0;
-  var fullFile = null; // 托管平台可能忽略 Range 直接回整文件，缓存一份供所有分块切用。
+  var resumedBytes = 0;
+  var fullFile = null;
+
+  function fetchFull() {
+    if (fullFile) return Promise.resolve(fullFile);
+    return fetch(url, { cache: 'no-store' }).then(function (res) {
+      if (!res.ok) throw new Error('HTTP ' + res.status + ' ' + meta.file);
+      // 平台可能回压缩过的 200；content-length 只是给进度条参考，真实大小以读到的正文为准。
+      if (!res.body || !res.body.getReader) return res.arrayBuffer();
+      var reader = res.body.getReader(), parts = [], got = 0;
+      function pump() {
+        return reader.read().then(function (r) {
+          if (r.done) {
+            var out = new Uint8Array(got), off = 0;
+            for (var i = 0; i < parts.length; i++) { out.set(parts[i], off); off += parts[i].byteLength; }
+            return out.buffer;
+          }
+          parts.push(r.value);
+          got += r.value.byteLength;
+          var shown = Math.min(total, resumedBytes + Math.min(got, Math.max(0, total - resumedBytes)));
+          self.postMessage({ evt: 'asset-download', name: key, loaded: shown, total: total, resumed: resumed });
+          return pump();
+        });
+      }
+      return pump();
+    }).then(function (buf) {
+      if (buf.byteLength !== total) throw new Error(meta.file + ' 整文件大小不符（' + buf.byteLength + '/' + total + '）');
+      fullFile = buf;
+      self.postMessage({ evt: 'asset-download', name: key, loaded: total, total: total, resumed: resumed });
+      return buf;
+    });
+  }
 
   function fetchChunk(idx) {
     var start = idx * CHUNK_BYTES;
     var end = Math.min(total - 1, start + CHUNK_BYTES - 1);
-    if (fullFile) return Promise.resolve(fullFile.slice(start, end + 1)).then(function (buf) {
-      return saveChunk(key, idx, buf).catch(function () {}).then(function () { return buf; });
+    return fetchFull().then(function (buf) {
+      var slice = buf.slice(start, end + 1);
+      return saveChunk(key, idx, slice).catch(function () {}).then(function () { return slice; });
     });
-    return fetch(url, { cache: 'no-store', headers: { Range: 'bytes=' + start + '-' + end } })
-      .then(function (res) {
-        if (res.status === 200) {
-          // 静态托管不支持 Range：一次拿回完整文件，本地切成所需分块，避免每个分块都重下。
-          return res.arrayBuffer().then(function (buf) {
-            if (buf.byteLength !== total) throw new Error(meta.file + ' 整文件大小不符');
-            fullFile = buf;
-            return fullFile.slice(start, end + 1);
-          });
-        }
-        if (!res.ok && res.status !== 206) throw new Error('HTTP ' + res.status + ' ' + meta.file);
-        return res.arrayBuffer();
-      })
-      .then(function (buf) {
-        if (buf.byteLength !== end - start + 1) throw new Error(meta.file + ' 分块 ' + idx + ' 大小不符');
-        return saveChunk(key, idx, buf).catch(function () {}).then(function () { return buf; });
-      });
   }
 
   // 先并行探测本地已有块，缺的才走网络。
@@ -252,12 +270,11 @@ function downloadAsset(key) {
     for (var i = 0; i < nchunks; i++) {
       var expect = Math.min(CHUNK_BYTES, total - i * CHUNK_BYTES);
       var c = cached[i];
-      if (c && c.byteLength === expect) { buffers[i] = c; resumed++; }
+      if (c && c.byteLength === expect) { buffers[i] = c; resumed++; resumedBytes += expect; }
       else jobs.push(i);
     }
-    var loaded = resumed * CHUNK_BYTES;
-    if (loaded > total) loaded = total;
-    self.postMessage({ evt: 'asset-download', name: key, loaded: loaded, total: total, resumed: resumed });
+    if (resumedBytes > total) resumedBytes = total;
+    self.postMessage({ evt: 'asset-download', name: key, loaded: resumedBytes, total: total, resumed: resumed });
 
     var failed = null;
     function runNext() {
@@ -265,9 +282,7 @@ function downloadAsset(key) {
       var idx = jobs.shift();
       return fetchChunk(idx).then(function (buf) {
         buffers[idx] = buf;
-        loaded += buf.byteLength;
-        if (loaded > total) loaded = total;
-        self.postMessage({ evt: 'asset-download', name: key, loaded: loaded, total: total, resumed: resumed });
+        // 下载进度已在 fetchFull 的流读取里逐块上报，这里不再重复累加，避免 0→200%。
       }).catch(function (e) { failed = e; }).then(runNext);
     }
     return runNext().then(function () {
