@@ -9887,7 +9887,7 @@
   // 也能在浏览器端补写 COOP/COEP/CORP，保住 Rapfi 多线程所需的隔离环境。
   // 当前 server.js 已注入这些头，因此这里失败也不影响现有功能。
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js?v=1').catch(function () {});
+    navigator.serviceWorker.register('sw.js?v=2').catch(function () {});
   }
   // 在线状态心跳与本地时效刷新（资源点治理：心跳 5s→8s，本地 UI 刷新保持 5s 不消耗云调用）
   setInterval(heartbeat, 8000);

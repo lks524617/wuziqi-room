@@ -14,8 +14,8 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23dcb37b'/%3E%3Ccircle cx='32' cy='32' r='18' fill='%231b1b1b'/%3E%3C/svg%3E">
 <!-- 首屏资源走 jsDelivr 镜像：GitHub Pages 原域在国内常 20s+ 超时，导致标签狂转、棋盘空白。
      jsDelivr 带 cross-origin-resource-policy:cross-origin，COEP 页面可用；?v= 递增触发回源。 -->
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@19d4df16c11669bbbea1ca5f18db52dafd111b58/styles.css?v=87">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@19d4df16c11669bbbea1ca5f18db52dafd111b58/mobile.css?v=56">
+<link rel="stylesheet" href="styles.css?v=87">
+<link rel="stylesheet" href="mobile.css?v=56">
 <script>
 /* 首屏就定好端侧：app.js 要等脚本下载完才切 is-mobile，
    中间会先按桌面米色样式画一帧再跳成手机深色版（闪屏）。
@@ -804,19 +804,19 @@
 <!-- 异地联机：PeerJS（WebRTC P2P）+ 本地数据适配层，零云数据库、零云服务消耗 -->
 <!-- PeerJS：异地联机用。本地库加载失败时 peer-cloud.js 会自动降级为本机双窗口模式。
      不再用 document.write 同步补 CDN——境外 CDN 超时会拖死整个页面的 load 事件（标签一直转圈）。 -->
-<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@19d4df16c11669bbbea1ca5f18db52dafd111b58/peerjs.min.js?v=1"></script>
-<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@19d4df16c11669bbbea1ca5f18db52dafd111b58/peer-cloud.js?v=1"></script>
-<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@19d4df16c11669bbbea1ca5f18db52dafd111b58/renju-forbidden.js?v=1"></script>
-<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@19d4df16c11669bbbea1ca5f18db52dafd111b58/gomoku.js?v=30"></script>
-<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@19d4df16c11669bbbea1ca5f18db52dafd111b58/openings-data.js?v=2"></script>
+<script src="peerjs.min.js?v=1"></script>
+<script src="peer-cloud.js?v=1"></script>
+<script src="renju-forbidden.js?v=1"></script>
+<script src="gomoku.js?v=30"></script>
+<script src="openings-data.js?v=2"></script>
 <!-- puzzles-data.js（约 1.9MB）由 app.js 在首次进入解题页时按需加载 -->
-<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@19d4df16c11669bbbea1ca5f18db52dafd111b58/ai-opening.js?v=7"></script>
-<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@19d4df16c11669bbbea1ca5f18db52dafd111b58/engine-profiles.js?v=5"></script>
-<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@19d4df16c11669bbbea1ca5f18db52dafd111b58/lizzie-assets.js?v=4"></script>
-<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@19d4df16c11669bbbea1ca5f18db52dafd111b58/sabaki-assets.js?v=1"></script>
-<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@19d4df16c11669bbbea1ca5f18db52dafd111b58/renju-search.js?v=3"></script>
-<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@19d4df16c11669bbbea1ca5f18db52dafd111b58/renju-main-fallback.js?v=2"></script>
-<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@19d4df16c11669bbbea1ca5f18db52dafd111b58/app.js?v=269"></script>
+<script src="ai-opening.js?v=7"></script>
+<script src="engine-profiles.js?v=5"></script>
+<script src="lizzie-assets.js?v=4"></script>
+<script src="sabaki-assets.js?v=1"></script>
+<script src="renju-search.js?v=3"></script>
+<script src="renju-main-fallback.js?v=2"></script>
+<script src="app.js?v=269"></script>
 <script>
 (function () {
   // 手机端顶部模式切换高亮：对局/洞察/棋谱，随 hash 路由同步（桌面端元素隐藏，无影响）。
