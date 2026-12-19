@@ -7,7 +7,7 @@
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261219-1503';
+  const QJ_BUILD = '20261219-1514';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -6041,6 +6041,18 @@
     }
     insightWorker.onmessage = e => {
       const m = e.data || {};
+      // ?diag=1 时把最近的 worker 事件显示在页面底部，便于定位「引擎加载中」卡在哪一步。
+      if (/[?&]diag=1/.test(location.search)) {
+        let dg = $('#qj-diag-events');
+        if (!dg) {
+          dg = document.createElement('div');
+          dg.id = 'qj-diag-events';
+          dg.style.cssText = 'position:fixed;left:0;bottom:0;z-index:99999;max-width:100%;background:#000;color:#0f0;font:12px monospace;white-space:pre-wrap;padding:4px';
+          document.body.appendChild(dg);
+        }
+        dg.textContent = (m.evt || '?') + ' ' + (m.name || '') + ' ' + String(m.message || '').slice(0, 80)
+          + '\n' + dg.textContent.slice(0, 500);
+      }
       // 拆棋分析事件独立分发（自带 token 校验），不干扰洞察/解题的对局分支。
       analysisOnWorkerMessage(m);
       if (m.evt === '__qj_bootstrap_ok') {
