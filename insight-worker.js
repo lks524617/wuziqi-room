@@ -78,6 +78,19 @@ function assetUrl(file) {
   if (sc) url += (url.indexOf('?') >= 0 ? '&' : '?') + 'sharecode=' + encodeURIComponent(sc);
   return url;
 }
+// 大文件（10MB 权重 / 1.2MB wasm）优先走 jsDelivr 同源仓库镜像：
+// 实测 GitHub Pages 直连在部分网络正文极慢，jsDelivr 浏览器端 1~4 秒完成。
+// 镜像失败自动回退 Pages 原地址，不影响本地/自建托管。
+function assetDownloadUrl(file) {
+  var fallback = assetUrl(file);
+  try {
+    var u = new URL(engineDir());
+    var m = /^([^.]+)\.github\.io$/i.exec(u.hostname || '');
+    var parts = (u.pathname || '').split('/').filter(Boolean);
+    if (!m || !parts.length) return fallback;
+    return 'https://cdn.jsdelivr.net/gh/' + m[1] + '/' + parts[0] + '@main/engine/' + file;
+  } catch (e) { return fallback; }
+}
 
 // ---- 引擎资产自动下载 + 本机缓存 + 分块续传 + SHA-256 校验 ----
 // data（完整 mix9svq 权重）与 wasm（多线程版）都在首次使用时下载到设备，
@@ -217,14 +230,15 @@ function downloadAsset(key) {
   var meta = ASSETS[key];
   var total = meta.size;
   var nchunks = Math.ceil(total / CHUNK_BYTES);
-  var url = assetUrl(meta.file);
   var buffers = new Array(nchunks);
   var resumed = 0;
   var resumedBytes = 0;
   var fullFile = null;
+  // 镜像优先，原站兜底；本地/自建托管时两者相同，自动去重。
+  var urls = [assetDownloadUrl(meta.file), assetUrl(meta.file)]
+    .filter(function (u, i, a) { return a.indexOf(u) === i; });
 
-  function fetchFull() {
-    if (fullFile) return Promise.resolve(fullFile);
+  function fetchOne(url) {
     return fetch(url, { cache: 'no-store' }).then(function (res) {
       if (!res.ok) throw new Error('HTTP ' + res.status + ' ' + meta.file);
       // 平台可能回压缩过的 200；content-length 只是给进度条参考，真实大小以读到的正文为准。
@@ -247,6 +261,23 @@ function downloadAsset(key) {
       return pump();
     }).then(function (buf) {
       if (buf.byteLength !== total) throw new Error(meta.file + ' 整文件大小不符（' + buf.byteLength + '/' + total + '）');
+      return buf;
+    });
+  }
+
+  function fetchFull() {
+    if (fullFile) return Promise.resolve(fullFile);
+    var i = 0;
+    function next() {
+      if (i >= urls.length) return Promise.reject(new Error('所有下载源均失败：' + meta.file));
+      var url = urls[i++];
+      self.postMessage({ evt: 'asset-download', name: key, loaded: resumedBytes, total: total, resumed: resumed });
+      return fetchOne(url).catch(function (e) {
+        self.postMessage({ evt: 'asset-retry', name: key, message: '下载源失败，切换备用：' + ((e && e.message) || e) });
+        return next();
+      });
+    }
+    return next().then(function (buf) {
       fullFile = buf;
       self.postMessage({ evt: 'asset-download', name: key, loaded: total, total: total, resumed: resumed });
       return buf;

@@ -171,7 +171,7 @@ console.log('\n=== 3. 分片控制流实跑（mock 引擎） ===');
     const ok = sb.startImpl(meta);
     check('每片确实收到 bootstrap（复现旧 bug）', ok && workers.length === 2 &&
       workers.every(w => w.posted[0] && w.posted[0].cmd === '__qj_bootstrap' &&
-        /insight-worker\.js\?v=68/.test(w.posted[0].url)),
+        /insight-worker\.js\?v=69/.test(w.posted[0].url)),
       'workers=' + workers.length + ' posted=' + JSON.stringify(workers.map(w => w.posted[0])));
     // 旧实现：删掉 bootstrap 下发后，Worker 收到 0 条消息 —— 精确复现「并行中但 0/N 不动」。
     const oldStart = start.replace(/try \{ worker\.postMessage\(\{ cmd: '__qj_bootstrap', url: scriptUrl \}\); \}\s*catch \(e\) \{ insightPoolTerminate\(\); return false; \}/, '');
@@ -195,6 +195,21 @@ console.log('\n=== 3. 分片控制流实跑（mock 引擎） ===');
   check('整文件 GET + 流读取实时报进度',
     /fetch\(url, \{ cache: 'no-store' \}\)/.test(dl) &&
     /res\.body\.getReader\(\)/.test(dl) && /evt: 'asset-download'/.test(dl));
+  const dlUrl = grab('assetDownloadUrl', workerSrc);
+  check('GitHub Pages 大文件优先 jsDelivr 镜像', /cdn\.jsdelivr\.net\/gh\//.test(dlUrl) && /github/.test(dlUrl));
+  (function () {
+    const sb = {
+      URL, console,
+      engineDir: () => 'https://lks524617.github.io/wuziqi-room/engine/',
+      assetUrl: f => 'https://lks524617.github.io/wuziqi-room/engine/' + f
+    };
+    vm.createContext(sb);
+    vm.runInContext('var urlImpl = ' + dlUrl + ';', sb);
+    check('镜像地址解析正确（含仓库名）',
+      sb.urlImpl('rapfi-single-simd128.data') ===
+      'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/engine/rapfi-single-simd128.data',
+      sb.urlImpl('rapfi-single-simd128.data'));
+  })();
   (function () {
     // 旧实现用 Range 拿 206：本机实测「头已到、正文永不 resolve」，进度永久 0%。
     const stalled = new Promise(() => {});

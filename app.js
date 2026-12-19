@@ -7,7 +7,7 @@
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261219-1435';
+  const QJ_BUILD = '20261219-1503';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -5838,7 +5838,7 @@
     let shareCode = '';
     try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
     const engineBase = new URL('engine/', location.href).href;
-    const scriptUrl = new URL('insight-worker.js?v=68' + (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : ''), location.href).href;
+    const scriptUrl = new URL('insight-worker.js?v=69' + (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : ''), location.href).href;
     const bootSrc = [
       'self.__QJ_ENGINE_BASE__ = ' + JSON.stringify(engineBase) + ';',
       'self.__QJ_SHARECODE__ = ' + JSON.stringify(shareCode) + ';',
@@ -5986,7 +5986,7 @@
     var shareCode = '';
     try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
     // 重建时带 cache-buster（时间戳 + 重试次数），绕过损坏的缓存响应。
-    var scriptUrl = new URL('insight-worker.js?v=68' +
+    var scriptUrl = new URL('insight-worker.js?v=69' +
       (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : '') +
       (insightWorkerRetries > 0 ? '&r=' + Date.now() + '_' + insightWorkerRetries : ''), location.href).href;
     // 本次 boot 采用的引擎参数：跨源隔离 + 用户线程设置。
@@ -6057,6 +6057,8 @@
       // 首次加载/下载进度同步显示到拆棋页：拆棋页看不到隐藏的 #insight-status，
       // 旧实现只写洞察页状态 → 拆棋页永远停在「正在加载引擎权重（约 38MB）」，像卡死。
       const setEngineBootStatus = (txt) => {
+        // 只要在下载/校验/读缓存，就重置「2 分钟无响应」计时——慢网有进度不算卡死。
+        insightBootStartedAt = Date.now();
         const is = $('#insight-status'); if (is) is.textContent = txt;
         if (anPendingStart) { const as = $('#analysis-status'); if (as) as.textContent = txt; }
       };
