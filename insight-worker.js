@@ -104,7 +104,7 @@ function assetDownloadUrl(file) {
 // 让 em-pthread 分支从真实 insight-worker.js 派生；Blob Worker 的 blob: 地址会失败。
 var ENGINE_MULTI = false;
 var ENGINE_SCRIPT = 'rapfi-single-simd128.js';
-var ASSET_VERSION = 'mix9svq-single-20261212-1';
+var ASSET_VERSION = 'mix9svq-single-20261219-1';
 var CHUNK_BYTES = 2 * 1024 * 1024;
 var ASSETS = null;
 function chooseEngine(multi) {
@@ -112,7 +112,7 @@ function chooseEngine(multi) {
     (typeof SharedArrayBuffer !== 'undefined');
   ENGINE_MULTI = !!multi && !!isolated;
   ENGINE_SCRIPT = ENGINE_MULTI ? 'rapfi-multi-simd128.js' : 'rapfi-single-simd128.js';
-  ASSET_VERSION = ENGINE_MULTI ? 'mix9svq-multi-20261212-2' : 'mix9svq-single-20261212-1';
+  ASSET_VERSION = ENGINE_MULTI ? 'mix9svq-multi-20261212-2' : 'mix9svq-single-20261219-1';
   ASSETS = ENGINE_MULTI ? {
     data: {
       file: 'rapfi-multi-simd128.data',
