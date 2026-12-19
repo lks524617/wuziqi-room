@@ -492,7 +492,9 @@ async function boot(bootOpts) {
     locateFile: function (p) { return assetUrl(p); },
     // data 走 getPreloadedPackage：把设备上缓存的完整权重直接交给引擎。
     getPreloadedPackage: function (name, size) {
-      return /\.data$/.test(name) ? dataBuf : null;
+      // locateFile 会给文件名追加 ?sharecode=...，这里必须忽略查询串再判断，
+      // 否则本机缓存的 10MB 权重被丢弃，引擎改从 Pages 慢速重下（表现为卡在启动）。
+      return /\.data(\?|$)/.test(String(name || '')) ? dataBuf : null;
     },
     // data/wasm 都来自本机缓存；pthread 子线程由引擎脚本自己派生。
     wasmBinary: new Uint8Array(wasmBuf).buffer,

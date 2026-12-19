@@ -1,7 +1,7 @@
 {
-  "build": "20261219-1527",
+  "build": "20261219-1535",
   "resources": {
-    "app.js": "265",
+    "app.js": "266",
     "peer-cloud.js": "1",
     "peerjs.min.js": "1",
     "local-cloud.js": "1",
@@ -9,7 +9,7 @@
     "gomoku.js": "30",
     "renju-forbidden.js": "1",
     "puzzles-data.js": "2",
-    "insight-worker.js": "70",
+    "insight-worker.js": "71",
     "styles.css": "87",
     "mobile.css": "56",
     "lizzie-assets.js": "4",
@@ -19,5 +19,5 @@
     "renju-main-fallback.js": "2",
     "note": "人机分档方案修正（v252）：2500/2800 不再用 Rapfi INFO STRENGTH 砍搜索深度（depth 9 连定式/基本防守都错，被业余打爆），改为「引擎全程满强度 100 + 有限损失取舍 slip」——worker 走 multiPV 真实候选，按 slipRate 概率改走胜率损失 ≤ slipLoss 的次优，损失超限（必防/必杀/唯一强手）一律照引擎一选；前 15 手三档仍统一满血开局。标定（第一份复盘白方 17 个局面候选蒙特卡洛）：无 slip 命中 100%/≈3100（报告 2924）→ 2500 档 0.60/0.18 命中约 52%/≈2690（等比≈2500–2550）→ 2800 档 0.30/0.12 命中约 78%/≈2890（等比≈2700–2750）→ 3000+ 无 slip。另含 ①②③（拆棋页去手数按钮、空盘不自动落天元、候选圈改颜色表次序）。"
   },
-  "note": "异地联机恢复（v255）：接入 PeerJS（WebRTC P2P）+ peer-cloud.js 适配层，创房者当权威节点（peer id=wzq-<房间码>）、加入者走 DataChannel 读写，把 cloudFetch/cloudEnsure/cloudSave 原样伪装，app.js 上层不改；账号/战绩仍落本机 localStorage。信令用 0.peerjs.com（公共免费 STUN），本地 peerjs.min.js + CDN 兜底，两者都失败自动降级本机双窗口。创房时写 qj_p2p_created_code 秒开 host，离开房间释放 peer。此前 v254 彻底去云化登录/战绩/房间落 localStorage、零云服务消耗。版本 app.js v265 / build 20261219-1527。 房间/战绩文案同步改为异地联机语义。 移除 document.write 同步 CDN 兜底（境外 CDN 超时拖死 load 事件致标签转圈），PeerJS 缺失时由 peer-cloud.js 自动降级本机双窗口。 多 Worker 并行洞察：无 COOP/COEP 环境（GitHub Pages）用最多 4 个单线程引擎分片并行逐手分析，按 ply 归位合并，复用原收尾逻辑；跨源隔离环境仍走真 pthread 多线程。 修复多 Worker 分片漏发 __qj_bootstrap 导致「并行中但 0/N 不动」的问题，并给自检标题加持续刷新与并行探针。 修复 GitHub Pages 首次打开卡在「正在下载并保存多线程引擎 0%」：206 Range 响应在部分网络下正文永不返回，改为整文件 GET + 流读取进度 + 本机切块缓存；同时 Pages 强制单线程引擎（10MB 权重）并启用 4 Worker 分片补偿算力。大文件优先走 jsDelivr 同源仓库镜像（浏览器实测 1~4 秒），失败自动回退 Pages 原站；下载期间重置 2 分钟无响应计时，慢网不再被误判卡死。"
+  "note": "异地联机恢复（v255）：接入 PeerJS（WebRTC P2P）+ peer-cloud.js 适配层，创房者当权威节点（peer id=wzq-<房间码>）、加入者走 DataChannel 读写，把 cloudFetch/cloudEnsure/cloudSave 原样伪装，app.js 上层不改；账号/战绩仍落本机 localStorage。信令用 0.peerjs.com（公共免费 STUN），本地 peerjs.min.js + CDN 兜底，两者都失败自动降级本机双窗口。创房时写 qj_p2p_created_code 秒开 host，离开房间释放 peer。此前 v254 彻底去云化登录/战绩/房间落 localStorage、零云服务消耗。版本 app.js v266 / build 20261219-1535。 房间/战绩文案同步改为异地联机语义。 移除 document.write 同步 CDN 兜底（境外 CDN 超时拖死 load 事件致标签转圈），PeerJS 缺失时由 peer-cloud.js 自动降级本机双窗口。 多 Worker 并行洞察：无 COOP/COEP 环境（GitHub Pages）用最多 4 个单线程引擎分片并行逐手分析，按 ply 归位合并，复用原收尾逻辑；跨源隔离环境仍走真 pthread 多线程。 修复多 Worker 分片漏发 __qj_bootstrap 导致「并行中但 0/N 不动」的问题，并给自检标题加持续刷新与并行探针。 修复 GitHub Pages 首次打开卡在「正在下载并保存多线程引擎 0%」：206 Range 响应在部分网络下正文永不返回，改为整文件 GET + 流读取进度 + 本机切块缓存；同时 Pages 强制单线程引擎（10MB 权重）并启用 4 Worker 分片补偿算力。大文件优先走 jsDelivr 同源仓库镜像（浏览器实测 1~4 秒），失败自动回退 Pages 原站；下载期间重置 2 分钟无响应计时，慢网不再被误判卡死。修复 getPreloadedPackage 因 locateFile 追加 sharecode 查询串而误判文件名，导致本机缓存的 10MB 权重被丢弃、引擎反复从 Pages 慢速重下并卡在启动。"
 }

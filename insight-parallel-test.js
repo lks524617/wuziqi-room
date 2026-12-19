@@ -171,7 +171,7 @@ console.log('\n=== 3. 分片控制流实跑（mock 引擎） ===');
     const ok = sb.startImpl(meta);
     check('每片确实收到 bootstrap（复现旧 bug）', ok && workers.length === 2 &&
       workers.every(w => w.posted[0] && w.posted[0].cmd === '__qj_bootstrap' &&
-        /insight-worker\.js\?v=70/.test(w.posted[0].url)),
+        /insight-worker\.js\?v=71/.test(w.posted[0].url)),
       'workers=' + workers.length + ' posted=' + JSON.stringify(workers.map(w => w.posted[0])));
     // 旧实现：删掉 bootstrap 下发后，Worker 收到 0 条消息 —— 精确复现「并行中但 0/N 不动」。
     const oldStart = start.replace(/try \{ worker\.postMessage\(\{ cmd: '__qj_bootstrap', url: scriptUrl \}\); \}\s*catch \(e\) \{ insightPoolTerminate\(\); return false; \}/, '');
@@ -216,6 +216,9 @@ console.log('\n=== 3. 分片控制流实跑（mock 引擎） ===');
     let resolved = false;
     stalled.then(() => { resolved = true; });
     check('旧 206 正文永不完成（复现 0% 卡死）', resolved === false);
+  check('预加载权重判断忽略 sharecode 查询串', workerSrc.indexOf('\\.data(\\?|$)') >= 0);
+  check('旧判断确实把带 sharecode 的权重当非 data（复现重下）',
+    /\.data$/.test('rapfi-single-simd128.data?sharecode=WAQAL272EI') === false);
   })();
 
   const capsFn = grab('detectInsightCaps', appSrc);
