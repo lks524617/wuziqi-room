@@ -79,7 +79,9 @@ console.log('\n=== 3) 棋盘候选圈含义声明（黑方口径）===');
 {
   check('棋盘提示声明圈内=黑方绝对胜率', /圈内数字=黑方绝对胜率/.test(html));
   check('分析路线标注黑方绝对胜率', /id="an-cand-meta">黑方绝对胜率/.test(html));
-  check('候选显示函数内部翻黑方', /function anShownWinText\(w\) \{ return anWinText\(w\); \}/.test(app));
+  check('数据层用 anRawWinToBlack 换算成黑方口径', /function anRawWinToBlack\(w\) \{/.test(app) && /win: anRawWinToBlack\(c\.win\)/.test(app));
+  check('显示层 anShownWinText 只格式化已换算的黑方胜率（不二次翻转）',
+    /function anShownWinText\(w\) \{[\s\S]{0,180}?Math\.round\(Math\.max\(0, Math\.min\(1, Number\(w\)\)\) \* 100\) \+ '%';/.test(app));
 }
 
 console.log('\n=== 4) 引擎原始口径实测数据（行棋方视角）===');

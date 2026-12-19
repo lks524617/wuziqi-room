@@ -171,7 +171,7 @@ console.log('\n=== 3. 分片控制流实跑（mock 引擎） ===');
     const ok = sb.startImpl(meta);
     check('每片确实收到 bootstrap（复现旧 bug）', ok && workers.length === 2 &&
       workers.every(w => w.posted[0] && w.posted[0].cmd === '__qj_bootstrap' &&
-        /insight-worker\.js\?v=71/.test(w.posted[0].url)),
+        /insight-worker\.js\?v=72/.test(w.posted[0].url)),
       'workers=' + workers.length + ' posted=' + JSON.stringify(workers.map(w => w.posted[0])));
     // 旧实现：删掉 bootstrap 下发后，Worker 收到 0 条消息 —— 精确复现「并行中但 0/N 不动」。
     const oldStart = start.replace(/try \{ worker\.postMessage\(\{ cmd: '__qj_bootstrap', url: scriptUrl \}\); \}\s*catch \(e\) \{ insightPoolTerminate\(\); return false; \}/, '');

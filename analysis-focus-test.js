@@ -182,7 +182,8 @@ console.log('=== 4. 滚轮循环 + 不下拉页面 ===');
 }
 
 console.log('=== 5. 主分发按键模式分流 ===');
-check('回包按 anMode===focus 分流到 anFocusCandsFrom', /anCands = \(anMode === 'focus'\) \? anFocusCandsFrom\(rawCands, anFocus\) : rawCands/.test(appSrc));
+check('回包按 anMode===focus 分流到 anFocusCandsFrom（普通候选入层换算黑方）',
+  /anCands = \(anMode === 'focus'\)[\s\S]{0,120}?anFocusCandsFrom\(rawCands, anFocus\)[\s\S]{0,120}?rawCands\.map\(c => Object\.assign\(\{\}, c, \{\s*win: anRawWinToBlack\(c\.win\)/.test(appSrc));
 check('STOP 收尾保留 focus 模式', /if \(anMode !== 'focus'\) anMode = 'analysis'/.test(appSrc));
 check('菜单「只分析此点」调用 anAnalyzeFocus', /if \(act === 'analyze-here'\)[\s\S]{0,180}anAnalyzeFocus\(p\.x, p\.y\)/.test(appSrc));
 check('analyze-here 提示改为算力集中此点', /label: '只分析此点', hint: '算力集中此点'/.test(appSrc));

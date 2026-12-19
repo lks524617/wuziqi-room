@@ -169,8 +169,9 @@ check('会话在下发命令前建立（同步 PV 行不丢）', /anSession = \{
 check('搜索前发 YXBLOCKRESET 清残留块', /cmd\('YXBLOCKRESET'\)/.test(workerSrc));
 // 回归：段间清块+重发整局面会让深度从 2 重新爬（实测 15→2→15），用户看到「七八秒自动重算」。
 const continueBody = workerSrc.match(/function anContinueChunk\(token\) \{[\s\S]*?\n\}/)[0];
-check('分段续算只重发 YXNBEST，保留置换表持续加深', /cmd\('YXNBEST ' \+ anSession\.n\)/.test(continueBody));
-check('分段续算不清块、不重发整局面', !/YXBLOCKRESET/.test(continueBody) && !/YXBOARD/.test(continueBody));
+check('分段续算重发 YXBOARD + YXNBEST（单线程引擎续算不重发盘面会翻行棋方）',
+  /cmd\(anSession\.board\)/.test(continueBody) && /cmd\('YXNBEST ' \+ anSession\.n\)/.test(continueBody));
+check('分段续算不清块（保留置换表）', !/cmd\('YXBLOCKRESET'\)/.test(continueBody));
 check('显示深度取历史最高，回落不误报为重算', /anSession\.bestDepth/.test(workerSrc) && /stats\.depth < anSession\.bestDepth\) stats\.depth = anSession\.bestDepth/.test(workerSrc));
 check('持续分析有心跳定时器', /function anStartHeartbeat/.test(workerSrc) && /anStartHeartbeat\(\)/.test(workerSrc));
 check('停止时清心跳', /anStopHeartbeat\(\)/.test(workerSrc));

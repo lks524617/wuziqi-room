@@ -7,7 +7,7 @@
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261219-1650';
+  const QJ_BUILD = '20261219-1745';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -1031,9 +1031,22 @@
   function anFocusBlackScore(v, focus) {
     return (focus && focus.color === W) ? anScoreLabel(v) : anNegScore(v);
   }
-  // 显示层统一入口：数据层的候选 win 已是黑方口径，这里不再二次翻转。
-  function anShownWinText(w) { return anWinText(w); }
-  function anShownScore(v) { return anScoreBlack(v); }
+  // ===== 候选/扫描数据的唯一次换算：入数据层时就把引擎「轮到方视角」换算成黑方绝对口径 =====
+  // 之后候选圈、候选列表、变化卡、悬停气泡、扫描点只做格式化显示，绝不再翻第二次。
+  // （旧实现焦点模式先在 anFocusCandsFrom 翻过一次，显示层又按手数奇偶翻第二次，
+  //   导致单点深算的焦点手胜率/分数颠倒；普通模式也容易被后续改动再翻一遍。）
+  function anRawWinToBlack(w) {
+    if (w === null || w === undefined || !isFinite(Number(w))) return null;
+    const v = Math.max(0, Math.min(1, Number(w)));
+    return anMoves.length % 2 === 0 ? v : 1 - v;
+  }
+  function anRawEvalToBlack(v) { return anScoreBlack(v); }
+  // 显示层只格式化「已换算成黑方绝对口径」的数值（0–1 / 带符号分数字符串）。
+  function anShownWinText(w) {
+    if (w === null || w === undefined || !isFinite(Number(w))) return '—';
+    return Math.round(Math.max(0, Math.min(1, Number(w))) * 100) + '%';
+  }
+  function anShownScore(v) { return anScoreLabel(v); }
   // 把引擎在「假设焦点手已落」局面下返回的对方视角候选，合成一条焦点变化线：
   // pv 首点＝焦点手，其后是对方应手；win 直接翻成黑方绝对胜率，分数同步到黑方口径。
   function anFocusCandsFrom(rawCands, focus) {
@@ -1150,6 +1163,14 @@
     return moves;
   }
 
+  // 扫描点入数据层时统一换算成黑方绝对胜率（与候选/大卡同口径）。
+  function anNormalizeScanPoints(points) {
+    return (points || []).map(p => ({
+      x: p.x, y: p.y, depth: p.depth || 0,
+      win: anRawWinToBlack(p.win)
+    }));
+  }
+
   function anDraw() {
     const canvas = $('#analysis-board');
     if (!canvas) return;
@@ -1174,7 +1195,7 @@
         const x = px(p.x), y = py(p.y);
         // 扫描点数字与配色统一黑方绝对胜率（红=黑优），和大卡同口径。
         const pctLabel = anShownWinText(p.win);
-        const heat = anHeatColor(anCandBlackWin(p.win));
+        const heat = anHeatColor(p.win);
         ctx.beginPath(); ctx.arc(x, y, R * .86, 0, Math.PI * 2);
         ctx.fillStyle = heat.fill; ctx.fill();
         ctx.strokeStyle = heat.ring;
@@ -1248,7 +1269,7 @@
       // 扫描模式悬停：在点上画一个放大的胜率气泡，直接读数
       const hx = px(anHoverScan.x), hy = py(anHoverScan.y);
       const br = cell * .46;
-      const heat = anHeatColor(anCandBlackWin(anHoverScan.win));
+      const heat = anHeatColor(anHoverScan.win);
       ctx.beginPath(); ctx.arc(hx, hy, br, 0, Math.PI * 2);
       ctx.fillStyle = heat.fill; ctx.fill();
       ctx.strokeStyle = heat.ring; ctx.lineWidth = Math.max(1.5, cell * .04); ctx.stroke();
@@ -1382,9 +1403,14 @@
       ? ('黑方胜率 · 单点深算 ' + G.coord(anFocus.x, anFocus.y) + ' · 算力集中这一条线（假设落子，不进棋谱）')
       : ('黑方绝对胜率 · 点选候选可在棋盘查看变化');
     if (anMode === 'scan' && anScanPoints.length) {
-      // 扫描点：数值统一黑方绝对胜率，排序口径与显示一致（都按黑方胜率从高到低）
-      const bw = p => { const v = anBlackWin(p.win); return v === null ? -1 : v; };
-      const sorted = anScanPoints.slice().sort((a, b) => bw(b) - bw(a)).slice(0, 8);
+      // 扫描点：数值统一显示黑方绝对胜率，但排序仍按「轮到方最优」在前
+      // （轮黑=黑胜率从高到低；轮白=黑胜率从低到高，也就是白方最优点排第 1，
+      //   否则白棋局面会把白方最差的点排成 1 号，看起来像「推荐最差的一手」）。
+      const moverScore = p => {
+        if (p.win === null || p.win === undefined || !isFinite(Number(p.win))) return -1;
+        return anMoves.length % 2 === 0 ? Number(p.win) : 1 - Number(p.win);
+      };
+      const sorted = anScanPoints.slice().sort((a, b) => moverScore(b) - moverScore(a)).slice(0, 8);
       box.innerHTML = sorted.map((p, i) => '<button class="an-route-row' + (i === 0 ? ' is-sel' : '') + '" data-x="' + p.x + '" data-y="' + p.y + '"><span class="an-route-rank">' + (i + 1) + '</span><span class="an-route-moves"><span class="an-route-mv">' + G.coord(p.x, p.y) + '</span></span><span class="an-route-ev">' + anShownWinText(p.win) + '</span></button>').join('');
     } else if (anCands.length) {
       box.innerHTML = anCands.slice(0, anCandCount()).map((c, i) => {
@@ -1891,7 +1917,7 @@
     if (m.evt === 'scanboard-progress') {
       if (anMode !== 'scan') return;
       // 新协议每帧带当前已算出的全部扫描点：边算边画，不再等整轮结束才一次性铺图。
-      if (Array.isArray(m.points) && m.points.length) anScanPoints = m.points;
+      if (Array.isArray(m.points) && m.points.length) anScanPoints = anNormalizeScanPoints(m.points);
       const st = $('#analysis-status');
       if (st) st.textContent = '扫描中 ' + (anScanPoints.length || m.done || 0) + ' 个点' + (m.depth ? ' · 深度 ' + m.depth : '') + '…';
       anDraw();
@@ -1900,7 +1926,7 @@
     }
     if (m.evt === 'scanboard-done') {
       if (anMode === 'scan') {
-        if (Array.isArray(m.points)) anScanPoints = m.points;
+        if (Array.isArray(m.points)) anScanPoints = anNormalizeScanPoints(m.points);
         anRunning = false;
         anRender(); renderAnPV();
       }
@@ -1912,7 +1938,12 @@
     // 单点深算（「只分析此点」）：引擎收到的是「假设焦点手已落」的局面，返回的候选是
     // 对方应手、win/eval 是对方视角。这里合成一条焦点变化线并把胜率/分数翻回焦点手方
     // （＝轮到方）视角，伪装成一条候选，从而复用候选圈/悬停/滚轮/变化卡的全部逻辑。
-    anCands = (anMode === 'focus') ? anFocusCandsFrom(rawCands, anFocus) : rawCands;
+    anCands = (anMode === 'focus')
+      ? anFocusCandsFrom(rawCands, anFocus)
+      : rawCands.map(c => Object.assign({}, c, {
+          win: anRawWinToBlack(c.win),
+          eval: anRawEvalToBlack(c.eval)
+        }));
     const isDone = m.evt === 'analyze-done';
     if (isDone) {
       anRunning = false;
@@ -5848,7 +5879,7 @@
     let shareCode = '';
     try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
     const engineBase = new URL('engine/', location.href).href;
-    const scriptUrl = new URL('insight-worker.js?v=71' + (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : ''), location.href).href;
+    const scriptUrl = new URL('insight-worker.js?v=72' + (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : ''), location.href).href;
     const bootSrc = [
       'self.__QJ_ENGINE_BASE__ = ' + JSON.stringify(engineBase) + ';',
       'self.__QJ_SHARECODE__ = ' + JSON.stringify(shareCode) + ';',
@@ -5996,7 +6027,7 @@
     var shareCode = '';
     try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
     // 重建时带 cache-buster（时间戳 + 重试次数），绕过损坏的缓存响应。
-    var scriptUrl = new URL('insight-worker.js?v=71' +
+    var scriptUrl = new URL('insight-worker.js?v=72' +
       (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : '') +
       (insightWorkerRetries > 0 ? '&r=' + Date.now() + '_' + insightWorkerRetries : ''), location.href).href;
     // 本次 boot 采用的引擎参数：跨源隔离 + 用户线程设置。

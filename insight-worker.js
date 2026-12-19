@@ -881,6 +881,12 @@ function analyzeStartCore(msg) {
 function anContinueChunk(token) {
   setTimeout(function () {
     if (!anSession || !anSession.active || anSession.token !== token) return;
+    // ★ 单线程引擎分段续算必须重发 YXBOARD 重置盘面/行棋方。
+    // 实测（Rapfi single WASM）：一次搜索超时后只重发 YXNBEST，引擎会按「对侧行棋」继续，
+    // 下一段 WINRATE/EVAL 整体取反、PV 盘面漂移——界面表现为分析到 8 秒后
+    // 黑方胜率从 68% 突然跳成 28%、候选分数由 + 变 -、甚至冒出 -M17 这种荒谬杀棋。
+    // 重发 YXBOARD 不重发 YXBLOCKRESET，置换表保留，深度继续累积，视角全程稳定。
+    cmd(anSession.board);
     cmd('YXNBEST ' + anSession.n);
     anContinueChunk(token);
   }, 40);

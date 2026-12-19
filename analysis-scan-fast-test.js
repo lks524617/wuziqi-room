@@ -47,7 +47,7 @@ check('扫描进度帧实时写入 anScanPoints 并重绘棋盘', (() => {
   const i = appSrc.indexOf("if (m.evt === 'scanboard-progress')");
   if (i < 0) return false;
   const body = appSrc.slice(i, i + 600);
-  return /anScanPoints = m\.points/.test(body) && /anDraw\(\)/.test(body) && /renderAnCandidates\(\)/.test(body);
+  return /anScanPoints = anNormalizeScanPoints\(m\.points\)/.test(body) && /anDraw\(\)/.test(body) && /renderAnCandidates\(\)/.test(body);
 })());
 check('worker 输出缓冲扫描期间扩容避免截断完整一轮', /var _lim = scanJob \? 6000 : 400/.test(workerSrc));
 check('分析开始时恢复用户 CAUTION 口径', /currentCaution !== opts\.caution/.test(workerSrc));
