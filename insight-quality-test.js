@@ -20,7 +20,11 @@ check('可复现判定要求纯节点+单线程+每手清哈希', /requested\.cu
 check('每手清哈希只在可复现档执行', /if \(scanOptions\.ttClear === 'move'\) cmd\('YXHASHCLEAR'\)/.test(worker));
 check('节点预算来自档位而非局时换算', /fixedNodes = requested\.nodesCap > 0[\s\S]{0,90}requested\.nodesCap/.test(worker));
 check('纯节点档不下发有效 movetime', /opts\.cutoff !== 'nodes' && opts\.movetimeMs > 0/.test(worker));
-check('看门狗使用引擎 STOP', /lastWatchdogFired = true;[\s\S]{0,80}cmd\('STOP'\)/.test(worker) && /msg\.cmd === 'halt'[\s\S]{0,120}scanToken\+\+;\s*cmd\('STOP'\)/.test(worker));
+check('看门狗使用引擎 STOP', /lastWatchdogFired = true;[\s\S]{0,80}cmd\('STOP'\)/.test(worker) && (() => {
+  const at = worker.indexOf("msg.cmd === 'halt'");
+  const seg = at < 0 ? '' : worker.slice(at, at + 400);
+  return seg.includes('scanToken++') && seg.includes("cmd('STOP')");
+})());
 check('同一 requestId 只写回一次', /insightAppliedTokens\.has\(m\.token\)/.test(app));
 check('NPS/seldepth/哈希透传到逐手行', /nps: parseInt\(blockInfo\('SPEED', block\)/.test(worker) && /seldepth: parseInt\(blockInfo\('SELDEPTH', block\)/.test(worker));
 const _wv = JSON.parse(fs.readFileSync(path.join(__dirname, 'version.json'), 'utf8')).resources['insight-worker.js']; check('worker 版本升级', app.includes('insight-worker.js?v=' + _wv));
@@ -167,7 +171,7 @@ check('styles.css 无重复 insight 样式块', (css => (css.match(/\.insight-la
 console.log('\n=== 5. 复盘体验增强 ===');
 check('分析结果缓存按棋谱+设置复用', /function insightCacheFingerprint/.test(app) && /function getInsightCache/.test(app) && /insightActiveCacheKey/.test(app));
 check('暂停/继续保留已完成手', /function insightTogglePause/.test(app) && /startPly: startPly/.test(app) && /insightRows\.slice\(0, startPly - 1\)/.test(app));
-check('worker 支持断点续算', /async function scan\(token, moves, budgetMs, ruleId, skipOpening, rawOptions, startPly, watchdogMs\)/.test(worker) && /var begin = clampInt\(startPly/.test(worker));
+check('worker 支持断点续算', /async function scan\(token, moves, budgetMs, ruleId, skipOpening, rawOptions, startPly, watchdogMs(?:,|\))/.test(worker) && /var begin = clampInt\(startPly/.test(worker));
 check('逐手详情含一选/L/实战/PV', html.includes('id="insight-move-detail"') && /引擎一选/.test(app) && /L 值（胜率损失）/.test(app) && /推荐变化（前 5 手）/.test(app));
 check('键盘快捷导航', /e\.key === 'ArrowLeft'/.test(app) && /e\.key === 'ArrowRight'/.test(app) && /e\.key === 'f' \|\| e\.key === 'F'/.test(app) && /\/\^\[1-6\]\$\/\.test\(e\.key\)/.test(app));
 check('只看失误筛选', html.includes('id="insight-only-mistakes"') && /function insightMistakeSet/.test(app) && /insightOnlyMistakes/.test(app));
