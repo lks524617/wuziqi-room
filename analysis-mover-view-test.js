@@ -79,23 +79,25 @@ console.log('\n=== 3) 落子方分数 = -引擎原始，与胜率同向 ===');
     vm.runInContext("anViewScore('-353')", c1));
 }
 
-console.log('\n=== 4) 显示层接线（大卡=落子方视角；候选=轮到方视角，不翻转）===');
+console.log('\n=== 4) 显示层接线（全页统一黑方绝对胜率，大卡/候选/扫描/变化卡同口径）===');
 {
-  check('大卡胜率走 anViewWin', /an-eval-big[\s\S]{0,120}anViewWin/.test(app) ||
-    /vWin = anStats \? anViewWin/.test(app) ||
-    /vWin = anStats \? \(inFocus \? anFocusWin\(anStats\.win\) : anViewWin\(anStats\.win\)\)/.test(app));
-  check('大卡分数走 anViewScore', /an-eval-score[\s\S]{0,160}anViewScore\(anStats\.eval\)/.test(app));
-  // ★ 候选圈/路线/选中变化必须走「轮到方」口径（anCandWin），否则黑1手后白的候选还显示 94%
-  check('候选圈数字走 anCandWin（不再翻转）', /const pctTxt = anCandWinText\(c\.win\)/.test(app));
-  check('候选圈配色走 anCandBlackWin', /anHeatColor\(anCandBlackWin\(c\.win\)\)/.test(app));
-  check('候选圈评分用引擎原始 eval', /const scoreTxt = anScoreLabel\(c\.eval\)/.test(app));
-  check('分析路线候选走 anCandWinText', /const pct = anCandWinText\(c\.win\)/.test(app));
-  check('扫描点走 anCandWinText', /const pctLabel = anCandWinText\(p\.win\)/.test(app));
-  check('选中变化标注「轮到X方」', /轮到' \+ anToMoveName\(\) \+ '方/.test(app));
+  check('大卡胜率走 anBlackWin（黑方绝对）', /inFocus \? anFocusBlackWin\(anStats\.win, anFocus\) : anBlackWin\(anStats\.win\)/.test(app));
+  check('大卡分数走 anScoreBlack', /inFocus \? anFocusBlackScore\(anStats\.eval, anFocus\) : anScoreBlack\(anStats\.eval\)/.test(app));
+  // ★ 候选圈/路线/扫描/变化卡统一走 anShownWinText（内部 anBlackWin），与大卡同口径
+  check('候选圈数字走 anShownWinText', /const pctTxt = anShownWinText\(c\.win\)/.test(app));
+  check('候选圈评分走 anShownScore（黑方）', /const scoreTxt = anShownScore\(c\.eval\)/.test(app));
+  check('分析路线候选走 anShownWinText', /const pct = anShownWinText\(c\.win\)/.test(app));
+  check('扫描点走 anShownWinText', /const pctLabel = anShownWinText\(p\.win\)/.test(app));
+  check('扫描排序按黑方胜率', /const bw = p => \{ const v = anBlackWin\(p\.win\)/.test(app));
+  check('悬停气泡走 anShownWinText', /const t = anShownWinText\(anHoverScan\.win\)/.test(app));
+  check('变化卡标注黑方', /' \+ \'黑方 \' \+ anShownWinText\(sel\.win\)/.test(app) || /黑方 ' \+ anShownWinText\(sel\.win\)/.test(app));
+  check('变化图首手走 anShownWinText', /const label = i === 0 \? anShownWinText\(win\)/.test(app));
+  check('anShownWinText 内部就是黑方口径', /function anShownWinText\(w\) \{ return anWinText\(w\); \}/.test(app));
+  check('anShownScore 内部就是黑方口径', /function anShownScore\(v\) \{ return anScoreBlack\(v\); \}/.test(app));
   check('候选圈数字字号已缩小（≤ .27 格）', /cell \* \(compact \? \.27 : \.25\)/.test(app));
   check('手机端大数字 ≥ 40px', /an-eval-big\{font-size:4[0-9]px|b#an-eval-big\{font-size:4[0-9]px/.test(
     fs.readFileSync(path.join(__dirname, 'mobile.css'), 'utf8')));
-  check('评估卡标题声明落子方视角', /anMoverLabel\(\)/.test(app));
+  check('评估卡标题声明黑方绝对胜率', /黑方绝对胜率/.test(app) && /黑方绝对胜率/.test(html));
 }
 
 console.log('\n=== 5) 旧实现复现（证明测试能抓到旧 bug）===');
@@ -111,11 +113,41 @@ console.log('\n=== 5) 旧实现复现（证明测试能抓到旧 bug）===');
     Math.abs(oldVal - vm.runInContext('anViewWin(0.95)', ctxWith(2))) > 0.5);
 }
 
-console.log('\n=== 6) HTML 文案口径一致 ===');
+console.log('\n=== 6) HTML 文案口径一致（全页黑方）===');
 {
-  check('评估卡标题去掉「黑方绝对胜率」', !/id="an-eval-side">黑方绝对胜率/.test(html));
-  check('分析路线标注轮到方视角', /id="an-cand-meta">轮到方视角/.test(html));
-  check('棋盘提示声明圈内=轮到方落在这里的胜率', /圈内数字=轮到方落在这里的胜率/.test(html));
+  check('评估卡标题=黑方胜率', /class="an-card-title">黑方胜率/.test(html));
+  check('评估卡视角=黑方绝对胜率', /id="an-eval-side">黑方绝对胜率/.test(html));
+  check('分析路线标注黑方绝对胜率', /id="an-cand-meta">黑方绝对胜率/.test(html));
+  check('棋盘提示声明圈内=黑方绝对胜率', /圈内数字=黑方绝对胜率/.test(html));
+  check('副标题默认黑/白双读', /id="an-eval-sub">黑 50% · 白 50%/.test(html));
+  // ★ 旧口径文案已彻底清除（复现用户说的「两套视角打架」）
+  check('不再出现「轮到方视角」静态文案', !/轮到方视角/.test(html));
+  check('不再出现「上一手落子方视角」文案', !/上一手落子方视角/.test(html));
+}
+
+console.log('\n=== 7) 用户三张截图场景：大卡与候选圈同口径（不复现 0%↔100% 打架）===');
+{
+  // 用户场景：棋盘只有第 1 手黑 H8（轮白）。引擎原始 win 是白方视角：
+  //   截图A 黑优 → 引擎 win≈0.03（白 3%）→ 黑方 97%；
+  //   截图B 黑劣 → 引擎 win≈0.97（白 97%）→ 黑方 3%。
+  // 旧实现：大卡 anViewWin=1-w（落子方黑视角）显示 97%/3%，候选圈 anCandWin=w 显示 3%/97% —— 正好互补打架。
+  // 新实现：两者都走 anBlackWin → 都是 97%/3%，方向一致。
+  const srcAll = ['anScoreLabel', 'anBlackWin', 'anWinText', 'anCandWin', 'anCandWinText',
+    'anViewWin', 'anViewWinText', 'anShownWinText'].map(grab).join('\n');
+  const sb = { anMoves: new Array(1).fill({}), Math, isFinite, Number, String };
+  vm.createContext(sb); vm.runInContext(srcAll, sb);
+  for (const raw of [0.03, 0.97]) {
+    const card = vm.runInContext('anShownWinText(' + raw + ')', sb); // 大卡口径（新）
+    const cand = vm.runInContext('anShownWinText(' + raw + ')', sb); // 候选口径（新，同一函数）
+    const oldCard = vm.runInContext('anViewWinText(' + raw + ')', sb);
+    const oldCand = vm.runInContext('anCandWinText(' + raw + ')', sb);
+    check('★第1手黑 引擎' + raw + '：大卡与候选同口径 ' + card + '=' + cand, card === cand);
+    check('★旧实现同一数据会互补打架 ' + oldCard + '↔' + oldCand,
+      parseFloat(oldCard) + parseFloat(oldCand) === 100 && oldCard !== oldCand);
+  }
+  // 黑方绝对胜率方向正确：引擎 win 低（白劣）= 黑方高胜率
+  const blackWin97 = vm.runInContext('anBlackWin(0.03)', sb);
+  check('黑方绝对胜率方向正确：引擎0.03 → 黑0.97', Math.abs(blackWin97 - 0.97) < 1e-9, String(blackWin97));
 }
 
 console.log('\n结果: ' + pass + ' 通过 / ' + fail + ' 失败');

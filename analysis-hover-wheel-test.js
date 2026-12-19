@@ -135,6 +135,7 @@ console.log('=== 3b. 同款棋子运行时（假 ctx 实跑，逐步展开）===
     blackStroke:'#000', whiteStroke:'#888', blackHi:'#fff', whiteHi:'#fff',
     blackNum:'#fff', whiteNum:'#000', blackDot:'#fff', whiteDot:'#000' } };
   const sb = { B:1, W:2, anCandWinText: w => (w==null?'—':Math.round(w*100)+'%'),
+    anShownWinText: w => (w==null?'—':Math.round(w*100)+'%'),
     BOARD_THEMES:{ classic: theme }, boardThemeKey:'classic', skinPool:()=>({ ready:false }) };
   vm.createContext(sb);
   vm.runInContext(grab('anPaintStoneBody', appSrc) + '\n' + grab('anDrawVariation', appSrc), sb);

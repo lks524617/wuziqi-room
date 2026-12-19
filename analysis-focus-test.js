@@ -82,10 +82,19 @@ console.log('=== 1. anAnalyzeFocus 运行时（假设首手 + count=1 + 不落�
   check('越界点不发起分析', posted === null);
 }
 
-console.log('=== 2. anFocusCandsFrom 运行时（对方视角→焦点手方视角）===');
+console.log('=== 2. anFocusCandsFrom 运行时（对方视角→黑方绝对胜率）===');
 {
+  const W = 2, B = 1;
   const sb = {
-    anCandWin: w => w == null ? null : Math.max(0, Math.min(1, Number(w))),
+    W, B, Math, isFinite, Number, parseFloat, String, RegExp,
+    anScoreLabel: v => {
+      const s = String(v == null ? '' : v).trim();
+      if (!s) return '';
+      const mate = /^([+-]?)M(\d+)$/i.exec(s.replace(/\s+/g, ''));
+      if (mate) return (mate[1] === '-' ? '-M' : '+M') + mate[2];
+      const n = parseFloat(s);
+      return isFinite(n) ? (n > 0 ? '+' : '') + String(Math.round(n)) : '';
+    },
     anNegScore: raw => {
       const s = String(raw == null ? '' : raw).trim();
       if (!s) return '';
@@ -96,21 +105,28 @@ console.log('=== 2. anFocusCandsFrom 运行时（对方视角→焦点手方视�
     }
   };
   vm.createContext(sb);
-  vm.runInContext(grab('anFocusCandsFrom', appSrc) + '\n' + grab('anFocusWin', appSrc), sb);
+  vm.runInContext([grab('anFocusCandsFrom', appSrc), grab('anFocusWin', appSrc),
+    grab('anFocusBlackWin', appSrc), grab('anFocusBlackScore', appSrc)].join('\n'), sb);
 
   // 引擎：焦点手(H10)已落，轮到对方。对方候选 win=0.95（对方视角）、eval='+326'、pv 对方应手 G10...
+  // 焦点手 color=2(白) → 对方是黑 → win 0.95 就是黑方胜率；分数 +326 就是黑方分数。
   const raw = [{ win: 0.95, eval: '+326', depth: 18, nodes: 1234, nps: 999,
     pv: [{x:6,y:5},{x:7,y:6},{x:6,y:6}] }];
-  const out = sb.anFocusCandsFrom(raw, { x: 7, y: 5, color: 2 });
+  const out = sb.anFocusCandsFrom(raw, { x: 7, y: 5, color: W });
   check('合成一条焦点候选', out.length === 1 && out[0].focus === true);
   check('pv 首点是焦点手', out[0].pv[0].x === 7 && out[0].pv[0].y === 5, JSON.stringify(out[0].pv[0]));
   check('pv 保留对方应手序列', out[0].pv.length === 4 && out[0].pv[1].x === 6 && out[0].pv[1].y === 5);
-  check('win 翻回焦点手方视角 0.95→0.05', Math.abs(out[0].win - 0.05) < 1e-9, String(out[0].win));
-  check('分数取反 +326→-326', out[0].eval === '-326', out[0].eval);
+  check('★焦点手白：黑方胜率=引擎原始 0.95（统一黑方口径）', Math.abs(out[0].win - 0.95) < 1e-9, String(out[0].win));
+  check('★焦点手白：黑方分数=引擎原始 +326', out[0].eval === '+326', out[0].eval);
   check('深度/节点保留', out[0].depth === 18 && out[0].nodes === 1234);
+  // 焦点手黑：对方是白 → 黑方胜率 = 1-0.3 = 0.7，分数取反。
+  const rawB = [{ win: 0.3, eval: '-50', pv: [{x:7,y:5},{x:8,y:5}] }];
+  const outB = sb.anFocusCandsFrom(rawB, { x: 7, y: 5, color: B });
+  check('★焦点手黑：黑方胜率=1-win=0.7', Math.abs(outB[0].win - 0.7) < 1e-9, String(outB[0].win));
+  check('★焦点手黑：黑方分数=50（取反）', outB[0].eval === '50', outB[0].eval);
   // pv 里若引擎重复给焦点手，去重
   const raw2 = [{ win: 0.3, eval: '-50', pv: [{x:7,y:5},{x:8,y:5}] }];
-  const out2 = sb.anFocusCandsFrom(raw2, { x: 7, y: 5, color: 1 });
+  const out2 = sb.anFocusCandsFrom(raw2, { x: 7, y: 5, color: B });
   check('pv 中重复的焦点手被去掉', out2[0].pv.filter(p => p.x === 7 && p.y === 5).length === 1);
   // 无焦点时原样返回（普通分析不受影响）
   const raw3 = [{ win: 0.4, pv: [{x:1,y:1}] }];

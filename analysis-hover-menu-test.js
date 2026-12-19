@@ -42,8 +42,8 @@ check('变化棋子复用真实棋子 anPaintStoneBody（同款外观）',
   /anPaintStoneBody\(ctx, x, y, R, c, useStoneTex, T, POOL\)/.test(appSrc));
 check('drawBoard 本体也走 anPaintStoneBody（两处不漂移）',
   /anPaintStoneBody\(ctx, x, y, R, c, useStoneTex, T, POOL\);/.test(appSrc));
-check('变化序列画序号 + 首点写胜率 anCandWinText',
-  /const label\s*=\s*i === 0 \? anCandWinText\(win\)/.test(appSrc));
+check('变化序列画序号 + 首点写黑方胜率 anShownWinText',
+  /const label\s*=\s*i === 0 \? anShownWinText\(win\)/.test(appSrc));
 check('变化序列有连接虚线 setLineDash', /setLineDash\(\[cell \* \.12/.test(appSrc));
 check('变化最多画 19 手（Math.min 截断）', /Math\.min\(pv\.length, 19\)/.test(appSrc));
 check('renderAnPV 悬停时预览 hover 候选', /anHoverCand >= 0 \? anHoverCand : anSelCand/.test(appSrc));
@@ -66,6 +66,7 @@ console.log('=== 1b. 悬停绘制运行时（假 canvas ctx 实跑）===');
     blackStroke: '#000', whiteStroke: '#888', blackHi: '#fff', whiteHi: '#fff',
     blackNum: '#fff', whiteNum: '#000', blackDot: '#fff', whiteDot: '#000' } };
   const sb = { B: 1, W: 2, anCandWinText: w => (w == null ? '—' : Math.round(w * 100) + '%'),
+    anShownWinText: w => (w == null ? '—' : Math.round(w * 100) + '%'),
     BOARD_THEMES: { classic: theme }, boardThemeKey: 'classic', skinPool: () => ({ ready: false }) };
   vm.createContext(sb);
   vm.runInContext(grab('anPaintStoneBody', appSrc) + '\n' + grab('anDrawVariation', appSrc), sb);
@@ -74,11 +75,11 @@ console.log('=== 1b. 悬停绘制运行时（假 canvas ctx 实跑）===');
   try { sb.anDrawVariation(ctx, px, py, cell, [{x:7,y:7},{x:7,y:8},{x:8,y:8}], 0, 0.95); }
   catch (e) { threw = true; }
   check('anDrawVariation 实跑不抛错', !threw);
-  check('首点写落子方胜率 95%', calls.some(c => c === 'fillText:95%'));
+  check('首点写黑方胜率 95%', calls.some(c => c === 'fillText:95%'));
   check('后续手写序号 2、3', calls.some(c => c === 'fillText:2') && calls.some(c => c === 'fillText:3'));
   calls = [];
   try { sb.anDrawVariation(ctx, px, py, cell, [{x:9,y:9},{x:8,y:9}], 1, 0.05); } catch (e) { threw = true; }
-  check('白先首点写 5%', calls.some(c => c === 'fillText:5%'));
+  check('白先（baseLen=1）首点写黑方胜率 5%', calls.some(c => c === 'fillText:5%'));
   // 悬停命中判定实跑
   const sb2 = { N: 15, anCands: [{ win:.9, pv:[{x:7,y:7}] }, { win:.1, pv:[{x:9,y:9}] }], anScanPoints: [],
     anMode: 'analysis', anHover: null, anHoverCand: -1, anHoverScan: null, anCandCount: () => 6 };

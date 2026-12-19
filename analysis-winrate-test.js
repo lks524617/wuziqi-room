@@ -69,16 +69,17 @@ console.log('\n=== 2) 视角标注与开局提示 ===');
   check('anSideName: 奇数手=轮白', ctxWith(3).anSideName() === '白');
   check('anIsOpening: 0~2 手算开局', ctxWith(0).anIsOpening() && ctxWith(2).anIsOpening());
   check('anIsOpening: 3 手起不算开局', !ctxWith(3).anIsOpening());
-  check('评估卡动态标注落子方视角（第N手·X方视角）', /anMoverLabel\(\)/.test(app));
-  check('评估卡分数走 anViewScore（不再直接显示原始 eval）',
-    /an-eval-score[\s\S]{0,160}anViewScore\(anStats\.eval\)/.test(app));
+  check('评估卡标注黑方绝对胜率（不再落子方视角）', /黑方绝对胜率/.test(app));
+  check('评估卡分数走 anScoreBlack（黑方口径）',
+    /inFocus \? anFocusBlackScore\(anStats\.eval, anFocus\) : anScoreBlack\(anStats\.eval\)/.test(app));
   check('开局提示文案存在', /开局先手趋势，非真实胜负概率/.test(app));
 }
 
-console.log('\n=== 3) 棋盘候选圈含义声明 ===');
+console.log('\n=== 3) 棋盘候选圈含义声明（黑方口径）===');
 {
-  check('棋盘提示声明圈内=轮到方落在这里的胜率', /圈内数字=轮到方落在这里的胜率/.test(html));
-  check('分析路线标注轮到方视角', /轮到方视角 · 点选候选/.test(html));
+  check('棋盘提示声明圈内=黑方绝对胜率', /圈内数字=黑方绝对胜率/.test(html));
+  check('分析路线标注黑方绝对胜率', /id="an-cand-meta">黑方绝对胜率/.test(html));
+  check('候选显示函数内部翻黑方', /function anShownWinText\(w\) \{ return anWinText\(w\); \}/.test(app));
 }
 
 console.log('\n=== 4) 引擎原始口径实测数据（行棋方视角）===');
