@@ -646,6 +646,8 @@ button{cursor:pointer}
 
 /* 职业棋谱库 */
 .lib-source{font-size:11px;color:var(--muted);white-space:nowrap}
+.lib-retry{border:none;background:none;color:var(--amber-dark);font:inherit;font-weight:700;cursor:pointer;padding:0 2px;text-decoration:underline;text-underline-offset:2px}
+.lib-retry:hover{color:var(--amber)}
 .lib-filters{display:grid;grid-template-columns:1.5fr 1fr 1fr 1fr 1fr auto auto;gap:10px;align-items:end;background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:14px}
 .lib-filters label{font-size:12px;color:var(--ink-2);display:flex;flex-direction:column;gap:6px;min-width:0}
 .lib-filters input,.lib-filters select{border:1px solid var(--line);border-radius:9px;padding:8px 10px;background:#fff;color:var(--ink);outline:none;font-size:12px;min-width:0;width:100%}

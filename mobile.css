@@ -143,6 +143,7 @@ html.is-mobile .page-head p{color:var(--m-muted);font-size:12px;line-height:1.7}
 html.is-mobile .page-head>div{min-width:0;width:100%}
 html.is-mobile .page-head>.ghost-btn,html.is-mobile .page-head>button{align-self:flex-start}
 html.is-mobile .lib-source{white-space:normal;color:var(--m-muted);font-size:11px}
+html.is-mobile .lib-retry{color:var(--m-gold)}
 
 /* ---------- 首页 ---------- */
 html.is-mobile .hero{

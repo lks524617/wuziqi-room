@@ -7,7 +7,7 @@
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261220-2105';
+  const QJ_BUILD = '20261220-2155';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -161,6 +161,7 @@
   let authUser = null, lastRecordKey = '', recordPendingKey = '', recordRetries = {};
   let recordsTab = 'online', localRecords = [], localRecordKey = '', renderedRecords = [], replayState = null;
   let renjuLib = null, renjuLibFiltered = [], renjuLibLimit = 40;
+  let libLoaderWorker = null, libLoadPromise = null;
   let pendingCandidates = [], hover = null, timerHandle = null, toastTimer = null;
   let localTimerConfig = null; // 本地对战计时设置，独立于房间配置，保存在本设备
   let soundOn = localStorage.getItem('qj_sound') !== '0';
@@ -4910,26 +4911,112 @@
     if (!cn) { const p = k.split(/\s+/); if (p.length === 2) cn = LIB_CN_ALIAS[p[1] + ' ' + p[0]] || ''; }
     return libS2T(cn).toLowerCase().includes(q);
   }
-  async function initLibrary() {
+  function setLibStatusText(text) {
     const src = $('#lib-source');
-    if (renjuLib) { fillLibraryFilters(); applyLibraryFilter(); return; }
-    if (src) src.textContent = '正在加载棋谱库…';
-    try {
-      // 托管对静态资源做分享码校验：不带 sharecode 会拿到 HTML 外壳或 403。
-      let shareCode = '';
-      try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
-      const res = await fetch('renju-library.json' + (shareCode ? '?sharecode=' + encodeURIComponent(shareCode) : ''));
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      // 68MB 的 JSON.parse 会把主线程卡死好几秒，先让「正在加载」画出来。
-      await new Promise(r => setTimeout(r, 0));
-      renjuLib = await res.json();
-      if (src) src.textContent = 'RenjuNet 公开棋谱 · ' + renjuLib.games.length.toLocaleString() + ' 局 · 更新于 ' + String(renjuLib.fetchedAt || '').slice(0, 10);
-      fillLibraryFilters(); bindLibraryEvents(); applyLibraryFilter();
-    } catch (e) {
-      if (src) src.textContent = '棋谱库加载失败';
-      const list = $('#lib-list');
-      if (list) list.innerHTML = '<div class="record-empty">棋谱库暂时无法加载：' + esc(e.message || '') + '</div>';
+    if (src) src.textContent = text;
+  }
+  function stopLibWorker() {
+    if (libLoaderWorker) { try { libLoaderWorker.terminate(); } catch (e) {} libLoaderWorker = null; }
+  }
+  function finishLibraryLoad(lib) {
+    if (!lib || !Array.isArray(lib.games) || !lib.games.length) throw new Error('棋谱库数据格式异常');
+    renjuLib = lib;
+    libLoadPromise = null;
+    setLibStatusText('RenjuNet 公开棋谱 · ' + renjuLib.games.length.toLocaleString() + ' 局 · 更新于 ' + String(renjuLib.fetchedAt || '').slice(0, 10));
+    fillLibraryFilters(); bindLibraryEvents(); applyLibraryFilter();
+  }
+  function failLibraryLoad(msg) {
+    stopLibWorker();
+    libLoadPromise = null;
+    const src = $('#lib-source');
+    if (src) {
+      src.innerHTML = '棋谱库加载失败' + (msg ? '：' + esc(msg) : '') +
+        ' · <button type="button" class="lib-retry" id="lib-retry">重试</button>';
+      const btn = $('#lib-retry');
+      if (btn) btn.onclick = () => { initLibrary(true); };
     }
+    const list = $('#lib-list');
+    if (list && !list.children.length) {
+      list.innerHTML = '<div class="record-empty">棋谱库暂时无法加载，请点击上方「重试」再试一次</div>';
+    }
+  }
+  // Worker 不可用时退回主线程加载（主线程解析 68MB 会停顿一两秒，仅作最后兜底）。
+  async function loadLibraryMainFallback(shareCode) {
+    const sc = shareCode ? '?sharecode=' + encodeURIComponent(shareCode) : '';
+    const urls = [
+      'renju-library.json' + sc,
+      'https://raw.githubusercontent.com/lks524617/wuziqi-room/main/renju-library.json'
+    ];
+    let lastErr = null;
+    for (let i = 0; i < urls.length; i++) {
+      try {
+        setLibStatusText(i === 0 ? '正在加载棋谱库…' : '备用线路 · 正在加载棋谱库…');
+        const res = await fetch(urls[i], { credentials: 'omit' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const json = await res.json();
+        if (!json || !Array.isArray(json.games) || !json.games.length) throw new Error('数据格式异常');
+        return json;
+      } catch (e) { lastErr = e; }
+    }
+    throw lastErr || new Error('无法加载');
+  }
+  function initLibrary(force) {
+    if (renjuLib) { fillLibraryFilters(); applyLibraryFilter(); return Promise.resolve(); }
+    if (libLoadPromise && !force) return libLoadPromise;
+    if (force) { stopLibWorker(); libLoadPromise = null; }
+    let shareCode = '';
+    try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
+    setLibStatusText('正在加载棋谱库…');
+    const list = $('#lib-list');
+    if (list) list.innerHTML = '';
+    libLoadPromise = new Promise(resolve => {
+      let settled = false;
+      const done = (fn) => { if (settled) return; settled = true; try { fn(); } catch (e) { console.warn('[library]', e); } resolve(); };
+      let worker = null;
+      try {
+        const url = 'library-worker.js?v=1' + (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : '');
+        worker = new Worker(url);
+        libLoaderWorker = worker;
+      } catch (e) {
+        loadLibraryMainFallback(shareCode).then(lib => done(() => finishLibraryLoad(lib)),
+          err => done(() => failLibraryLoad((err && err.message) || '加载失败')));
+        return;
+      }
+      let keepWorkerForCache = false;
+      worker.onmessage = ev => {
+        const d = (ev && ev.data) || {};
+        if (d.evt === 'cached') {
+          keepWorkerForCache = false;
+          stopLibWorker();
+          return;
+        }
+        if (d.evt === 'status') {
+          setLibStatusText(d.text || (d.phase === 'cache' ? '正在读取本地缓存…' : '正在加载棋谱库…'));
+        } else if (d.evt === 'progress' && d.phase === 'network') {
+          const pct = Math.max(0, Math.min(99, Number(d.pct) || 0));
+          setLibStatusText((d.source && d.source !== 'site' ? '备用线路 · ' : '') + '正在加载棋谱库… ' + pct + '%');
+        } else if (d.evt === 'ready') {
+          const readyFromCache = !!d.fromCache || d.source === 'memory';
+          done(() => finishLibraryLoad(d.lib));
+          if (readyFromCache) stopLibWorker();
+          else {
+            keepWorkerForCache = true;
+            setTimeout(() => { if (keepWorkerForCache) { keepWorkerForCache = false; stopLibWorker(); } }, 15000);
+            keepWorkerForCache = true;
+          }
+        } else if (d.evt === 'error') {
+          done(() => failLibraryLoad(d.message || '加载失败'));
+        }
+      };
+      worker.onerror = () => {
+        if (settled) return;
+        stopLibWorker();
+        loadLibraryMainFallback(shareCode).then(lib => done(() => finishLibraryLoad(lib)),
+          err => done(() => failLibraryLoad((err && err.message) || '加载失败')));
+      };
+      worker.postMessage({ cmd: 'load', shareCode: shareCode });
+    });
+    return libLoadPromise;
   }
   function fillLibraryFilters() {
     const ruleSel = $('#lib-rule');
