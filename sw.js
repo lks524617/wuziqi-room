@@ -12,15 +12,15 @@
  */
 'use strict';
 
-var SW_VERSION = 'wzq-cache-20261220-1715b';
+var SW_VERSION = 'wzq-cache-20261220-1810a';
 var CACHE = 'wzq-static-' + SW_VERSION;
 
 // 首屏核心资源：这些走缓存优先，命中即秒开。URL 带 ?v= 版本号，升级后自动失效。
 var PRECACHE = [
   './',
   './index.html',
-  './styles.css?v=88',
-  './mobile.css?v=57',
+  './styles.css?v=89',
+  './mobile.css?v=58',
   './peerjs.min.js?v=1',
   './peer-cloud.js?v=1',
   './renju-forbidden.js?v=1',
