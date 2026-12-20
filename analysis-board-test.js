@@ -162,7 +162,10 @@ check('多线程引擎失败自动回退单线程', /insightAllowRealWorker = fa
 check('拆棋页线程/哈希按设备自检上限自定义并持久化', /function anFillPerformance/.test(appSrc) && /qj_analysis_threads/.test(appSrc) && /qj_analysis_hash/.test(appSrc));
 check('anOptions 读取用户线程与哈希而非锁死', /anClampThreads\(threadsEl\.value\)/.test(appSrc) && /anClampHash\(hashEl\.value\)/.test(appSrc));
 check('业务命令走 addEventListener，不再被引擎的 self.onmessage 覆盖', /self\.addEventListener\('message', qjWorkerMessage\)/.test(workerSrc));
-check('无限分析拆成 8 秒长段，减少深度重置', /var movetimeMs = infinite \? \(chunked \? 8000 : 0\)/.test(workerSrc));
+const chunkConst = (workerSrc.match(/var AN_CHUNK_MS = (\d+);/) || [])[1];
+check('无限分析拆成短段（≤500ms），落子后能迅速让出事件循环响应新分析', /var movetimeMs = infinite \? \(chunked \? AN_CHUNK_MS : 0\)/.test(workerSrc) && Number(chunkConst) > 0 && Number(chunkConst) <= 500);
+const stopBody = (workerSrc.match(/function analyzeStop\(msg\) \{[\s\S]*?\n\}/) || [''])[0];
+check('单线程 analyzeStop 不再白等 4 秒空闲握手', /if \(ENGINE_MULTI\) \{ anWaitEngineIdle\(4000\); \}/.test(stopBody) && /else \{ anEngineDirty = false; anReleaseEngineIdle\(\); \}/.test(stopBody));
 check('无限分析持续续算直到手动停止', /if \(chunked\) anContinueChunk\(token\)/.test(workerSrc) && /function anContinueChunk\(token\)/.test(workerSrc));
 check('计算分析按钮强制无限，不再按秒自然停止', /const infinite = true;/.test(appSrc));
 check('会话在下发命令前建立（同步 PV 行不丢）', /anSession = \{[\s\S]{0,400}cmd\('YXNBEST '/.test(workerSrc));

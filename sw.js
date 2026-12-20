@@ -12,7 +12,7 @@
  */
 'use strict';
 
-var SW_VERSION = 'wzq-cache-20261220-0940';
+var SW_VERSION = 'wzq-cache-20261220-0950';
 var CACHE = 'wzq-static-' + SW_VERSION;
 
 // 首屏核心资源：这些走缓存优先，命中即秒开。URL 带 ?v= 版本号，升级后自动失效。
@@ -32,7 +32,7 @@ var PRECACHE = [
   './sabaki-assets.js?v=1',
   './renju-search.js?v=3',
   './renju-main-fallback.js?v=2',
-  './app.js?v=271'
+  './app.js?v=272'
 ];
 
 // 大文件/动态文件不缓存：交给各自逻辑处理

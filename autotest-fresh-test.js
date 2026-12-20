@@ -39,11 +39,11 @@ check('自检标题含上次并行探针', /上次并行=/.test(app) && /__qjPar
 check('并行池启动会写 __qjParallelLast', /window\.__qjParallelLast = shards/.test(app));
 
 console.log('\n=== 构建号同步 ===');
-check('version.json build 升到 0940', ver.build === '20261220-0940');
-check('version.json app.js 升到 271', ver.resources['app.js'] === '271');
-check('index.html 引用 app.js?v=271', /app\.js\?v=271/.test(html));
-check('index.html BUILD=0940', /var BUILD = '20261220-0940'/.test(html));
-check('app.js QJ_BUILD=0940', /QJ_BUILD = '20261220-0940'/.test(app));
+check('version.json build 升到 0950', ver.build === '20261220-0950');
+check('version.json app.js 升到 272', ver.resources['app.js'] === '272');
+check('index.html 引用 app.js?v=272', /app\.js\?v=272/.test(html));
+check('index.html BUILD=0950', /var BUILD = '20261220-0950'/.test(html));
+check('app.js QJ_BUILD=0950', /QJ_BUILD = '20261220-0950'/.test(app));
 
 console.log('\n通过 ' + pass + ' 项，失败 ' + fail + ' 项');
 process.exit(fail ? 1 : 0);

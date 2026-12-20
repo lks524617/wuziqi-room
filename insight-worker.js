@@ -52,6 +52,9 @@ var lastWatchdogFired = false; // 本次搜索是否被看门狗 STOP 截断
 // 用户可随时摆子/停手。会话状态只在 analyze 命令下激活，其余命令不受影响。
 var anSession = null; // { token, mode, active, startedAt, lastEmit, movetimeMs }
 var AN_EMIT_MS = 220; // 实时推帧节流间隔
+// 单线程 Rapfi WASM 的 YXNBEST 会同步阻塞 worker 事件循环；无限分析拆成短段，
+// 每段结束后立刻让出事件循环处理落子/停止/新分析命令（旧值 8000ms 导致每下一手要等上好几秒）。
+var AN_CHUNK_MS = 300;
 var anHeartbeat = 0;  // 持续分析心跳定时器：即使引擎迭代慢也定期刷新 stats，让用户看到引擎在动
 // Rapfi 在 thinking 时只认 STOP，其它命令（包括 YXBOARD/YXNBEST）会被直接吞掉。
 // 参考 Meter 实现：每次开新搜索前先 STOP，等引擎吐出被中断搜索的坐标行证明空闲。
@@ -858,13 +861,15 @@ function analyzeStartCore(msg) {
   // 注意：不能用 clampInt(msg.movetimeMs, 200, ...) —— 会把 0（无限）夹成 200ms，
   // 引擎算 200ms 就停，表现为「点了分析引擎根本不动」。0 必须原样保留为无限。
   // 单线程 YXNBEST 会同步阻塞，不能给 TIMEOUT_TURN 1 小时，否则 STOP/摆子/心跳都进不来。
-  // 无限分析改为 8 秒一段连续续算：段内正常推 PV 帧，段间让出事件循环，用户不点停止就一直算。
+  // 无限分析改为 AN_CHUNK_MS（300ms）短段连续续算：段内正常推 PV 帧，段间让出事件循环，
+  // 用户落子/停止/换局面能在一段之内被 worker 收到并立刻开算新局；用户不点停止就一直算。
   // 将来若把 pthread 引擎迁到独立真实 Worker，可切回无限 TIMEOUT_TURN。
   var infinite = !(Number(msg.movetimeMs) > 0);
   var chunked = infinite && !ENGINE_MULTI;
-  var movetimeMs = infinite ? (chunked ? 8000 : 0) : clampInt(msg.movetimeMs, 200, 3600000, 5000);
+  var movetimeMs = infinite ? (chunked ? AN_CHUNK_MS : 0) : clampInt(msg.movetimeMs, 200, 3600000, 5000);
   applyLimits({ cutoff: (infinite && !chunked) ? 'nodes' : 'movetime', movetimeMs: movetimeMs, nodesCap: opts.nodesCap });
   // 必须先置 anSession：YXBOARD/YXNBEST 会在 sendCommand 内同步吐出 PV 行。
+  if (anSession && anSession.active) anStopHeartbeat();
   anSession = { token: token, mode: mode, active: true, infinite: infinite, startedAt: Date.now(), lastEmit: 0, movetimeMs: movetimeMs, board: board, n: n, bestDepth: 0 };
   anStartHeartbeat();
   cmd('YXBLOCKRESET');
@@ -874,10 +879,10 @@ function analyzeStartCore(msg) {
   self.postMessage({ evt: 'analyze-start', token: token, mode: mode });
 }
 
-// 无限分析分段续算：只重发 YXNBEST，绝不清块/重发 YXBOARD。
+// 无限分析分段续算：每段先重发 YXBOARD（校正单线程引擎行棋方），再 YXNBEST，绝不清块。
 // 实测（qj-depth-probe）：清块重发整局面时第二段深度从 2 重新爬到 15，
-// 用户看到的就是「七八秒自动重算」；只重发 YXNBEST 时 TT 保留，
-// 第二段从 2 快速复用后继续爬到 18，算力真正累积。
+// 用户看到的就是「自动重算」；不清块（保留置换表）时深度能快速复用并继续累积；
+// 只发 YXNBEST 不重发 YXBOARD 则会让单线程引擎翻行棋方（详见 v268 修复说明）。
 function anContinueChunk(token) {
   setTimeout(function () {
     if (!anSession || !anSession.active || anSession.token !== token) return;
@@ -889,7 +894,7 @@ function anContinueChunk(token) {
     cmd(anSession.board);
     cmd('YXNBEST ' + anSession.n);
     anContinueChunk(token);
-  }, 40);
+  }, 20);
 }
 function analyzeStop(msg) {
   var tok = msg && msg.token != null ? msg.token : null;
@@ -905,8 +910,11 @@ function analyzeStop(msg) {
   anEmitFrame(true); // 先推最后一帧，保留当前最深结果
   anSession.active = false;
   scanToken++;
-  // 不能只发一次 STOP 就把引擎当空闲；下一次 analyze 必须等坐标行确认。
-  anWaitEngineIdle(4000);
+  // 多线程引擎在独立线程里搜索，必须发 STOP 并等坐标行确认空闲；
+  // 单线程 WASM 的 YXNBEST 同步阻塞 worker，能走到这里说明当前段已返回、引擎已空闲，
+  // 再发 STOP 等 4 秒只会白白拖慢「下一手 → 新结果」的响应（旧实现每手多等 4~12 秒）。
+  if (ENGINE_MULTI) { anWaitEngineIdle(4000); }
+  else { anEngineDirty = false; anReleaseEngineIdle(); }
 }
 
 /* ---------------- 拆棋·全盘扫描（YXSEARCHDEFEND） ----------------
