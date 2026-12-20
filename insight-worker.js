@@ -612,7 +612,9 @@ async function boot(bootOpts) {
       // 捕获引擎实际分配的 TT 大小；分配失败时引擎会打印 "Allocated X KB" 的回退值。
       var am = /Allocated (\d+) KB for transposition table/.exec(line);
       if (am) lastHashAllocKb = parseInt(am[1], 10);
-      var _isCoord = /^\d{1,2},\d{1,2}$/.test(String(line).trim());
+      var _trimLine = String(line).trim();
+      var _isCoord = /^\d{1,2},\d{1,2}$/.test(_trimLine);
+      var _isScanCoord = /^\d{1,2},\d{1,2}(?:\s+\d{1,2},\d{1,2})*$/.test(_trimLine);
       // 拆棋分析：一轮 PV 输出完成时推一帧给主线程（含完整变化图）。
       if (anSession && anSession.active && line.indexOf('INFO PV DONE') === 0) anEmitFrame(false);
       // 空棋盘/定式局面：引擎直接吐坐标后结束，根本没有 PV DONE。
@@ -621,12 +623,8 @@ async function boot(bootOpts) {
       if (anSession && anSession.active && _isCoord) anEmitFrame(!anSession.infinite, true);
       // 扫描：引擎吐最终坐标行即本次 YXSEARCHDEFEND 结束（单线程超时/多线程 STOP 后），
       // 延后一拍收尾，避免在引擎同步回调内重入解析与 postMessage。
-      if (scanJob && !scanJob.done && _isCoord) {
-        scanJob.sawCoord = true;
-        var _stok = scanJob.token;
-        setTimeout(function () {
-          if (scanJob && scanJob.token === _stok && !scanJob.done) finishScan(false);
-        }, 0);
+      if (scanJob && !scanJob.done && (_isScanCoord || _isCoord)) {
+        scanOnCoord(scanJob.token);
       }
       // 被 STOP 中断的搜索最终一定会吐坐标行；这就是 Rapfi 已空闲的确认信号。
       if (anEngineDirty && _isCoord) anReleaseEngineIdle();
@@ -836,11 +834,57 @@ function anStats(cands) {
   return { depth: depth, seldepth: sel, eval: evalTxt, win: win, nodes: nodes, nps: nps, time: time, pv: pv };
 }
 
+function anParseBalance() {
+  // YXBALANCEONE / YXBALANCETWO 与普通搜索共用 INFO PV 0 输出：BESTLINE 的前 1~2 个坐标即平衡点。
+  // 取最后一个完整的 INFO PV 0 轮次；单线程分段搜索/多线程实时迭代都按最新值刷新。
+  var res = null;
+  for (var i = 0; i < lines.length; i++) {
+    if (!/^INFO PV 0$/.test(lines[i])) continue;
+    var cur = { win: null, eval: '', depth: 0, seldepth: 0, nodes: 0, nps: 0, bestline: '' };
+    var j = i + 1;
+    for (; j < lines.length; j++) {
+      var t = lines[j];
+      if (/^INFO PV \d+$/.test(t) || t.indexOf('INFO PV DONE') === 0) break;
+      if (t.indexOf('INFO WINRATE ') === 0) { var w = parseFloat(t.slice(13)); cur.win = isFinite(w) ? Math.max(0, Math.min(1, w)) : null; }
+      else if (t.indexOf('INFO EVAL ') === 0) cur.eval = t.slice(10).trim();
+      else if (t.indexOf('INFO DEPTH ') === 0) cur.depth = parseInt(t.slice(11), 10) || 0;
+      else if (t.indexOf('INFO SELDEPTH ') === 0) cur.seldepth = parseInt(t.slice(13), 10) || 0;
+      else if (t.indexOf('INFO NODES ') === 0) cur.nodes = parseInt(t.slice(11), 10) || 0;
+      else if (t.indexOf('INFO SPEED ') === 0) cur.nps = parseInt(t.slice(11), 10) || 0;
+      else if (t.indexOf('INFO BESTLINE ') === 0) cur.bestline = t.slice(13);
+    }
+    var pv = [], re = /(\d+),(\d+)/g, mm;
+    while ((mm = re.exec(cur.bestline)) !== null) {
+      var bx = parseInt(mm[1], 10), by = parseInt(mm[2], 10);
+      if (bx >= 0 && bx < 15 && by >= 0 && by < 15) pv.push({ x: bx, y: by });
+    }
+    if (pv.length) { cur.pv = pv; cur.best = pv[0]; res = cur; }
+    i = j - 1;
+  }
+  return res;
+}
+
 function anEmitFrame(final, heartbeat) {
   if (!anSession || !anSession.active) return;
   var now = Date.now();
   if (!final && !heartbeat && now - anSession.lastEmit < AN_EMIT_MS) return;
   anSession.lastEmit = now;
+  if (anSession.mode === 'balance') {
+    var bp = anParseBalance();
+    var bc = bp ? [{ idx: 0, win: bp.win, eval: bp.eval, depth: bp.depth, seldepth: bp.seldepth,
+      nodes: bp.nodes, nps: bp.nps, pv: bp.pv, best: bp.best }] : [];
+    var bstats = anStats(bc);
+    if (!bstats.depth && bp) bstats.depth = bp.depth || 0;
+    if (anSession.bestDepth > 0 && bstats.depth < anSession.bestDepth) bstats.depth = anSession.bestDepth;
+    if (bstats.depth > anSession.bestDepth) anSession.bestDepth = bstats.depth;
+    self.postMessage({
+      evt: final ? 'analyze-done' : 'analyze-frame', token: anSession.token,
+      mode: 'balance', stats: bstats, candidates: bc, final: !!final, heartbeat: !!heartbeat,
+      balance: bp ? { x: bp.best.x, y: bp.best.y, win: bp.win, eval: bp.eval, depth: bp.depth } : null,
+      linesLen: lines.length, tail: lines.slice(-3), bootTail: anBootTail, multi: !!ENGINE_MULTI
+    });
+    return;
+  }
   var cands = anFallbackCandidates();
   // 还没收到任何 PV：普通帧不发空内容；但心跳帧要发（带 stats 让面板显示引擎在算），
   // final 帧也要发（STOP 时哪怕没候选也要收尾）。
@@ -914,23 +958,22 @@ function anWaitEngineIdle(ms) {
 // 启动/停止分析。moves 为 [{x,y,color}]，下一手行棋方由调用端在 UI 显示。
 function analyzeStart(msg) {
   anPendingScanMsg = null; // 最新指令优先：排队的扫描作废
-  // 扫描进行中切回普通分析：先发 STOP 让扫描收手，等坐标行确认空闲再开分析。
+  // 扫描进行中切回分析/平衡点：多发 STOP 让扫描收手；多线程需等坐标行确认空闲。
   if (scanJob && !scanJob.done) {
     cancelScanJob();
-    anPendingStartMsg = msg;
-    anWaitEngineIdle(4000);
-    return;
+    if (ENGINE_MULTI) { anPendingStartMsg = msg; anWaitEngineIdle(4000); return; }
+    anEngineDirty = false;
   }
   // 只有引擎确实处于「刚 STOP、尚未确认空闲」状态时才排队握手；
   // 单线程引擎首次启动直接下发命令，避免STOP后等不到坐标行而卡住队列。
-  if (anEngineDirty) { anPendingStartMsg = msg; anWaitEngineIdle(4000); return; }
+  if (ENGINE_MULTI && anEngineDirty) { anPendingStartMsg = msg; anWaitEngineIdle(4000); return; }
   analyzeStartCore(msg);
 }
 function analyzeStartCore(msg) {
   var token = msg.token || ++scanToken;
   scanToken = token;
   if (!booted) { self.postMessage({ evt: 'analyze-fail', token: token, message: '引擎尚未就绪' }); return; }
-  var mode = msg.mode === 'scan' ? 'scan' : 'analysis';
+  var mode = msg.mode === 'scan' ? 'scan' : (msg.mode === 'balance' ? 'balance' : 'analysis');
   var rule = msg.ruleId == null ? 0 : Number(msg.ruleId);
   // 单线程引擎在 boot 时已经完成 START/哈希表分配。这里只切规则和截止条件，
   // 绝不重发 HASH_SIZE + START：那会让浏览器端重新初始化，YXNBEST 长时间无输出。
@@ -941,15 +984,16 @@ function analyzeStartCore(msg) {
     cmd('INFO RULE ' + engineRule);
     cmd('INFO SHOW_DETAIL 2');
   }
-  // 扫描（YXSEARCHDEFEND）会把候选范围临时切到 3；回到普通分析必须恢复用户口径。
-  if (currentCaution !== opts.caution) {
-    currentCaution = opts.caution;
-    cmd('INFO CAUTION_FACTOR ' + opts.caution);
+  // 扫描（YXSEARCHDEFEND）会把候选范围临时切到 3；普通分析/平衡点用用户口径。
+  var wantCaution = mode === 'scan' ? 3 : opts.caution;
+  if (currentCaution !== wantCaution) {
+    currentCaution = wantCaution;
+    cmd('INFO CAUTION_FACTOR ' + wantCaution);
   }
   anBootTail = lines.slice(-6);
   clearLines();
-  // 分析用 NBEST 多候选；扫描用更大的候选集逐点评估。
-  var n = clampInt(msg.count, 1, 20, mode === 'scan' ? 12 : 5);
+  // 分析用 NBEST 多候选；平衡点只需 PV0 的前几个坐标。
+  var n = mode === 'analysis' ? clampInt(msg.count, 1, 20, 5) : 1;
   var board = 'YXBOARD';
   var moves = msg.moves || [];
   for (var j = 0; j < moves.length; j++) {
@@ -968,15 +1012,18 @@ function analyzeStartCore(msg) {
   // 将来若把 pthread 引擎迁到独立真实 Worker，可切回无限 TIMEOUT_TURN。
   var infinite = !(Number(msg.movetimeMs) > 0);
   var chunked = infinite && !ENGINE_MULTI;
-  var movetimeMs = infinite ? (chunked ? AN_CHUNK_MS : 0) : clampInt(msg.movetimeMs, 200, 3600000, 5000);
+  // 平衡点单线程分段给 450ms，避免 300ms 段太浅时连第一个 PV 都未成形。
+  var chunkMs = mode === 'balance' ? 450 : AN_CHUNK_MS;
+  var movetimeMs = infinite ? (chunked ? chunkMs : 0) : clampInt(msg.movetimeMs, 200, 3600000, 5000);
   applyLimits({ cutoff: (infinite && !chunked) ? 'nodes' : 'movetime', movetimeMs: movetimeMs, nodesCap: opts.nodesCap });
-  // 必须先置 anSession：YXBOARD/YXNBEST 会在 sendCommand 内同步吐出 PV 行。
+  // 必须先置 anSession：YBALANCE / YXNBEST 会在 sendCommand 内同步吐出 PV 行。
   if (anSession && anSession.active) anStopHeartbeat();
-  anSession = { token: token, mode: mode, active: true, infinite: infinite, startedAt: Date.now(), lastEmit: 0, movetimeMs: movetimeMs, board: board, n: n, bestDepth: 0 };
+  var searchCmd = mode === 'balance' ? 'YXBALANCEONE 0' : ('YXNBEST ' + n);
+  anSession = { token: token, mode: mode, active: true, infinite: infinite, startedAt: Date.now(), lastEmit: 0, movetimeMs: movetimeMs, board: board, n: n, searchCmd: searchCmd, bestDepth: 0 };
   anStartHeartbeat();
   cmd('YXBLOCKRESET');
   cmd(board);
-  cmd('YXNBEST ' + n);
+  cmd(searchCmd);
   if (chunked) anContinueChunk(token);
   self.postMessage({ evt: 'analyze-start', token: token, mode: mode });
 }
@@ -993,8 +1040,10 @@ function anContinueChunk(token) {
     // 下一段 WINRATE/EVAL 整体取反、PV 盘面漂移——界面表现为分析到 8 秒后
     // 黑方胜率从 68% 突然跳成 28%、候选分数由 + 变 -、甚至冒出 -M17 这种荒谬杀棋。
     // 重发 YXBOARD 不重发 YXBLOCKRESET，置换表保留，深度继续累积，视角全程稳定。
+    // 平衡点搜索会改引擎盘面，续算前重发 block reset + 真实盘面；TT 保留。
+    if (anSession.mode === 'balance') cmd('YXBLOCKRESET');
     cmd(anSession.board);
-    cmd('YXNBEST ' + anSession.n);
+    cmd(anSession.searchCmd || ('YXNBEST ' + anSession.n));
     anContinueChunk(token);
   }, 20);
 }
@@ -1004,7 +1053,7 @@ function analyzeStop(msg) {
   if (anPendingStartMsg && (tok == null || anPendingStartMsg.token === tok)) anPendingStartMsg = null;
   if (anPendingScanMsg && (tok == null || anPendingScanMsg.token === tok)) anPendingScanMsg = null;
   if (scanJob && !scanJob.done && (tok == null || scanJob.token === tok)) {
-    finishScan(true);
+    stopScanJob();
     return;
   }
   if (!anSession || !anSession.active) return;
@@ -1026,7 +1075,7 @@ function analyzeStop(msg) {
  * 分配根 PV，每秒可迭代多轮；worker 每 ~220ms 解析最新完整一轮并推帧，
  * 前端扫描圈实时出现、胜率随深度刷新，默认 1.5 秒内整体收敛。
  */
-var scanJob = null;        // { token, done, sawCoord, budget, stopTimer, emitTimer, lastPost }
+var scanJob = null;        // { token, done, stopping, infinite, chunked, sawCoord, budget, stopTimer, emitTimer, chunkTimer, board }
 var anPendingScanMsg = null;
 
 function scanPointsFromLines() {
@@ -1059,42 +1108,97 @@ function finishScan(stopped) {
   job.done = true;
   clearTimeout(job.stopTimer);
   clearInterval(job.emitTimer);
+  clearTimeout(job.chunkTimer);
   scanJob = null;
   var r = scanPointsFromLines();
   self.postMessage({
     evt: 'scanboard-done', token: job.token, points: r.points, depth: r.depth, stopped: !!stopped
   });
-  // 多线程 STOP 后要等最后一行坐标确认引擎空闲，后续 analyze/扫描才不会被吞；
-  // 单线程同步到期已吐过坐标（sawCoord），无需再等。
-  if (!job.sawCoord) {
-    anWaitEngineIdle(3000);
-  }
+  // 多线程被 STOP 打断且未收到坐标行时，补一次空闲握手；单线程分段已同步返回，直接空闲。
+  if (ENGINE_MULTI && !job.sawCoord) anWaitEngineIdle(3000);
 }
 
 function cancelScanJob() {
   var job = scanJob;
   if (!job || job.done) return;
   job.done = true;
+  job.stopping = true;
   clearTimeout(job.stopTimer);
   clearInterval(job.emitTimer);
+  clearTimeout(job.chunkTimer);
   scanJob = null;
-  if (!job.sawCoord) { try { cmd('STOP'); } catch (e) {} }
+  if (ENGINE_MULTI) { try { cmd('STOP'); } catch (e) {} }
+}
+
+function stopScanJob() {
+  var job = scanJob;
+  if (!job || job.done) return;
+  if (job.stopping) return;
+  job.stopping = true;
+  clearInterval(job.emitTimer);
+  clearTimeout(job.chunkTimer);
+  if (ENGINE_MULTI) {
+    try { cmd('STOP'); } catch (e) {}
+    clearTimeout(job.stopTimer);
+    job.stopTimer = setTimeout(function () {
+      if (scanJob === job && !job.done) finishScan(true);
+    }, 2500);
+  } else {
+    clearTimeout(job.stopTimer);
+    job.stopTimer = setTimeout(function () {
+      if (scanJob === job && !job.done) finishScan(true);
+    }, 0);
+  }
+}
+
+function scanIssueChunk(job) {
+  if (!job || scanJob !== job || job.done || job.stopping) return;
+  clearLines();
+  job.sawCoord = false;
+  cmd(job.board);
+  cmd('YXSEARCHDEFEND');
+}
+
+function scanOnCoord(token) {
+  var job = scanJob;
+  if (!job || job.done || job.token !== token) return;
+  job.sawCoord = true;
+  if (job.stopping) {
+    setTimeout(function () { if (scanJob === job && !job.done) finishScan(true); }, 0);
+    return;
+  }
+  if (job.infinite) {
+    // 持续扫描：单线程分段续算（TT 保留）；多线程若自行结束则重开一轮，直到用户停止。
+    if (job.chunked) emitScanProgress(job);
+    clearTimeout(job.chunkTimer);
+    job.chunkTimer = setTimeout(function () {
+      if (!job || scanJob !== job || job.done || job.stopping) return;
+      scanIssueChunk(job);
+    }, job.chunked ? 20 : 50);
+    return;
+  }
+  clearTimeout(job.stopTimer);
+  job.stopTimer = setTimeout(function () { if (scanJob === job && !job.done) finishScan(false); }, 0);
 }
 
 function analyzeScan(msg) {
   var token = msg.token || ++scanToken;
   scanToken = token;
   if (!booted) { self.postMessage({ evt: 'scanboard-fail', token: token, message: '引擎尚未就绪' }); return; }
-  anPendingStartMsg = null; // 最新指令优先：排队的分析作废
+  anPendingStartMsg = null; // 最新指令优先：排队的分析/平衡点作废
   var wasBusy = false;
-  if (scanJob && !scanJob.done) { cancelScanJob(); wasBusy = true; }
+  if (scanJob && !scanJob.done) {
+    cancelScanJob();
+    wasBusy = (wasBusy || ENGINE_MULTI);
+  }
   if (anSession && anSession.active) {
     anStopHeartbeat();
+    anEmitFrame(true);
     anSession.active = false;
-    try { cmd('STOP'); } catch (e) {}
-    wasBusy = true;
+    if (ENGINE_MULTI) { try { cmd('STOP'); } catch (e) {} wasBusy = true; }
+    else { anEngineDirty = false; }
   }
-  if (wasBusy || anEngineDirty) {
+  if (wasBusy || (ENGINE_MULTI && anEngineDirty)) {
     // 引擎还在思考/收尾：排队等它吐坐标确认空闲后再真正下发扫描，避免命令被吞造成「点了没反应」。
     anPendingScanMsg = msg;
     anWaitEngineIdle(4000);
@@ -1120,8 +1224,11 @@ function scanStartCore(msg) {
     currentCaution = 3;
     cmd('INFO CAUTION_FACTOR 3');
   }
-  var budget = clampInt(msg.movetimeMs, 100, 10000, 1200);
-  applyLimits({ cutoff: 'movetime', movetimeMs: budget, nodesCap: 0 });
+  // movetimeMs<=0 表示持续扫描（Meter 同款）：多线程无限跑直到 STOP；单线程每 300ms 续算。
+  var infinite = !(Number(msg.movetimeMs) > 0);
+  var chunked = infinite && !ENGINE_MULTI;
+  var budget = infinite ? (chunked ? AN_CHUNK_MS : 0) : clampInt(msg.movetimeMs, 100, 10000, 1200);
+  applyLimits({ cutoff: (infinite && !chunked) ? 'nodes' : 'movetime', movetimeMs: infinite ? (chunked ? AN_CHUNK_MS : 0) : budget, nodesCap: 0 });
   var moves = msg.moves || [];
   var board = 'YXBOARD';
   for (var j = 0; j < moves.length; j++) {
@@ -1131,21 +1238,22 @@ function scanStartCore(msg) {
   board += ' DONE';
   anBootTail = lines.slice(-6);
   clearLines();
-  scanJob = { token: token, done: false, sawCoord: false, budget: budget, stopTimer: 0, emitTimer: 0 };
+  scanJob = { token: token, done: false, stopping: false, infinite: infinite, chunked: chunked,
+    sawCoord: false, budget: budget, stopTimer: 0, emitTimer: 0, chunkTimer: 0, board: board };
+  // 先推空帧再下发：单线程首段同步返回时，空帧不会覆盖刚算出的 60+ 点。
+  self.postMessage({ evt: 'scanboard-progress', token: token, done: 0, total: 0, points: [], depth: 0 });
   cmd('YXBLOCKRESET');
-  cmd(board);
-  cmd('YXSEARCHDEFEND');
-  // 单线程：上面 cmd 同步阻塞到 TIMEOUT_TURN，期间坐标行已回调（sawCoord=true 且已排定收尾），
-  // 这里只需兜住计时器；多线程：命令异步返回，由定时器推帧并在预算到点 STOP 收尾。
+  scanIssueChunk(scanJob);
   if (!scanJob || scanJob.done) return;
   scanJob.emitTimer = setInterval(function () {
-    if (!scanJob || scanJob.done) return;
-    emitScanProgress(scanJob);
+    if (scanJob && !scanJob.done) emitScanProgress(scanJob);
   }, 220);
-  scanJob.stopTimer = setTimeout(function () {
-    if (scanJob && !scanJob.done) finishScan(false);
-  }, budget + (ENGINE_MULTI ? 30 : 200));
-  self.postMessage({ evt: 'scanboard-progress', token: token, done: 0, total: 0, points: [], depth: 0 });
+  if (!infinite) {
+    scanJob.stopTimer = setTimeout(function () {
+      if (!scanJob || scanJob.done) return;
+      if (ENGINE_MULTI) stopScanJob(); else finishScan(false);
+    }, budget + (ENGINE_MULTI ? 30 : 200));
+  }
 }
 
 // v19 审计修复：把三个时间概念彻底分开——
@@ -2113,7 +2221,8 @@ function handleMessage(msg) {
     anStopHeartbeat(); // 离开页面/全局停止时一并清掉持续分析心跳
     scanToken++;
     scanInflightKey = ''; // 允许之后用新 token 从断点续算
-    cmd('STOP'); anWaitEngineIdle(4000); // STOP 后必须等空闲确认，否则下一次 analyze 会被吞
+    if (ENGINE_MULTI) { cmd('STOP'); anWaitEngineIdle(4000); }
+    else { anEngineDirty = false; try { cmd('STOP'); } catch (e) {} }
     return;
   }
 }

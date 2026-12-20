@@ -7,7 +7,7 @@
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261220-1715';
+  const QJ_BUILD = '20261220-1830';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -1213,15 +1213,6 @@
         ctx.lineWidth = 2.4; ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.strokeText(pctLabel, x, y);
         ctx.fillText(pctLabel, x, y);
       }
-      // 平衡点：给最接近均势的选点加紫色高亮圈，第二次点「平衡点」即落子
-      if (anBalanceMarks.length) {
-        for (const p of anBalanceMarks) {
-          const x = px(p.x), y = py(p.y);
-          ctx.beginPath(); ctx.arc(x, y, R * .98, 0, Math.PI * 2);
-          ctx.strokeStyle = 'rgba(255,255,255,.92)'; ctx.lineWidth = Math.max(4, cell * .12); ctx.stroke();
-          ctx.strokeStyle = 'rgba(103,74,246,.98)'; ctx.lineWidth = Math.max(2.4, cell * .075); ctx.stroke();
-        }
-      }
     } else if (anCands.length) {
       // 候选点：Meter 同款圆圈——圈内只放「胜率 + 评分」两行，不再叠排名小徽标；
       // 次序改由颜色表示：第 1 选青蓝、第 2 选绿、第 3 选黄绿、第 4 选起同色系逐级变淡。
@@ -1275,6 +1266,28 @@
       // 变化图只在下方「选中变化」卡片里按坐标顺序展示，棋盘上不再标后续手，
       // 否则用户自定义的候选圈之外还会多出一串数字点，画面很乱。
       if (anSelCand >= anCands.length) anSelCand = 0;
+    }
+    // 平衡点：引擎 YXBALANCE 给出的落点，琥珀金双圈高亮；再点「平衡点」即落子
+    if (anBalanceMarks.length) {
+      for (const p of anBalanceMarks) {
+        if (!p || p.x < 0 || p.y < 0) continue;
+        const x = px(p.x), y = py(p.y);
+        ctx.beginPath(); ctx.arc(x, y, R * .98, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(255,253,246,.96)'; ctx.lineWidth = Math.max(4.4, cell * .13); ctx.stroke();
+        ctx.strokeStyle = 'rgba(185,119,46,.98)'; ctx.lineWidth = Math.max(2.6, cell * .078); ctx.stroke();
+        // 中心小菱形提示落点
+        ctx.beginPath(); ctx.arc(x, y, Math.max(2.2, cell * .085), 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(185,119,46,.95)'; ctx.fill();
+        if (p.win !== null && p.win !== undefined && isFinite(Number(p.win))) {
+          const lbl = Math.round(Number(p.win) * 100) + '%';
+          ctx.font = '800 ' + Math.max(9, cell * .22) + 'px system-ui';
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.lineWidth = Math.max(2.6, cell * .08); ctx.strokeStyle = 'rgba(255,253,246,.94)';
+          ctx.strokeText(lbl, x, y + R + cell * .34);
+          ctx.fillStyle = '#7a4a14';
+          ctx.fillText(lbl, x, y + R + cell * .34);
+        }
+      }
     }
     // ===== Lizzie 式悬停变化：悬停到某个候选/空点时，在盘上叠加它的后续变化序列 =====
     // 数据完全复用引擎已算好的 anCands[i].pv，不额外发引擎请求，绝无并发竞态。
@@ -1360,15 +1373,20 @@
     if (st) {
       let txt;
       if (anRunning) {
-        if (anMode === 'scan') txt = anBalanceOn ? '平衡点计算中…' : '扫描中…';
+        if (anMode === 'scan') txt = '扫描中 · 持续加深（再点「扫描」停止）…';
+        else if (anMode === 'balance') txt = anBalanceMarks.length
+          ? ('平衡点搜索中 · ' + G.coord(anBalanceMarks[0].x, anBalanceMarks[0].y) + (anBalanceMarks[0].depth ? ' · 深度 ' + anBalanceMarks[0].depth : '') + '（持续修正）')
+          : '平衡点搜索中…';
         else if (anMode === 'focus') txt = '单点深算中 · 算力集中一点…';
         else if (anMode === 'playone') txt = (anAiB || anAiW) ? 'AI 思考中…' : '计算一手中…';
         else txt = '分析中…';
       } else {
         txt = anBalanceMarks.length
           ? ('平衡点：' + G.coord(anBalanceMarks[0].x, anBalanceMarks[0].y) + ' · 再点「平衡点」落子')
-          : (anFocus ? '单点深算已停 · 焦点线保留（落子/重开即退出）'
-            : (insightBooted ? '引擎就绪 · 可分析' : (insightBootFailed ? '引擎加载失败' : '引擎待命 · 按需加载')));
+          : ((anMode === 'scan' && anScanPoints.length)
+            ? ('扫描已停止 · 保留 ' + anScanPoints.length + ' 个点')
+            : (anFocus ? '单点深算已停 · 焦点线保留（落子/重开即退出）'
+              : (insightBooted ? '引擎就绪 · 可分析' : (insightBootFailed ? '引擎加载失败' : '引擎待命 · 按需加载'))));
       }
       st.textContent = txt;
       st.classList.toggle('is-running', anRunning);
@@ -1378,8 +1396,20 @@
     if (undo) undo.disabled = anMoves.length === 0;
     if (redo) redo.disabled = anRedo.length === 0;
     const analyzeBtn = $('#an-analyze'), stopBtn = $('#an-stop');
-    if (analyzeBtn) analyzeBtn.disabled = anRunning;
+    if (analyzeBtn) {
+      const analyzing = anRunning && (anMode === 'analysis' || anMode === 'focus' || anMode === 'playone');
+      analyzeBtn.disabled = anRunning && anMode === 'analysis';
+      analyzeBtn.classList.toggle('is-on', analyzing);
+      analyzeBtn.setAttribute('aria-pressed', analyzing ? 'true' : 'false');
+    }
     if (stopBtn) stopBtn.disabled = !anRunning;
+    const scanBtn = $('#an-scan');
+    if (scanBtn) {
+      const scanning = anRunning && anMode === 'scan';
+      scanBtn.classList.toggle('is-on', scanning);
+      scanBtn.setAttribute('aria-pressed', scanning ? 'true' : 'false');
+      scanBtn.title = scanning ? '扫描分析持续加深中，再点停止（结果保留）' : '持续扫描全盘候选点胜率，再点停止';
+    }
     const aiB = $('#an-ai-b'), aiW = $('#an-ai-w');
     if (aiB) { aiB.classList.toggle('is-on', anAiB); aiB.setAttribute('aria-pressed', anAiB ? 'true' : 'false'); }
     if (aiW) { aiW.classList.toggle('is-on', anAiW); aiW.setAttribute('aria-pressed', anAiW ? 'true' : 'false'); }
@@ -1388,7 +1418,7 @@
       const on = anBalanceOn || anBalanceMarks.length > 0;
       balBtn.classList.toggle('is-on', on);
       balBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
-      balBtn.title = anBalanceMarks.length ? '再点一次在平衡点落子' : '寻找当前局面最接近均势的选点';
+      balBtn.title = anBalanceMarks.length ? '再点一次在平衡点落子' : (anRunning && anMode === 'balance' ? '平衡点搜索中，再点取消' : '用引擎 YXBALANCE 搜索平衡点');
     }
     const countNum = $('#an-count-num');
     if (countNum) countNum.textContent = String(anCandCount());
@@ -1446,10 +1476,24 @@
     const meta = $('#an-cand-meta');
     if (meta) meta.textContent = anFocus
       ? (anToMoveName() + '方胜率 · 单点深算 ' + G.coord(anFocus.x, anFocus.y) + ' · 假设落子，不进棋谱')
-      : (anMode === 'scan' && anScanPoints.length
-        ? '扫描：每点=轮到方下在此处的胜率 · 点行落子'
-        : '点选路线在棋盘预览变化 · 滚轮展开悬停变化');
-    if (anMode === 'scan' && anScanPoints.length) {
+      : (anMode === 'balance'
+        ? '平衡点：引擎持续搜索 · 再点「平衡点」落子'
+        : (anMode === 'scan' && anScanPoints.length
+          ? '扫描：每点=轮到方下在此处的胜率 · 持续加深中 · 点行落子'
+          : '点选路线在棋盘预览变化 · 滚轮展开悬停变化'));
+    if (anMode === 'balance') {
+      if (anBalanceMarks.length) {
+        const p = anBalanceMarks[0];
+        const pct = anShownWinText(p.win);
+        const sc = anShownScore(p.eval) || '';
+        box.innerHTML = '<button type="button" class="an-route-row is-sel is-bal" data-bal="1">'
+          + '<span class="an-route-rank" style="background:#b9772e;color:#fff">1</span>'
+          + '<span class="an-route-moves"><span class="an-route-mv">' + G.coord(p.x, p.y) + '</span><span class="an-route-tag">平衡点</span>' + (p.depth ? '<span class="an-route-tag">深度 ' + p.depth + '</span>' : '') + '</span>'
+          + '<span class="an-route-ev">' + pct + (sc ? '<i class="an-route-score">' + sc + '</i>' : '') + '</span></button>';
+      } else {
+        box.innerHTML = '<div class="an-empty">' + (anRunning ? '平衡点搜索中，深度增加后自动修正…' : '本局面未找到平衡点') + '</div>';
+      }
+    } else if (anMode === 'scan' && anScanPoints.length) {
       const moverScore = p => {
         if (p.win === null || p.win === undefined || !isFinite(Number(p.win))) return -1;
         return Number(p.win);
@@ -1483,6 +1527,7 @@
     }
     box.querySelectorAll('.an-route-row').forEach(el => {
       el.onclick = (e) => {
+        if (el.dataset.bal === '1') { anToggleBalance(); return; }
         if (el.dataset.idx !== undefined) {
           const idx = +el.dataset.idx;
           anSelCand = idx;
@@ -1567,42 +1612,56 @@
     }
   }
 
-  // ===== 平衡点：扫描当前局面，取最接近 50% 的选点；再点一次落子 =====
-  function anPickBalancePoints() {
-    const occupied = new Set(anMoves.map(m => m.x + ',' + m.y));
-    const cand = anScanPoints.filter(p => p && p.x >= 0 && p.y >= 0 && !occupied.has(p.x + ',' + p.y)
-      && p.win !== null && p.win !== undefined && isFinite(Number(p.win)));
-    if (!cand.length) return [];
-    cand.sort((a, b) => Math.abs(Number(a.win) - 0.5) - Math.abs(Number(b.win) - 0.5) || (Number(b.win) - Number(a.win)));
-    return [cand[0]];
+  // ===== 平衡点：引擎原生 YXBALANCEONE 持续搜索；再点一次落子 =====
+  function anStartBalance() {
+    anCancelAiTimer();
+    anPinCand = -1; anPinStep = 0;
+    anEnsureEngineThen(() => {
+      if (!insightWorker || !insightBooted) return;
+      anStopAnalysis();
+      if (!anMoves.length) {
+        try { toast('空盘没有平衡点，请先落一手'); } catch (e) {}
+        anRunning = false; anBalanceOn = false; anBalanceMarks = [];
+        anMode = 'analysis'; anRender(); renderAnPV();
+        return;
+      }
+      anMode = 'balance'; anRunning = true; anBalanceOn = true;
+      anBalanceMarks = []; anScanPoints = []; anCands = []; anStats = null; anSelCand = 0;
+      anToken = ++insightToken;
+      try {
+        insightWorker.postMessage({
+          cmd: 'analyze', token: anToken, mode: 'balance', moves: anMoves,
+          ruleId: anRuleId(), options: anOptions(), count: 1, movetimeMs: 0
+        });
+      } catch (e) { anRunning = false; anBalanceOn = false; }
+      anRender(); renderAnPV();
+    });
   }
   function anToggleBalance() {
     if (anBalanceMarks.length) {
       const p = anBalanceMarks[0];
+      anCancelAiTimer();
+      anStopAnalysis();
+      anBalanceOn = false; anBalanceMarks = []; anRunning = false;
       const onBoard = anBoard();
-      anBalanceOn = false;
-      anBalanceMarks = [];
       if (p && onBoard[p.y * N + p.x] === G.E) {
         try { toast('已在平衡点落子 ' + G.coord(p.x, p.y)); } catch (e) {}
         anPlace(p.x, p.y);
       } else {
-        anRender();
+        anMode = 'analysis'; anRender(); renderAnPV();
       }
       return;
     }
-    if (anRunning && anMode === 'scan' && anBalanceOn) {
+    if (anRunning && anMode === 'balance') {
       anCancelAiTimer();
       anStopAnalysis();
-      anBalanceOn = false; anBalanceMarks = [];
-      anRender();
+      anBalanceOn = false; anBalanceMarks = []; anMode = 'analysis';
+      anRender(); renderAnPV();
       try { toast('已取消平衡点计算'); } catch (e) {}
       return;
     }
     if (!anMoves.length) { try { toast('空盘没有平衡点，请先落一手'); } catch (e) {} return; }
-    anCancelAiTimer();
-    anBalanceOn = true; anBalanceMarks = [];
-    anStartScan(true);
-    try { toast('平衡点计算中…'); } catch (e) {}
+    anStartBalance();
   }
 
   // ===== 局面变换：旋转 / 翻转 / 对角 / 逐格平移 =====
@@ -1779,35 +1838,39 @@
       anRender(); renderAnPV();
     });
   }
-  function anStartScan(fromBalance) {
+  function anStartScan() {
     anCancelAiTimer();
-    if (fromBalance) { anBalanceOn = true; anBalanceMarks = []; }
-    else { anBalanceOn = false; anBalanceMarks = []; }
     anPinCand = -1; anPinStep = 0;
     anEnsureEngineThen(() => {
       if (!insightWorker || !insightBooted) return;
-      // 正在持续分析/上一轮扫描时先收手并让引擎确认空闲，否则扫描命令会被引擎吞掉，
-      // 表现就是「点了扫描半天没反应」。旧实现没有这一步。
-      const keepBalance = anBalanceOn;
       anStopAnalysis();
-      // 空棋盘不再自动落天元：没有已落棋子就没有「待分析的上一手」，扫描直接提示先落子。
+      // 空棋盘没有待分析的「上一手」，扫描直接提示先落子。
       if (!anMoves.length) {
         try { toast('棋盘还是空的：先落一手，再扫描其余点位的胜率'); } catch (e) {}
-        anRunning = false; anBalanceOn = false; anBalanceMarks = []; anRender();
+        anRunning = false; anBalanceOn = false; anBalanceMarks = [];
+        anMode = 'analysis'; anRender(); renderAnPV();
         return;
       }
       anMode = 'scan'; anRunning = true; anScanPoints = []; anCands = []; anStats = null; anSelCand = 0;
-      anBalanceOn = !!keepBalance; anBalanceMarks = [];
+      anBalanceOn = false; anBalanceMarks = [];
       anToken = ++insightToken;
-      const raw = clampNum($('#an-budget').value, 0.2, 600, 5) * 1000;
-      // 全盘扫描是单次 YXSEARCHDEFEND 多候选搜索：默认 1.5 秒足够全部候选点收敛；
-      // 过短（用户填 0.2s）也要给 0.6s 保底，避免只出浅层一帧。
-      const budget = Math.max(600, Math.min(1500, raw));
       try {
-        insightWorker.postMessage({ cmd: 'analyze-scan', token: anToken, moves: anMoves, ruleId: anRuleId(), options: anOptions(), movetimeMs: budget });
+        // movetimeMs=0：持续扫描，直到用户再点「扫描」/「停止」/改局面（Meter 同款）
+        insightWorker.postMessage({ cmd: 'analyze-scan', token: anToken, moves: anMoves, ruleId: anRuleId(), options: anOptions(), movetimeMs: 0 });
       } catch (e) { anRunning = false; }
       anRender(); renderAnPV();
     });
+  }
+  function anToggleScan() {
+    if (anRunning && anMode === 'scan') {
+      anCancelAiTimer();
+      anStopAnalysis();
+      anBalanceOn = false; anBalanceMarks = [];
+      anRender(); renderAnPV();
+      try { toast('扫描已停止，结果保留'); } catch (e) {}
+      return;
+    }
+    anStartScan();
   }
   function anPlayOne(auto) {
     anCancelAiTimer();
@@ -2161,20 +2224,25 @@
     }
     if (m.evt === 'scanboard-done') {
       if (anMode === 'scan') {
-        if (Array.isArray(m.points)) anScanPoints = anNormalizeScanPoints(m.points);
+        if (Array.isArray(m.points) && m.points.length) anScanPoints = anNormalizeScanPoints(m.points);
         anRunning = false;
-        if (anBalanceOn) {
-          const picks = anPickBalancePoints();
-          anBalanceMarks = picks;
-          if (picks.length) {
-            try { toast('平衡点：' + G.coord(picks[0].x, picks[0].y) + ' · 再点「平衡点」落子'); } catch (e) {}
-          } else {
-            anBalanceOn = false; anBalanceMarks = [];
-            try { toast('当前局面没有找到可用的平衡点'); } catch (e) {}
-          }
-        }
         anRender(); renderAnPV();
       }
+      return;
+    }
+    // 平衡点帧：analyze-frame 携带持续更新的 YXBALANCE 落点
+    if (m.mode === 'balance' || anMode === 'balance') {
+      if (anMode !== 'balance') return;
+      anStats = m.stats || anStats;
+      const bc = (m.candidates && m.candidates[0]) || null;
+      const bp = bc && bc.pv && bc.pv[0] ? bc.pv[0] : null;
+      if (bp && bp.x >= 0 && bp.y >= 0 && anBoard()[bp.y * N + bp.x] === G.E) {
+        anBalanceMarks = [{ x: bp.x, y: bp.y, win: bc.win, eval: bc.eval,
+          depth: bc.depth || (anStats && anStats.depth) || 0 }];
+      }
+      const isBalDone = m.evt === 'analyze-done';
+      if (isBalDone) anRunning = false;
+      if (isBalDone) { anRender(); renderAnPV(); } else anThrottledRender();
       return;
     }
     // analyze-frame / analyze-done
@@ -2487,8 +2555,16 @@
     // 这里只保证绑定分析事件时 active 状态是最新的，不再单独 onclick（否则一次点击切两次）。
     syncBoardPrefs();
     bind('an-analyze', anStartAnalyze);
-    bind('an-stop', () => { anCancelAiTimer(); anStopAnalysis(); anRender(); });
-    bind('an-scan', () => anStartScan(false));
+    bind('an-stop', () => {
+      anCancelAiTimer();
+      anStopAnalysis();
+      if (anMode === 'balance') {
+        anBalanceOn = false;
+        if (!anBalanceMarks.length) anMode = 'analysis';
+      }
+      anRender(); renderAnPV();
+    });
+    bind('an-scan', anToggleScan);
     bind('an-play-one', () => anPlayOne(false));
     bind('an-ai-b', () => anToggleAi('b'));
     bind('an-ai-w', () => anToggleAi('w'));
@@ -6194,7 +6270,7 @@
     let shareCode = '';
     try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
     const engineBase = new URL('engine/', location.href).href;
-    const scriptUrl = new URL('insight-worker.js?v=76' + (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : ''), location.href).href;
+    const scriptUrl = new URL('insight-worker.js?v=77' + (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : ''), location.href).href;
     const bootSrc = [
       'self.__QJ_ENGINE_BASE__ = ' + JSON.stringify(engineBase) + ';',
       'self.__QJ_SHARECODE__ = ' + JSON.stringify(shareCode) + ';',
@@ -6342,7 +6418,7 @@
     var shareCode = '';
     try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
     // 重建时带 cache-buster（时间戳 + 重试次数），绕过损坏的缓存响应。
-    var scriptUrl = new URL('insight-worker.js?v=76' +
+    var scriptUrl = new URL('insight-worker.js?v=77' +
       (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : '') +
       (insightWorkerRetries > 0 ? '&r=' + Date.now() + '_' + insightWorkerRetries : ''), location.href).href;
     // 分析线程脚本候选源：GitHub Pages 原站 + jsDelivr 镜像并行竞速。
@@ -6353,7 +6429,7 @@
       var ghM = /^([^.]+)\.github\.io$/i.exec(locU.hostname || '');
       var ghParts = (locU.pathname || '').split('/').filter(Boolean);
       if (ghM && ghParts.length) {
-        var cdnBase = 'https://cdn.jsdelivr.net/gh/' + ghM[1] + '/' + ghParts[0] + '@main/insight-worker.js?v=76';
+        var cdnBase = 'https://cdn.jsdelivr.net/gh/' + ghM[1] + '/' + ghParts[0] + '@main/insight-worker.js?v=77';
         if (insightWorkerRetries > 0) cdnBase += '&r=' + Date.now() + '_' + insightWorkerRetries;
         workerScriptUrls.push(cdnBase);
         workerScriptUrls.push(cdnBase.replace('//cdn.jsdelivr.net/', '//fastly.jsdelivr.net/'));

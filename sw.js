@@ -12,15 +12,15 @@
  */
 'use strict';
 
-var SW_VERSION = 'wzq-cache-20261220-1810a';
+var SW_VERSION = 'wzq-cache-20261220-1835a';
 var CACHE = 'wzq-static-' + SW_VERSION;
 
 // 首屏核心资源：这些走缓存优先，命中即秒开。URL 带 ?v= 版本号，升级后自动失效。
 var PRECACHE = [
   './',
   './index.html',
-  './styles.css?v=89',
-  './mobile.css?v=58',
+  './styles.css?v=90',
+  './mobile.css?v=59',
   './peerjs.min.js?v=1',
   './peer-cloud.js?v=1',
   './renju-forbidden.js?v=1',
@@ -33,8 +33,8 @@ var PRECACHE = [
   './renju-search.js?v=3',
   './renju-search-worker.js?v=2',
   './renju-main-fallback.js?v=2',
-  './app.js?v=275',
-  './insight-worker.js?v=76'
+  './app.js?v=276',
+  './insight-worker.js?v=77'
 ];
 
 // 大文件/动态文件不缓存：交给各自逻辑处理
