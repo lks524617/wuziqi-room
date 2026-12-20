@@ -898,12 +898,12 @@
 <!-- app.js 多源异步加载：GitHub Pages 在国内拉 600KB 大文件常卡几分钟（整页同步脚本阻塞解析会白屏）。
      改为并发超时竞速 jsDelivr 固定 commit 镜像，失败自动回退 Pages；加载成功后立即执行，不阻塞首屏渲染。 -->
 <script>
-window.QJ_APP_VERSION = '282';
+window.QJ_APP_VERSION = '283';
 (function () {
-  var sha = '09562c9a9b8fbdcbd5c72eb4896eb2df3668e48a';
+  var sha = '32429a3d797e08a0ff3d00db39e5dd1bb3bb503f';
   var cb = Date.now();
-  var local = './app.js?v=282';
-  // 已被 Service Worker 接管时，本地 ./app.js?v=282 就是 SW 预缓存命中（毫秒级），
+  var local = './app.js?v=283';
+  // 已被 Service Worker 接管时，本地 ./app.js?v=283 就是 SW 预缓存命中（毫秒级），
   // 优先走本地，避免每次打开都先等 jsDelivr 固定 commit 镜像超时；SW 未接管才走 CDN 优先。
   var hasSwCtrl = false;
   try { hasSwCtrl = !!(navigator.serviceWorker && navigator.serviceWorker.controller); } catch (e) {}
@@ -939,7 +939,7 @@ window.QJ_APP_VERSION = '282';
     }).then(function (code) {
       clearTimeout(timer);
       if (done) return;
-      if (code.indexOf("QJ_BUILD = '20261220-2155'") < 0) throw new Error('脚本版本不符');
+      if (code.indexOf("QJ_BUILD = '20261220-2225'") < 0) throw new Error('脚本版本不符');
       done = true;
       window.__QJ_APP_LOADED = true;
       try { (0, eval)(code + '\n//# sourceURL=' + url); }
@@ -970,7 +970,7 @@ window.QJ_APP_VERSION = '282';
 /* 构建号自检：页面若跑的是旧缓存（HTML/JS 未更新），自动刷新一次拿到新版本。
    三处必须一致：本脚本 BUILD、app.js 的 QJ_BUILD、version.json 的 build。 */
 (function () {
-  var BUILD = '20261220-2155';
+  var BUILD = '20261220-2225';
   var KEY = 'qj_build_reload';
   // 全局强制更新入口：任何页面都能调用。刷新前把已分析好的洞察结果落盘，
   // 结果缓存跨构建号有效（键里只有评级协议+设置+棋谱，不含 BUILD），刷新后秒开恢复。
