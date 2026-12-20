@@ -7,7 +7,7 @@
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261220-2045';
+  const QJ_BUILD = '20261220-2105';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -6678,7 +6678,7 @@
     let shareCode = '';
     try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
     const engineBase = new URL('engine/', location.href).href;
-    const scriptUrl = new URL('insight-worker.js?v=80' + (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : ''), location.href).href;
+    const scriptUrl = new URL('insight-worker.js?v=81' + (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : ''), location.href).href;
     const bootSrc = [
       'self.__QJ_ENGINE_BASE__ = ' + JSON.stringify(engineBase) + ';',
       'self.__QJ_SHARECODE__ = ' + JSON.stringify(shareCode) + ';',
@@ -6826,7 +6826,7 @@
     var shareCode = '';
     try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
     // 重建时带 cache-buster（时间戳 + 重试次数），绕过损坏的缓存响应。
-    var scriptUrl = new URL('insight-worker.js?v=80' +
+    var scriptUrl = new URL('insight-worker.js?v=81' +
       (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : '') +
       (insightWorkerRetries > 0 ? '&r=' + Date.now() + '_' + insightWorkerRetries : ''), location.href).href;
     // 分析线程脚本候选源：GitHub Pages 原站 + jsDelivr 镜像并行竞速。
@@ -6837,7 +6837,7 @@
       var ghM = /^([^.]+)\.github\.io$/i.exec(locU.hostname || '');
       var ghParts = (locU.pathname || '').split('/').filter(Boolean);
       if (ghM && ghParts.length) {
-        var cdnBase = 'https://cdn.jsdelivr.net/gh/' + ghM[1] + '/' + ghParts[0] + '@main/insight-worker.js?v=80';
+        var cdnBase = 'https://cdn.jsdelivr.net/gh/' + ghM[1] + '/' + ghParts[0] + '@main/insight-worker.js?v=81';
         if (insightWorkerRetries > 0) cdnBase += '&r=' + Date.now() + '_' + insightWorkerRetries;
         workerScriptUrls.push(cdnBase);
         workerScriptUrls.push(cdnBase.replace('//cdn.jsdelivr.net/', '//fastly.jsdelivr.net/'));
@@ -6861,7 +6861,7 @@
     // 直接用注入的真实引擎目录 importScripts 引擎 JS，末尾 isPthread&&Rapfi() 自动接管子线程。
     try {
       var engineBase = new URL('engine/', location.href).href;
-      var workerCodeCacheUrl = new URL('__qj_worker_code__?v=80', location.href).href;
+      var workerCodeCacheUrl = new URL('__qj_worker_code__?v=81', location.href).href;
       bootstrapUrl = scriptUrl;
       var bootSrc = [
         'self.__QJ_ENGINE_BASE__ = ' + JSON.stringify(engineBase) + ';',
@@ -6880,7 +6880,7 @@
         '  function accept(src) {',
         '    if (settled || running) return;',
         '    if (src.indexOf("棋间 · 棋局洞察引擎线程") < 0) throw new Error("响应不是引擎脚本");',
-        '    if (src.indexOf("QJ_WORKER_VERSION = 80") < 0) throw new Error("线程脚本版本不符");',
+        '    if (src.indexOf("QJ_WORKER_VERSION = 81") < 0) throw new Error("线程脚本版本不符");',
         '    running = true;',
         '    try { (0, eval)(src); } catch (err) { running = false; throw err; }',
         '    settled = true;',
@@ -6902,15 +6902,25 @@
         '  }',
         '  function net() {',
         '    urls.forEach(function(u) {',
+        '      var done = false;',
         '      function fail(err) { lastErr = err; if (--pending === 0 && !settled) self.postMessage({ evt: "bootfail", message: "引擎脚本装载失败：" + ((lastErr && lastErr.message) || lastErr) }); }',
-        '      fetch(u, { cache: "no-store" }).then(function(r) {',
+        '      var ctl = (typeof AbortController === "function") ? new AbortController() : null;',
+        '      var timer = setTimeout(function() {',
+        '        if (done) return; done = true;',
+        '        try { ctl && ctl.abort(); } catch (err) {}',
+        '        fail(new Error("请求超时"));',
+        '      }, 6000);',
+        '      fetch(u, { cache: "no-store", signal: ctl ? ctl.signal : undefined }).then(function(r) {',
         '        if (!r.ok) throw new Error("HTTP " + r.status);',
         '        return r.text();',
         '      }).then(function(src) {',
+        '        if (done) return; done = true; clearTimeout(timer);',
         '        if (settled) return;',
-        '        accept(src);',
-        '        saveCode(src);',
-        '      }).catch(fail);',
+        '        try { accept(src); saveCode(src); } catch (err) { fail(err); }',
+        '      }).catch(function(err) {',
+        '        if (done) return; done = true; clearTimeout(timer);',
+        '        fail(err);',
+        '      });',
         '    });',
         '  }',
         '  if (self.caches) {',

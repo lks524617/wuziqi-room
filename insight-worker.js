@@ -4,7 +4,7 @@
  * 与桌面复盘器相互独立：这里使用自己的消息协议与结果结构。
  */
 
-var QJ_WORKER_VERSION = 80;
+var QJ_WORKER_VERSION = 81;
 
 // Emscripten pthread 子工作线程会以 name="em-pthread" 加载本脚本。
 // 此时只需加载引擎脚本，其末尾的 `isPthread && Rapfi()` 会自动接管线程，
@@ -652,6 +652,9 @@ function applyLimits(opts) {
 // 不依赖 importScripts 的脚本 URL）。
 function engineScriptCandidates() {
   var list = [];
+  // 同源放最前：升级自旧版的用户，SW 缓存里通常已有引擎内核，无查询串差异可直接命中（实测 ~20ms），
+  // 避免再绕一圈 CDN；新用户走 SW 的镜像兜底，同时并发竞速下面几个 CDN 源。
+  try { list.push(assetUrl(ENGINE_SCRIPT)); } catch (e) {}
   try {
     var u = new URL(engineDir());
     var m = /^([^.]+)\.github\.io$/i.exec(u.hostname || '');
@@ -663,7 +666,6 @@ function engineScriptCandidates() {
       list.push(base.replace('//cdn.jsdelivr.net/', '//gcore.jsdelivr.net/'));
     }
   } catch (e) {}
-  list.push(assetUrl(ENGINE_SCRIPT));
   return list.filter(function (u, i, a) { return u && a.indexOf(u) === i; });
 }
 // 引擎内核 JS（~50KB）本机缓存：之前每次打开都 fetch(cache:'no-store') 走网络/镜像，
@@ -694,33 +696,45 @@ function loadEngineScript() {
         dbDelete('files', engineScriptCacheKey()).catch(function () {});
       }
     }
-    var i = 0;
-    function tryNext() {
-      if (i >= urls.length) return Promise.reject(new Error('所有下载源均失败'));
-      var url = urls[i++];
-      var ctl = (typeof AbortController === 'function') ? new AbortController() : null;
-      var timer = 0;
-      var to = new Promise(function (_, reject) {
-        timer = setTimeout(function () {
+    // 多源并发竞速：旧实现按顺序每个源等 7 秒，CDN 抖动时会叠加出 28 秒才回退；
+    // 现在同源（常命中 SW 缓存 ~20ms）与各 CDN 同时发出，谁先返回可用脚本就用谁，其余立即中止。
+    return new Promise(function (resolve, reject) {
+      var settled = false, pending = urls.length, lastErr = null, ctrls = [];
+      if (!urls.length) { reject(new Error('所有下载源均失败')); return; }
+      function fail(err) {
+        lastErr = err;
+        if (settled) return;
+        if (--pending <= 0) reject(new Error('所有下载源均失败：' + ((lastErr && lastErr.message) || lastErr)));
+      }
+      urls.forEach(function (url) {
+        var ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+        if (ctl) ctrls.push(ctl);
+        var done = false;
+        var timer = setTimeout(function () {
+          if (done) return; done = true;
           try { ctl && ctl.abort(); } catch (e) {}
-          reject(new Error('请求超时'));
-        }, 7000);
+          fail(new Error('请求超时'));
+        }, 6000);
+        fetch(url, { cache: 'no-store', signal: ctl ? ctl.signal : undefined }).then(function (r) {
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          return r.text();
+        }).then(function (src) {
+          if (done) return; done = true; clearTimeout(timer);
+          if (settled) return;
+          if (!src || src.indexOf('var Rapfi') < 0) { fail(new Error('响应不是引擎脚本')); return; }
+          try {
+            (0, eval)(src);
+          } catch (e) { fail(e); return; }
+          settled = true;
+          for (var k = 0; k < ctrls.length; k++) { try { ctrls[k].abort(); } catch (e) {} }
+          saveCachedEngineScript(src);
+          resolve();
+        }).catch(function (err) {
+          if (done) return; done = true; clearTimeout(timer);
+          fail(err);
+        });
       });
-      var req = fetch(url, { cache: 'no-store', signal: ctl ? ctl.signal : undefined }).then(function (r) {
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        return r.text();
-      });
-      return Promise.race([req, to]).then(function (src) {
-        clearTimeout(timer);
-        if (!src || src.indexOf('var Rapfi') < 0) throw new Error('响应不是引擎脚本');
-        (0, eval)(src);
-        saveCachedEngineScript(src);
-      }).catch(function () {
-        clearTimeout(timer);
-        return tryNext();
-      });
-    }
-    return tryNext();
+    });
   });
 }
 
