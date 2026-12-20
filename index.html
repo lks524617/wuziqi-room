@@ -898,16 +898,21 @@
 <!-- app.js 多源异步加载：GitHub Pages 在国内拉 600KB 大文件常卡几分钟（整页同步脚本阻塞解析会白屏）。
      改为并发超时竞速 jsDelivr 固定 commit 镜像，失败自动回退 Pages；加载成功后立即执行，不阻塞首屏渲染。 -->
 <script>
-window.QJ_APP_VERSION = '279';
+window.QJ_APP_VERSION = '280';
 (function () {
-  var sha = '5c4c4221be785ac227c228bb2359a3abb103db26';
+  var sha = '9ee14a1ebca24061cee2a4fe01d095b2fee95ace';
   var cb = Date.now();
-  var srcs = [
+  var local = './app.js?v=280';
+  // 已被 Service Worker 接管时，本地 ./app.js?v=280 就是 SW 预缓存命中（毫秒级），
+  // 优先走本地，避免每次打开都先等 jsDelivr 固定 commit 镜像超时；SW 未接管才走 CDN 优先。
+  var hasSwCtrl = false;
+  try { hasSwCtrl = !!(navigator.serviceWorker && navigator.serviceWorker.controller); } catch (e) {}
+  var cdnSrcs = [
     'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@' + sha + '/app.js',
     'https://fastly.jsdelivr.net/gh/lks524617/wuziqi-room@' + sha + '/app.js',
-    'https://gcore.jsdelivr.net/gh/lks524617/wuziqi-room@' + sha + '/app.js',
-    './app.js?v=279&cb=' + cb
+    'https://gcore.jsdelivr.net/gh/lks524617/wuziqi-room@' + sha + '/app.js'
   ];
+  var srcs = hasSwCtrl ? [local].concat(cdnSrcs, [local + '&cb=' + cb]) : cdnSrcs.concat([local + '&cb=' + cb]);
   var i = 0, done = false;
   function next() {
     if (done) return;
@@ -923,7 +928,9 @@ window.QJ_APP_VERSION = '279';
     }
     var url = srcs[i++];
     var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-    var timer = setTimeout(function () { try { ctl && ctl.abort(); } catch (e) {} next(); }, i === 1 ? 4500 : 5000);
+    var isLocalClean = url.indexOf('./app.js') === 0 && url.indexOf('cb=') < 0;
+    var waitMs = isLocalClean ? 1800 : (url.indexOf('cb=') >= 0 ? 4500 : 4500);
+    var timer = setTimeout(function () { try { ctl && ctl.abort(); } catch (e) {} next(); }, waitMs);
     var opts = { cache: 'force-cache' };
     if (ctl) opts.signal = ctl.signal;
     fetch(url, opts).then(function (r) {
@@ -932,7 +939,7 @@ window.QJ_APP_VERSION = '279';
     }).then(function (code) {
       clearTimeout(timer);
       if (done) return;
-      if (code.indexOf("QJ_BUILD = '20261220-2018'") < 0) throw new Error('脚本版本不符');
+      if (code.indexOf("QJ_BUILD = '20261220-2045'") < 0) throw new Error('脚本版本不符');
       done = true;
       window.__QJ_APP_LOADED = true;
       try { (0, eval)(code + '\n//# sourceURL=' + url); }
@@ -963,7 +970,7 @@ window.QJ_APP_VERSION = '279';
 /* 构建号自检：页面若跑的是旧缓存（HTML/JS 未更新），自动刷新一次拿到新版本。
    三处必须一致：本脚本 BUILD、app.js 的 QJ_BUILD、version.json 的 build。 */
 (function () {
-  var BUILD = '20261220-2018';
+  var BUILD = '20261220-2045';
   var KEY = 'qj_build_reload';
   // 全局强制更新入口：任何页面都能调用。刷新前把已分析好的洞察结果落盘，
   // 结果缓存跨构建号有效（键里只有评级协议+设置+棋谱，不含 BUILD），刷新后秒开恢复。
@@ -984,6 +991,16 @@ window.QJ_APP_VERSION = '279';
     return m ? m[1] : '';
   }
   function check() {
+    // 强刷参数只在当次导航有效：页面已经跑在目标构建上后从地址栏清掉 _v/_uf，
+    // 避免用户之后从历史记录打开同一个带 _v 的链接时每次都强制走网络慢路径。
+    try {
+      var u0 = new URL(location.href);
+      var v0 = u0.searchParams.get('_v') || '';
+      var dirty = false;
+      if (v0 && window.QJ_BUILD && v0.indexOf(window.QJ_BUILD + '-') === 0) { u0.searchParams.delete('_v'); dirty = true; }
+      if (u0.searchParams.has('_uf')) { u0.searchParams.delete('_uf'); dirty = true; }
+      if (dirty) history.replaceState(null, '', u0.href);
+    } catch (e) {}
     // ★ v26 死锁修复：任何一次版本刷新前都必须过忙碌闸门，首次检查也不能豁免。
     // 过去首次检查（页面加载 1.2s 后）不过闸门直接 location.replace，而 autotest/
     // 用户点开始洞察也在 1.2s 左右启动——整页刷新把刚起头的分析打断，留下
