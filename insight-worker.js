@@ -94,6 +94,19 @@ function assetDownloadUrl(file) {
     return 'https://cdn.jsdelivr.net/gh/' + m[1] + '/' + parts[0] + '@main/engine/' + file;
   } catch (e) { return fallback; }
 }
+// 下载候选源：jsDelivr 主站 + fastly/gcore 镜像 + 原站兜底（去重）。
+// 注意 jsDelivr 单文件上限 20MB：多线程 38MB 权重必须拆成 .p1/.p2/.p3 分发，
+// 否则 jsDelivr 直接 403、只能落到很慢的 GitHub Pages 原站。
+function assetUrlCandidates(file) {
+  var primary = assetDownloadUrl(file);
+  var list = [primary];
+  if (/^https:\/\/cdn\.jsdelivr\.net\//.test(primary)) {
+    list.push(primary.replace('//cdn.jsdelivr.net/', '//fastly.jsdelivr.net/'));
+    list.push(primary.replace('//cdn.jsdelivr.net/', '//gcore.jsdelivr.net/'));
+  }
+  list.push(assetUrl(file));
+  return list.filter(function (u, i, a) { return a.indexOf(u) === i; });
+}
 
 // ---- 引擎资产自动下载 + 本机缓存 + 分块续传 + SHA-256 校验 ----
 // data（完整 mix9svq 权重）与 wasm（多线程版）都在首次使用时下载到设备，
@@ -120,6 +133,13 @@ function chooseEngine(multi) {
     data: {
       file: 'rapfi-multi-simd128.data',
       size: 40265721,
+      // 38MB 权重拆成 3 个 <20MB 分段，才能走 jsDelivr 镜像（单文件上限 20MB）。
+      // 下载后按原顺序拼回并做整文件 SHA-256 校验，与官方包完全一致。
+      parts: [
+        { file: 'rapfi-multi-simd128.data.p1', size: 13500000 },
+        { file: 'rapfi-multi-simd128.data.p2', size: 13500000 },
+        { file: 'rapfi-multi-simd128.data.p3', size: 13265721 }
+      ],
       sha256: '1f5eb161f324d8fa3c020e828bc6f24e20efdde8439bd1c7b34d771f946ed587'
     },
     wasm: {
@@ -229,8 +249,74 @@ function getChunk(key, idx) { return dbGet('chunks', chunkKey(key, idx)); }
 // 关键：不再发 Range 请求——GitHub Pages 的 206 响应在部分网络下「头已到、正文永不来」，
 // 表现为进度永久停在 0%。改为一次 GET 拿整文件，用 ReadableStream 实时报进度，
 // 到达后本地切成 2MB 块写 IndexedDB；下次只补缺失块，仍然支持断点续传。
+// 多段资产（多线程权重）：逐段从镜像下载并流式报进度，全部到齐后拼回整包。
+function downloadAssetParts(key) {
+  var meta = ASSETS[key], parts = meta.parts, total = meta.size;
+  var loaded = 0, buffers = [];
+  self.postMessage({ evt: 'asset-download', name: key, loaded: 0, total: total, resumed: 0 });
+  function fetchPart(part) {
+    var urls = assetUrlCandidates(part.file);
+    var i = 0;
+    function tryNext() {
+      if (i >= urls.length) return Promise.reject(new Error('所有下载源均失败：' + part.file));
+      var url = urls[i++];
+      return fetch(url, { cache: 'no-store' }).then(function (res) {
+        if (!res.ok) throw new Error('HTTP ' + res.status + ' ' + part.file);
+        if (!res.body || !res.body.getReader) {
+          return res.arrayBuffer().then(function (buf) {
+            if (buf.byteLength !== part.size) throw new Error(part.file + ' 大小不符（' + buf.byteLength + '/' + part.size + '）');
+            return buf;
+          });
+        }
+        var reader = res.body.getReader(), chunks = [], got = 0;
+        function pump() {
+          return reader.read().then(function (r) {
+            if (r.done) {
+              if (got !== part.size) throw new Error(part.file + ' 大小不符（' + got + '/' + part.size + '）');
+              var out = new Uint8Array(got), off = 0;
+              for (var k = 0; k < chunks.length; k++) { out.set(chunks[k], off); off += chunks[k].byteLength; }
+              return out.buffer;
+            }
+            chunks.push(r.value); got += r.value.byteLength;
+            self.postMessage({ evt: 'asset-download', name: key, loaded: Math.min(total, loaded + got), total: total, resumed: 0 });
+            return pump();
+          });
+        }
+        return pump();
+      }).catch(function (e) {
+        self.postMessage({ evt: 'asset-retry', name: key, message: '下载源失败，切换备用：' + ((e && e.message) || e) });
+        return tryNext();
+      });
+    }
+    return tryNext();
+  }
+  var chain = Promise.resolve();
+  parts.forEach(function (part) {
+    chain = chain.then(function () {
+      return fetchPart(part).then(function (buf) {
+        buffers.push(buf); loaded += buf.byteLength;
+        self.postMessage({ evt: 'asset-download', name: key, loaded: Math.min(total, loaded), total: total, resumed: 0 });
+      });
+    });
+  });
+  return chain.then(function () {
+    var out = new Uint8Array(total), off = 0;
+    for (var k = 0; k < buffers.length; k++) { out.set(new Uint8Array(buffers[k]), off); off += buffers[k].byteLength; }
+    if (off !== total) throw new Error(meta.file + ' 分段总大小不符（' + off + '/' + total + '）');
+    var buffer = out.buffer;
+    self.postMessage({ evt: 'asset-verify', name: key });
+    return sha256(buffer).then(function (hash) {
+      if (hash && hash !== meta.sha256) throw new Error(meta.file + ' 校验失败，已丢弃损坏副本');
+      return dbPut('files', meta.file, {
+        version: ASSET_VERSION, buffer: buffer, sha256: hash || meta.sha256, savedAt: Date.now()
+      }).catch(function () {}).then(function () { return buffer; });
+    });
+  });
+}
+
 function downloadAsset(key) {
   var meta = ASSETS[key];
+  if (meta.parts && meta.parts.length) return downloadAssetParts(key);
   var total = meta.size;
   var nchunks = Math.ceil(total / CHUNK_BYTES);
   var buffers = new Array(nchunks);
@@ -238,8 +324,7 @@ function downloadAsset(key) {
   var resumedBytes = 0;
   var fullFile = null;
   // 镜像优先，原站兜底；本地/自建托管时两者相同，自动去重。
-  var urls = [assetDownloadUrl(meta.file), assetUrl(meta.file)]
-    .filter(function (u, i, a) { return a.indexOf(u) === i; });
+  var urls = assetUrlCandidates(meta.file);
 
   function fetchOne(url) {
     return fetch(url, { cache: 'no-store' }).then(function (res) {

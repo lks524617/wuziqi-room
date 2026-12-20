@@ -7,7 +7,7 @@
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261220-0950';
+  const QJ_BUILD = '20261220-1000';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -5302,16 +5302,15 @@
     const coi = typeof crossOriginIsolated !== 'undefined' ? !!crossOriginIsolated
       : (typeof SharedArrayBuffer !== 'undefined');
     const sab = typeof SharedArrayBuffer !== 'undefined';
-    // GitHub Pages 上 sw.js 会给导航补 COOP/COEP，crossOriginIsolated 会变成 true，
-    // 于是主线程误选 pthread 引擎（40MB 权重）。但静态托管下该权重下载极慢，且
-    // 206 分片响应在部分网络会永久挂住。这里按托管域名强制单线程引擎，
-    // 算力由下面的多 Worker 分片并行池补足，避免首次打开卡在下载 0%。
+    // GitHub Pages 上 sw.js 会给导航补 COOP/COEP，页面刷新一次后 crossOriginIsolated=true，
+    // 同样可以启用 Rapfi pthread 多线程引擎。多线程 38MB 权重已拆成 3 个 <20MB 分段
+    // 走 jsDelivr 镜像（单文件限制 20MB），不再被静态托管的慢速原站卡住；
+    // 首次加载时若隔离尚未生效，下面的 SW 注册逻辑会自动刷新一次拿到隔离环境。
     const staticHost = typeof location !== 'undefined' &&
       (/(^|\.)github\.io$/i.test(location.hostname || '') || /\.github\.io\//i.test(location.href || ''));
-    // 诊断开关：?nomulti=1 强制按「无跨源隔离」跑，便于在已下发 COOP/COEP 的
-    // 本地环境复现 GitHub Pages 的多 Worker 分片路径（正常用户不会带此参数）。
+    // 诊断开关：?nomulti=1 强制按「无跨源隔离」跑，便于复现多 Worker 分片降级路径。
     const forceNoIso = typeof location !== 'undefined' && /[?&]nomulti=1/.test(location.search || '');
-    const isolated = !forceNoIso && coi && sab && !staticHost;
+    const isolated = !forceNoIso && coi && sab;
     const threadCap = isolated ? Math.max(1, Math.min(16, cores)) : 1;
     const memGB = navigator.deviceMemory
       ? Number(navigator.deviceMemory)
@@ -5804,7 +5803,7 @@
     let shareCode = '';
     try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
     const engineBase = new URL('engine/', location.href).href;
-    const scriptUrl = new URL('insight-worker.js?v=73' + (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : ''), location.href).href;
+    const scriptUrl = new URL('insight-worker.js?v=74' + (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : ''), location.href).href;
     const bootSrc = [
       'self.__QJ_ENGINE_BASE__ = ' + JSON.stringify(engineBase) + ';',
       'self.__QJ_SHARECODE__ = ' + JSON.stringify(shareCode) + ';',
@@ -5952,7 +5951,7 @@
     var shareCode = '';
     try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
     // 重建时带 cache-buster（时间戳 + 重试次数），绕过损坏的缓存响应。
-    var scriptUrl = new URL('insight-worker.js?v=73' +
+    var scriptUrl = new URL('insight-worker.js?v=74' +
       (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : '') +
       (insightWorkerRetries > 0 ? '&r=' + Date.now() + '_' + insightWorkerRetries : ''), location.href).href;
     // 本次 boot 采用的引擎参数：跨源隔离 + 用户线程设置。
@@ -9812,7 +9811,26 @@
   // 也能在浏览器端补写 COOP/COEP/CORP，保住 Rapfi 多线程所需的隔离环境。
   // 当前 server.js 已注入这些头，因此这里失败也不影响现有功能。
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js?v=5').catch(function () {});
+    navigator.serviceWorker.register('sw.js?v=6').then(function (reg) {
+      // 首次访问时页面在 SW 接管前已加载，没有 COOP/COEP 响应头 → crossOriginIsolated=false，
+      // 会暂时降级单线程。SW 接管后自动刷新一次，拿到隔离头以启用多线程引擎；
+      // 用 sessionStorage 防死循环（万一群晖不支持也只刷新一次）。
+      function isoReload() {
+        var coiNow = typeof crossOriginIsolated !== 'undefined' ? !!crossOriginIsolated : false;
+        if (coiNow) { try { sessionStorage.removeItem('qj_sw_iso_reload'); } catch (e) {} return; }
+        if (!navigator.serviceWorker.controller) return;
+        try {
+          if (sessionStorage.getItem('qj_sw_iso_reload') === '1') return;
+          sessionStorage.setItem('qj_sw_iso_reload', '1');
+        } catch (e) { return; }
+        location.reload();
+      }
+      if (navigator.serviceWorker.controller) isoReload();
+      else {
+        navigator.serviceWorker.addEventListener('controllerchange', isoReload);
+        reg.ready.then(function () { setTimeout(isoReload, 120); });
+      }
+    }).catch(function () {});
   }
   // 在线状态心跳与本地时效刷新（资源点治理：心跳 5s→8s，本地 UI 刷新保持 5s 不消耗云调用）
   setInterval(heartbeat, 8000);

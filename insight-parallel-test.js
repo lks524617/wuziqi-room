@@ -171,7 +171,7 @@ console.log('\n=== 3. 分片控制流实跑（mock 引擎） ===');
     const ok = sb.startImpl(meta);
     check('每片确实收到 bootstrap（复现旧 bug）', ok && workers.length === 2 &&
       workers.every(w => w.posted[0] && w.posted[0].cmd === '__qj_bootstrap' &&
-        /insight-worker\.js\?v=73/.test(w.posted[0].url)),
+        /insight-worker\.js\?v=74/.test(w.posted[0].url)),
       'workers=' + workers.length + ' posted=' + JSON.stringify(workers.map(w => w.posted[0])));
     // 旧实现：删掉 bootstrap 下发后，Worker 收到 0 条消息 —— 精确复现「并行中但 0/N 不动」。
     const oldStart = start.replace(/try \{ worker\.postMessage\(\{ cmd: '__qj_bootstrap', url: scriptUrl \}\); \}\s*catch \(e\) \{ insightPoolTerminate\(\); return false; \}/, '');
@@ -234,11 +234,27 @@ console.log('\n=== 3. 分片控制流实跑（mock 引擎） ===');
     vm.createContext(sb);
     vm.runInContext('var capsImpl = ' + capsFn + ';', sb);
     const pages = sb.capsImpl();
-    check('GitHub Pages 即使 SW 补了 COOP/COEP 也强制单线程引擎',
-      pages.staticHost === true && pages.isolated === false && pages.threadCap === 1, JSON.stringify(pages));
+    check('GitHub Pages 有 SW 隔离后可用真多线程引擎',
+      pages.staticHost === true && pages.isolated === true && pages.threadCap === 12, JSON.stringify(pages));
+    sb.location = { hostname: 'lks524617.github.io', href: 'https://lks524617.github.io/wuziqi-room/?nomulti=1', search: '?nomulti=1' };
+    const noMulti = sb.capsImpl();
+    check('?nomulti=1 仍强制降级单线程', noMulti.isolated === false && noMulti.threadCap === 1, JSON.stringify(noMulti));
     sb.location = { hostname: 'localhost', href: 'http://127.0.0.1:8791/', search: '' };
     const local = sb.capsImpl();
     check('本地服务仍可用真多线程', local.isolated === true && local.threadCap === 12, JSON.stringify(local));
+  })();
+
+  console.log('\n=== 6. 多线程 38MB 权重分段（绕过 jsDelivr 20MB 限制） ===');
+  check('多线程权重按 parts 分段下载', /parts:\s*\[\s*\{ file: 'rapfi-multi-simd128\.data\.p1'/.test(workerSrc) && /function downloadAssetParts/.test(workerSrc));
+  check('分段下载走多镜像候选（含 fastly/gcore + 原站兜底）', /fastly\.jsdelivr\.net/.test(workerSrc) && /gcore\.jsdelivr\.net/.test(workerSrc));
+  (function () {
+    const fs = require('fs'), path = require('path');
+    const dir = path.join(__dirname, 'engine');
+    const sizes = ['p1','p2','p3'].map(n => fs.statSync(path.join(dir, 'rapfi-multi-simd128.data.' + n)).size);
+    check('三个分段文件存在且各 <20MB、总大小=40265721',
+      sizes.every(x => x > 0 && x < 20000000) && sizes.reduce((a,b)=>a+b,0) === 40265721, JSON.stringify(sizes));
+    const full = fs.statSync(path.join(dir, 'rapfi-multi-simd128.data')).size;
+    check('原完整权重大小与元数据一致', full === 40265721, String(full));
   })();
 
   console.log('\n通过 ' + pass + ' 项，失败 ' + fail + ' 项');
