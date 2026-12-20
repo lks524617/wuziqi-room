@@ -7,7 +7,7 @@
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261220-2005';
+  const QJ_BUILD = '20261220-2018';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -2307,15 +2307,266 @@
       bindAnalysisEvents();
     }
     anFillPerformance();
+    anEnhanceAnalysisSelects();
     anSyncCodeUI(true);
     anRender(); renderAnPV();
     rjInit();
     requestAnimationFrame(anDraw);
   }
+  const AN_RULE_FALLBACK = [
+    { key: 'freestyle', name: '无禁手', desc: '双方长连算胜，无禁手限制' },
+    { key: 'forbidden', name: '有禁手', desc: '黑方三三、四四、长连禁手' },
+    { key: 'standard', name: '六不胜', desc: '双方恰好五连才胜，六连不算胜' }
+  ];
   function fillAnalysisRules() {
-    const sel = $('#an-rule'); if (!sel || sel.options.length) return;
-    sel.innerHTML = G.RULES.map(r => '<option value="' + r.key + '">' + r.name + '</option>').join('');
-    sel.value = 'freestyle';
+    const sel = $('#an-rule'); if (!sel) return;
+    if (!sel.options.length) {
+      sel.innerHTML = AN_RULE_FALLBACK.map(r =>
+        '<option value="' + r.key + '" data-desc="' + r.desc + '">' + r.name + '</option>').join('');
+    }
+    let saved = 'freestyle';
+    try {
+      const v = localStorage.getItem('qj_analysis_rule');
+      if (v && Array.from(sel.options).some(o => o.value === v)) saved = v;
+    } catch (e) {}
+    sel.value = saved;
+  }
+
+  /* ---------------- 拆棋页自定义下拉：原生 select 只保留取值，弹层统一暖纸 / 深墨金质感 ---------------- */
+  let anSelectActive = null;
+  let anSelectPop = null;
+  function anSelectEnsurePop() {
+    if (anSelectPop) return anSelectPop;
+    const pop = document.createElement('div');
+    pop.className = 'an-select-pop';
+    pop.id = 'an-select-pop';
+    pop.setAttribute('role', 'listbox');
+    pop.tabIndex = -1;
+    pop.hidden = true;
+    document.body.appendChild(pop);
+    anSelectPop = pop;
+    pop.addEventListener('click', e => {
+      if (!anSelectActive) return;
+      const opt = e.target && e.target.closest ? e.target.closest('.an-select-opt') : null;
+      if (!opt) return;
+      anSelectChoose(anSelectActive, Number(opt.dataset.idx));
+    });
+    pop.addEventListener('mousemove', e => {
+      if (!anSelectActive) return;
+      const opt = e.target && e.target.closest ? e.target.closest('.an-select-opt') : null;
+      if (!opt) return;
+      const idx = Number(opt.dataset.idx);
+      if (idx !== anSelectActive.index) anSelectSetActive(anSelectActive, idx, false);
+    });
+    pop.addEventListener('keydown', e => {
+      if (!anSelectActive) return;
+      const a = anSelectActive, n = a.options.length;
+      if (e.key === 'ArrowDown') { e.preventDefault(); anSelectSetActive(a, (a.index + 1) % n, true); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); anSelectSetActive(a, (a.index - 1 + n) % n, true); }
+      else if (e.key === 'Home') { e.preventDefault(); anSelectSetActive(a, 0, true); }
+      else if (e.key === 'End') { e.preventDefault(); anSelectSetActive(a, n - 1, true); }
+      else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); anSelectChoose(a, a.index); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); const tr = a.trigger; anSelectClose(); if (tr) tr.focus(); }
+      else if (e.key === 'Tab') { anSelectClose(); }
+    });
+    document.addEventListener('pointerdown', e => {
+      if (!anSelectActive) return;
+      if (anSelectActive.wrap.contains(e.target) || pop.contains(e.target)) return;
+      anSelectClose();
+    }, true);
+    document.addEventListener('keydown', e => {
+      if (!anSelectActive || e.key !== 'Escape') return;
+      e.preventDefault(); e.stopPropagation();
+      const tr = anSelectActive.trigger;
+      anSelectClose();
+      if (tr) tr.focus();
+    }, true);
+    window.addEventListener('resize', () => { if (anSelectActive) anSelectClose(); });
+    window.addEventListener('scroll', e => {
+      if (!anSelectActive) return;
+      if (e.target === pop || (e.target && anSelectActive.wrap.contains(e.target))) return;
+      anSelectClose();
+    }, true);
+    window.addEventListener('hashchange', () => { if (anSelectActive) anSelectClose(); });
+    return pop;
+  }
+  function anSelectClose() {
+    if (!anSelectActive) return;
+    const a = anSelectActive;
+    a.trigger.setAttribute('aria-expanded', 'false');
+    a.wrap.classList.remove('is-open');
+    if (anSelectPop) {
+      anSelectPop.hidden = true;
+      anSelectPop.classList.remove('is-up');
+      anSelectPop.innerHTML = '';
+    }
+    anSelectActive = null;
+  }
+  function anHideSettingsModal() {
+    const m = $('#an-settings-modal');
+    if (!m || m.classList.contains('hidden')) return;
+    anSelectClose();
+    m.classList.add('hidden');
+    document.documentElement.classList.remove('an-modal-open');
+  }
+  function anSelectSetActive(a, idx, scroll) {
+    if (!a || !anSelectPop) return;
+    const opts = anSelectPop.querySelectorAll('.an-select-opt');
+    if (!opts.length) return;
+    const i = Math.max(0, Math.min(opts.length - 1, idx));
+    a.index = i;
+    opts.forEach((el, k) => el.classList.toggle('is-active', k === i));
+    anSelectPop.setAttribute('aria-activedescendant', 'an-select-opt-' + i);
+    if (scroll) {
+      try { opts[i].scrollIntoView({ block: 'nearest' }); } catch (e) {}
+    }
+  }
+  function anSelectChoose(a, idx) {
+    if (!a) return;
+    const opt = a.options[idx];
+    if (!opt) return;
+    const desc = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+    desc.set.call(a.sel, opt.value);
+    a.sync();
+    const tr = a.trigger;
+    anSelectClose();
+    try { a.sel.dispatchEvent(new Event('change', { bubbles: true })); } catch (e) {}
+    if (tr && tr.isConnected) { try { tr.focus({ preventScroll: true }); } catch (e) {} }
+  }
+  function anSelectOpen(a, startKey) {
+    if (!a) return;
+    if (anSelectActive) anSelectClose();
+    const pop = anSelectEnsurePop();
+    pop.innerHTML = '';
+    let selectedIdx = 0;
+    a.options.forEach((o, i) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'an-select-opt';
+      btn.id = 'an-select-opt-' + i;
+      btn.dataset.idx = String(i);
+      btn.setAttribute('role', 'option');
+      const isSel = o.value === a.sel.value;
+      if (isSel) { btn.classList.add('is-selected'); selectedIdx = i; }
+      btn.setAttribute('aria-selected', isSel ? 'true' : 'false');
+      const main = document.createElement('span');
+      main.className = 'an-select-opt-main';
+      const label = document.createElement('span');
+      label.className = 'an-select-opt-label';
+      label.textContent = o.label;
+      main.appendChild(label);
+      if (o.desc) {
+        const sub = document.createElement('small');
+        sub.className = 'an-select-opt-desc';
+        sub.textContent = o.desc;
+        main.appendChild(sub);
+      }
+      btn.appendChild(main);
+      const check = document.createElement('span');
+      check.className = 'an-select-opt-check';
+      check.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.1 8.4 6.5 11.6 12.9 4.8"/></svg>';
+      btn.appendChild(check);
+      pop.appendChild(btn);
+    });
+    const rect = a.trigger.getBoundingClientRect();
+    const hasDesc = a.options.some(o => o.desc);
+    let w = Math.max(rect.width, hasDesc ? 238 : 144);
+    w = Math.min(w, Math.max(120, window.innerWidth - 16));
+    let left = rect.left;
+    if (left + w > window.innerWidth - 8) left = Math.max(8, rect.right - w);
+    if (left < 8) left = 8;
+    pop.style.width = w + 'px';
+    pop.style.left = left + 'px';
+    pop.style.top = (rect.bottom + 6) + 'px';
+    pop.hidden = false;
+    pop.classList.remove('is-up');
+    // 先量高度再决定是否向上展开，避免弹层被视口底部截断。
+    const mh = pop.offsetHeight;
+    if (rect.bottom + 6 + mh > window.innerHeight - 8 && rect.top - 6 - mh >= 8) {
+      pop.style.top = (rect.top - 6 - mh) + 'px';
+      pop.classList.add('is-up');
+    }
+    a.trigger.setAttribute('aria-expanded', 'true');
+    a.wrap.classList.add('is-open');
+    a.trigger.setAttribute('aria-controls', pop.id);
+    anSelectActive = a;
+    const idx = startKey === 'last' ? a.options.length - 1 : (startKey === 'first' ? 0 : selectedIdx);
+    anSelectSetActive(a, idx, false);
+    try { pop.focus({ preventScroll: true }); } catch (e) {}
+  }
+  function anEnhanceSelect(sel) {
+    if (!sel || sel.dataset.anEnhanced === '1') return null;
+    const options = Array.from(sel.options).map(o => ({
+      value: o.value, label: o.textContent.trim(), desc: o.dataset.desc || ''
+    }));
+    if (!options.length) return null;
+    sel.dataset.anEnhanced = '1';
+    sel.classList.add('an-native-select');
+    sel.setAttribute('tabindex', '-1');
+    const wrap = document.createElement('span');
+    wrap.className = 'an-select' + (sel.closest('.an-search-filters') ? ' an-select--sm' : '');
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = 'an-select-trigger';
+    trigger.setAttribute('aria-haspopup', 'listbox');
+    trigger.setAttribute('aria-expanded', 'false');
+    let aria = sel.getAttribute('aria-label') || '';
+    if (!aria) {
+      const row = sel.closest('.an-set-row');
+      const b = row && row.querySelector('.an-set-label b');
+      if (b) aria = b.textContent.trim();
+      else {
+        const lab = sel.closest('label');
+        if (lab && lab.firstChild && lab.firstChild.nodeType === 3) aria = lab.firstChild.textContent.trim();
+      }
+    }
+    if (aria) trigger.setAttribute('aria-label', aria);
+    const valSpan = document.createElement('span');
+    valSpan.className = 'an-select-value';
+    const caret = document.createElement('span');
+    caret.className = 'an-select-caret';
+    caret.innerHTML = '<svg viewBox="0 0 12 8" aria-hidden="true"><path d="M1.5 1.75 6 6.25l4.5-4.5"/></svg>';
+    trigger.appendChild(valSpan);
+    trigger.appendChild(caret);
+    wrap.appendChild(trigger);
+    sel.parentNode.insertBefore(wrap, sel.nextSibling);
+    const nativeDesc = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+    const sync = () => {
+      const cur = options.find(o => o.value === sel.value) || options[0];
+      valSpan.textContent = cur ? cur.label : '';
+      if (aria) trigger.setAttribute('aria-label', aria + '：' + (cur ? cur.label : ''));
+    };
+    try {
+      Object.defineProperty(sel, 'value', {
+        configurable: true,
+        get() { return nativeDesc.get.call(this); },
+        set(v) { nativeDesc.set.call(this, v); sync(); }
+      });
+    } catch (e) {}
+    sel.addEventListener('change', sync);
+    const api = { sel, wrap, trigger, options, index: 0, sync };
+    sync();
+    trigger.addEventListener('click', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (Date.now() - (api.keyOpenedAt || 0) < 140) { api.keyOpenedAt = 0; return; }
+      if (anSelectActive && anSelectActive.wrap === wrap) { anSelectClose(); return; }
+      anSelectOpen(api);
+    });
+    trigger.addEventListener('keydown', e => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault(); e.stopPropagation();
+        if (e.repeat) return;
+        api.keyOpenedAt = Date.now();
+        if (anSelectActive && anSelectActive.wrap === wrap) anSelectClose();
+        else anSelectOpen(api, e.key === 'ArrowUp' ? 'last' : 'first');
+      }
+    });
+    return api;
+  }
+  function anEnhanceAnalysisSelects() {
+    ['an-rule', 'an-caution', 'an-nodes', 'an-search-rule', 'an-search-result', 'an-search-sort', 'an-search-mode']
+      .forEach(id => { const el = $('#' + id); if (el) anEnhanceSelect(el); });
   }
   // 悬停命中判定：优先命中候选圈首点，其次命中扫描点。返回是否命中（决定要不要重绘卡片）。
   function anUpdateHover(x, y) {
@@ -2555,7 +2806,7 @@
       const typing = !!(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable));
       if (e.key === 'Escape') {
         anHideCtxMenu();
-        const m = $('#an-settings-modal'); if (m && !m.classList.contains('hidden')) m.classList.add('hidden');
+        anHideSettingsModal();
         const xf = $('#an-xf-panel'); if (xf && !xf.hidden) anToggleXf(false);
         return;
       }
@@ -2589,8 +2840,11 @@
     bind('an-xf-close', () => anToggleXf(false));
     document.querySelectorAll('[data-an-xf]').forEach(btn => { btn.onclick = () => anApplyTransform(btn.dataset.anXf); });
     const modal = $('#an-settings-modal');
-    bind('an-settings-open', () => { anFillPerformance(); if (modal) modal.classList.remove('hidden'); });
-    if (modal) modal.querySelectorAll('[data-an-close]').forEach(el => { el.onclick = () => modal.classList.add('hidden'); });
+    bind('an-settings-open', () => {
+      anFillPerformance();
+      if (modal) { modal.classList.remove('hidden'); document.documentElement.classList.add('an-modal-open'); }
+    });
+    if (modal) modal.querySelectorAll('[data-an-close]').forEach(el => { el.onclick = () => anHideSettingsModal(); });
     document.querySelectorAll('[data-an-fmt]').forEach(btn => { btn.onclick = () => anSetScanFmt(btn.dataset.anFmt); });
     document.querySelectorAll('#an-settings-modal [data-an-budget]').forEach(btn => {
       btn.onclick = () => {
@@ -2601,8 +2855,9 @@
       };
     });
     bind('an-reset-defaults', () => {
-      try { ['qj_analysis_count', 'qj_analysis_threads', 'qj_analysis_hash', 'qj_analysis_caution', 'qj_analysis_nodes', 'qj_analysis_budget', 'qj_analysis_scanfmt'].forEach(k => localStorage.removeItem(k)); } catch (e) {}
+      try { ['qj_analysis_count', 'qj_analysis_threads', 'qj_analysis_hash', 'qj_analysis_caution', 'qj_analysis_nodes', 'qj_analysis_budget', 'qj_analysis_scanfmt', 'qj_analysis_rule'].forEach(k => localStorage.removeItem(k)); } catch (e) {}
       anFillPerformance(); anSyncScanFmtUI();
+      const ruleReset = $('#an-rule'); if (ruleReset) ruleReset.value = 'freestyle';
       try { toast('已恢复默认设置'); } catch (e) {}
     });
     const pvBox = $('#an-pv');
@@ -2647,7 +2902,10 @@
       };
     }
     const ruleSel = $('#an-rule');
-    if (ruleSel) ruleSel.onchange = () => { anCancelAiTimer(); anStopAnalysis(); anCands = []; anStats = null; anScanPoints = []; anPinCand = -1; anPinStep = 0; anBalanceOn = false; anBalanceMarks = []; anRender(); renderAnPV(); };
+    if (ruleSel) ruleSel.onchange = () => {
+      try { localStorage.setItem('qj_analysis_rule', ruleSel.value); } catch (e) {}
+      anCancelAiTimer(); anStopAnalysis(); anCands = []; anStats = null; anScanPoints = []; anPinCand = -1; anPinStep = 0; anBalanceOn = false; anBalanceMarks = []; anRender(); renderAnPV();
+    };
     // 棋谱库搜索：一键检索同手数局面；结果行可「载入拆棋」按真实后续走完。
     bind('an-search-go', rjSearch);
     const searchList = $('#an-search-list');
@@ -2740,6 +2998,7 @@
     const h = location.hash.replace(/^#\/?/, '') || 'home';
     const parts = h.split('/');
     closeModal();
+    if (typeof anHideSettingsModal === 'function') anHideSettingsModal();
     // 切换页面时清掉上一页的临时提示，避免「PDF 已生成 / 请先输入棋谱」串到别的页面。
     clearTimeout(toastTimer);
     const toastEl = $('#toast'); if (toastEl) toastEl.classList.remove('show');
@@ -5717,7 +5976,7 @@
 
   // 本站规则 → Rapfi 规则编号（0 自由 / 1 标准长连不胜 / 4 连珠黑禁手 / 5 自由一手交换）
   const INSIGHT_RULE_ID = {
-    freestyle: 0, oneswap: 5, swap2: 1, forbidden: 4,
+    freestyle: 0, standard: 1, oneswap: 5, swap2: 1, forbidden: 4,
     rif: 4, yamaguchi: 4, sosof8: 4, taraguchi10: 4
   };
   // 动态说明：只有连珠类规则存在正式开局定式，前 5 手才不计胜率；自由类规则无此阶段。

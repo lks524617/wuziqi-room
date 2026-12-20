@@ -1388,6 +1388,58 @@ html.is-mobile #view-analysis .an-modal-foot{border-top-color:var(--an-line-2); 
 html.is-mobile #view-analysis .an-btn-ghost{border-color:var(--an-line); background:#1f2a31; color:var(--an-sub)}
 html.is-mobile #view-analysis .an-btn-primary{border-color:var(--an-accent); background:var(--an-accent); color:#1a1206}
 
+/* v279 设置弹窗细节与自定义下拉（深墨金） */
+html.is-mobile #view-analysis .an-modal-backdrop{background:rgba(5,8,10,.68); backdrop-filter:blur(5px); -webkit-backdrop-filter:blur(5px)}
+html.is-mobile #view-analysis .an-modal-card{background:linear-gradient(180deg,#1c262d 0%,#171f25 100%); border-color:rgba(227,178,106,.18);
+  box-shadow:0 30px 74px -24px #000,0 0 0 1px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.05)}
+html.is-mobile #view-analysis .an-modal-head{background:linear-gradient(180deg,rgba(33,44,52,.92),rgba(26,35,41,.55)); border-bottom-color:var(--an-line-2)}
+html.is-mobile #view-analysis .an-modal-head h2{color:var(--an-ink); letter-spacing:.03em}
+html.is-mobile #view-analysis .an-modal-x{color:var(--an-sub)}
+html.is-mobile #view-analysis .an-modal-x:hover{background:rgba(227,178,106,.12); color:#f0c98c}
+html.is-mobile #view-analysis .an-modal-body{scrollbar-color:#3a4852 transparent}
+html.is-mobile #view-analysis .an-modal-body::-webkit-scrollbar-thumb{background:#3a4852}
+html.is-mobile #view-analysis .an-set-group{color:var(--an-mut)}
+html.is-mobile #view-analysis .an-set-group::after{background:var(--an-line-2)}
+html.is-mobile #view-analysis .an-set-row{border-bottom-color:var(--an-line-2); padding:10px 0; gap:8px}
+html.is-mobile #view-analysis .an-set-label b{color:var(--an-ink); font-size:11.5px}
+html.is-mobile #view-analysis .an-set-label span{color:var(--an-mut); font-size:9px}
+html.is-mobile #view-analysis .an-modal input[type=number]{height:36px; border-color:var(--an-line); background:#121a1f; color:var(--an-ink); font-size:13px!important;
+  box-shadow:inset 0 1px 2px rgba(0,0,0,.35)}
+html.is-mobile #view-analysis .an-modal input[type=number]:focus{border-color:var(--an-accent); background:#131c22; box-shadow:0 0 0 3px rgba(227,178,106,.16)}
+html.is-mobile #view-analysis .an-modal .time-input{color:var(--an-sub); font-size:9.5px}
+html.is-mobile #view-analysis .an-seg{border-color:var(--an-line); background:#121a1f; border-radius:11px}
+html.is-mobile #view-analysis .an-seg button{color:var(--an-sub); font-size:10px}
+html.is-mobile #view-analysis .an-seg button.is-on{background:linear-gradient(160deg,#efc27e,#d39b4d); color:#1a1206; box-shadow:0 3px 8px -4px rgba(0,0,0,.6)}
+html.is-mobile #view-analysis .an-seg button:hover:not(.is-on){background:rgba(227,178,106,.1); color:var(--an-ink)}
+html.is-mobile #view-analysis .an-budget-presets button{border-color:var(--an-line); background:#1f2a31; color:var(--an-sub)}
+html.is-mobile #view-analysis .an-budget-presets button.is-on{border-color:rgba(227,178,106,.45); background:var(--an-accent-s); color:var(--an-accent-d)}
+html.is-mobile #view-analysis .an-infinite-row label{color:var(--an-sub); font-size:11px}
+html.is-mobile #view-analysis .an-setting-note{border-color:var(--an-line-2); background:#121a1f; color:var(--an-mut)}
+html.is-mobile #view-analysis .an-modal-foot{border-top-color:var(--an-line-2); background:rgba(20,28,33,.92)}
+html.is-mobile #view-analysis .an-btn-ghost{border-color:var(--an-line); background:#1f2a31; color:var(--an-sub)}
+html.is-mobile #view-analysis .an-btn-ghost:hover{border-color:rgba(227,178,106,.4); color:#f0c98c; background:#222e36}
+html.is-mobile #view-analysis .an-btn-primary{border-color:var(--an-accent); background:linear-gradient(160deg,#efc27e,#d39b4d); color:#1a1206; box-shadow:0 6px 14px -8px rgba(0,0,0,.75)}
+html.is-mobile #view-analysis .an-select{max-width:64%}
+html.is-mobile #view-analysis .an-select-trigger{height:36px; min-width:124px; border-color:var(--an-line); border-radius:11px;
+  background:linear-gradient(180deg,#202b33,#182128); color:var(--an-ink); font-size:12.5px; box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
+html.is-mobile #view-analysis .an-select-trigger:hover{border-color:rgba(227,178,106,.42); background:linear-gradient(180deg,#232f38,#1a242c)}
+html.is-mobile #view-analysis .an-select.is-open .an-select-trigger{border-color:var(--an-accent); background:#1d272e; box-shadow:0 0 0 3px rgba(227,178,106,.16),inset 0 1px 0 rgba(255,255,255,.05)}
+html.is-mobile #view-analysis .an-select-caret{color:var(--an-sub)}
+html.is-mobile #view-analysis .an-select.is-open .an-select-caret{color:#e3b26a}
+html.is-mobile #view-analysis .an-select--sm .an-select-trigger{height:34px; min-width:0; border-color:var(--an-line); border-radius:9px; background:#121a1f; color:var(--an-ink); font-size:12px; box-shadow:none}
+html.is-mobile #view-analysis .an-select--sm .an-select-trigger:hover{background:#162027; border-color:rgba(227,178,106,.4)}
+html.is-mobile #view-analysis .an-select--sm.is-open .an-select-trigger{border-color:var(--an-accent); background:#131c22; box-shadow:0 0 0 3px rgba(227,178,106,.14)}
+html.is-mobile .an-select-pop{background:linear-gradient(180deg,#202a32,#1a232b); border-color:rgba(227,178,106,.26); color:#e9e2d6;
+  box-shadow:0 24px 54px -16px rgba(0,0,0,.82),0 0 0 1px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.05); scrollbar-color:#3a4852 transparent}
+html.is-mobile .an-select-pop::-webkit-scrollbar-thumb{background:#3a4852}
+html.is-mobile .an-select-opt{color:#ded7ca}
+html.is-mobile .an-select-opt-desc{color:#8d9aa2}
+html.is-mobile .an-select-opt-check{color:#e3b26a}
+html.is-mobile .an-select-opt:hover,html.is-mobile .an-select-opt.is-active{background:rgba(227,178,106,.10); color:#f3e5cc}
+html.is-mobile .an-select-opt.is-selected{background:rgba(227,178,106,.15); color:#f0c98c; box-shadow:inset 0 0 0 1px rgba(227,178,106,.3)}
+html.is-mobile .an-select-opt.is-selected .an-select-opt-desc{color:#c6a877}
+html.is-mobile .an-select-opt.is-selected.is-active,html.is-mobile .an-select-opt.is-selected:hover{background:rgba(227,178,106,.21)}
+
 /* v277 引擎启动遮罩（深墨金） */
 html.is-mobile #view-analysis .an-board-shell{position:relative}
 html.is-mobile #view-analysis .an-boot-mask{position:absolute;inset:0;z-index:8;display:flex;align-items:center;justify-content:center;
@@ -1396,3 +1448,6 @@ html.is-mobile #view-analysis .an-boot-mask.hidden{display:none}
 html.is-mobile #view-analysis .an-boot-card{display:flex;align-items:center;gap:9px;max-width:92%;padding:10px 15px;border-radius:999px;
   background:#1d252b;border:1px solid rgba(227,178,106,.35);box-shadow:0 8px 22px -12px rgba(0,0,0,.8);color:#f2d9ac;font-size:12.5px;font-weight:600;line-height:1.45}
 html.is-mobile #view-analysis .an-boot-spin{flex:0 0 auto;width:14px;height:14px;border-radius:50%;border:2px solid rgba(227,178,106,.25);border-top-color:#e3b26a;animation:qjSpin .8s linear infinite}
+
+/* v279：设置弹窗打开时，遮罩覆盖底部固定导航栏 */
+html.is-mobile.an-modal-open main{z-index:70}

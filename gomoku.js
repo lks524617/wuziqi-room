@@ -265,7 +265,7 @@
 
   function winResult(b, x, y, rule) {
     const c = at(b, x, y);
-    const exactOnly = rule === 'swap2' || (rule !== 'freestyle' && rule !== 'oneswap' && c === B);
+    const exactOnly = rule === 'swap2' || rule === 'standard' || (rule !== 'freestyle' && rule !== 'oneswap' && c === B);
     for (const [dx, dy] of DIRS) {
       const len = countRun(b, x, y, dx, dy, c);
       if (len < 5) continue;

@@ -12,7 +12,7 @@
  */
 'use strict';
 
-var SW_VERSION = 'wzq-cache-20261220-2005a';
+var SW_VERSION = 'wzq-cache-20261220-2018a';
 var CACHE = 'wzq-static-' + SW_VERSION;
 var MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/';
 
@@ -22,12 +22,12 @@ var MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/';
 var PRECACHE = [
   './',
   './index.html',
-  './styles.css?v=91',
-  './mobile.css?v=60',
+  './styles.css?v=92',
+  './mobile.css?v=61',
   './peerjs.min.js?v=1',
   './peer-cloud.js?v=1',
   './renju-forbidden.js?v=1',
-  './gomoku.js?v=30',
+  './gomoku.js?v=31',
   './openings-data.js?v=2',
   './ai-opening.js?v=7',
   './engine-profiles.js?v=5',
@@ -36,7 +36,7 @@ var PRECACHE = [
   './renju-search.js?v=3',
   './renju-search-worker.js?v=2',
   './renju-main-fallback.js?v=2',
-  './app.js?v=278'
+  './app.js?v=279'
 ];
 
 function isBigOrDynamic(url) {
