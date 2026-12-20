@@ -7,7 +7,7 @@
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261220-1500';
+  const QJ_BUILD = '20261220-1715';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -840,6 +840,13 @@
   let anHoverScan = null;      // 悬停命中的扫描点 {x,y,win}
   let anFocus = null;          // 单点深算（「只分析此点」）：{x,y,color,pv,win,eval,depth}。非空时引擎把全部算力锁在该点后续变化上
   let anCtxXy = null;          // 右键菜单针对的棋盘点 {x,y}
+  let anPinCand = -1;          // 点击路线后钉在棋盘上的候选下标（-1 无）
+  let anPinStep = 0;           // 钉住候选揭示到第几手
+  let anAiB = false, anAiW = false, anAiTimer = 0, anAiSeq = 0; // AI 执黑/执白与自动落子调度
+  let anBalanceOn = false;     // 平衡点模式：正在扫描或已标出平衡点
+  let anBalanceMarks = [];     // 扫描得到的平衡点 [{x,y,win,eval}]
+  let anScanFmt = 'win';       // 扫描点显示：win 胜率 | score 评分
+  try { if (localStorage.getItem('qj_analysis_scanfmt') === 'score') anScanFmt = 'score'; } catch (e) {}
   let anInited = false;
   let anFirstFrameShown = false;   // 本轮分析是否已显示过首帧（首帧立即显示，之后显示节流）
   let anLastPaintAt = 0;           // 上次显示层重绘时间（节流用）
@@ -898,6 +905,21 @@
     const caps = anCaps(), n = Math.round(Number(v) / 128) * 128;
     return Math.max(128, Math.min(caps.hashCap, isFinite(n) && n > 0 ? n : 256));
   }
+  function anSetCountValue(v) {
+    const n = clampNum(v, 1, 20, 6);
+    try { localStorage.setItem('qj_analysis_count', String(n)); } catch (e) {}
+    const cEl = $('#an-count'); if (cEl && String(cEl.value) !== String(n)) cEl.value = String(n);
+    const num = $('#an-count-num'); if (num) num.textContent = String(n);
+    if (anSelCand >= n) anSelCand = 0;
+    if (anPinCand >= n) { anPinCand = -1; anPinStep = 0; }
+    anDraw(); renderAnCandidates(); renderAnPV();
+  }
+  function anSyncBudgetUI() {
+    const b = $('#an-budget'), cur = b ? clampNum(b.value, 0.2, 600, 5) : 5;
+    document.querySelectorAll('#an-settings-modal [data-an-budget]').forEach(btn => {
+      btn.classList.toggle('is-on', Number(btn.dataset.anBudget) === cur);
+    });
+  }
   function anFillPerformance() {
     const caps = anCaps();
     const tEl = $('#an-threads'), hEl = $('#an-hash'), cEl = $('#an-count');
@@ -906,15 +928,10 @@
       cEl.min = '1'; cEl.max = '20'; cEl.step = '1'; cEl.disabled = false;
       const savedN = Number(localStorage.getItem('qj_analysis_count'));
       cEl.value = String(clampNum(Number.isFinite(savedN) && savedN >= 1 ? savedN : 6, 1, 20, 6));
-      const applyN = () => {
-        cEl.value = String(clampNum(cEl.value, 1, 20, 6));
-        localStorage.setItem('qj_analysis_count', cEl.value);
-        if (anSelCand >= anCandCount()) anSelCand = 0;
-        anDraw(); renderAnCandidates();
-      };
-      cEl.onchange = applyN;
-      cEl.oninput = applyN;
+      cEl.onchange = () => anSetCountValue(cEl.value);
+      cEl.oninput = () => anSetCountValue(cEl.value);
     }
+    const numEl = $('#an-count-num'); if (numEl) numEl.textContent = String(anCandCount());
     if (tEl) {
       tEl.min = '1'; tEl.max = String(caps.threadCap); tEl.step = '1'; tEl.disabled = false;
       const saved = Number(localStorage.getItem('qj_analysis_threads'));
@@ -935,6 +952,30 @@
         anUpdateCapNote();
       };
     }
+    const cau = $('#an-caution');
+    if (cau) {
+      const saved = Number(localStorage.getItem('qj_analysis_caution'));
+      cau.value = saved === 3 ? '3' : '5';
+      cau.onchange = () => {
+        cau.value = cau.value === '3' ? '3' : '5';
+        try { localStorage.setItem('qj_analysis_caution', cau.value); } catch (e) {}
+      };
+    }
+    const nodes = $('#an-nodes');
+    if (nodes) {
+      const saved = String(localStorage.getItem('qj_analysis_nodes') || '0');
+      if (Array.from(nodes.options).some(o => o.value === saved)) nodes.value = saved;
+      nodes.onchange = () => { try { localStorage.setItem('qj_analysis_nodes', nodes.value); } catch (e) {} };
+    }
+    const budget = $('#an-budget');
+    if (budget) {
+      const saved = Number(localStorage.getItem('qj_analysis_budget'));
+      if (isFinite(saved) && saved >= 0.2) budget.value = String(clampNum(saved, 0.2, 600, 5));
+      budget.oninput = () => { try { localStorage.setItem('qj_analysis_budget', String(clampNum(budget.value, 0.2, 600, 5))); } catch (e) {} anSyncBudgetUI(); };
+      budget.onchange = () => { budget.value = String(clampNum(budget.value, 0.2, 600, 5)); budget.oninput(); };
+    }
+    anSyncBudgetUI();
+    if (typeof anSyncScanFmtUI === 'function') anSyncScanFmtUI();
     anUpdateCapNote();
   }
   function anUpdateCapNote() {
@@ -957,7 +998,11 @@
     const threadsEl = $('#an-threads'), hashEl = $('#an-hash');
     const threads = threadsEl ? anClampThreads(threadsEl.value) : 1;
     const hashMb = hashEl ? anClampHash(hashEl.value) : 256;
-    return { threads, hashMb, caution: 5, cutoff: 'movetime', nodesCap: 0, ttClear: 'game', strength: 100 };
+    const cautionEl = $('#an-caution');
+    const caution = cautionEl && Number(cautionEl.value) === 3 ? 3 : 5;
+    const nodesEl = $('#an-nodes');
+    const nodesCap = nodesEl ? clampNum(nodesEl.value, 0, 200000000, 0) : 0;
+    return { threads, hashMb, caution, cutoff: 'movetime', nodesCap, ttClear: 'game', strength: 100 };
   }
   function clampNum(v, lo, hi, def) { const n = Math.round(Number(v)); return isFinite(n) ? Math.max(lo, Math.min(hi, n)) : def; }
   // 分析点数（棋盘上最多显示几个候选圈 + 候选条数）：用户可自定义 1–20，持久化。
@@ -1099,9 +1144,37 @@
   function anNormalizeScanPoints(points) {
     return (points || []).map(p => ({
       x: p.x, y: p.y, depth: p.depth || 0,
+      eval: p.eval == null ? '' : String(p.eval),
       win: (p.win === null || p.win === undefined || !isFinite(Number(p.win)))
         ? null : Math.max(0, Math.min(1, Number(p.win)))
     }));
+  }
+  // 局面代码面板：自动同步当前代码与坐标，用户正在输入时不覆盖。
+  function anSyncCodeUI(force) {
+    const inp = $('#an-code-input'); if (!inp) return;
+    if (force || document.activeElement !== inp) inp.value = anEncode();
+    const alt = $('#an-code-alt');
+    if (alt) alt.textContent = anMoves.length ? ('坐标：' + anMoves.map(m => m.x + ',' + m.y).join(' ')) : '坐标：—';
+  }
+  function anSyncScanFmtUI() {
+    $$('[data-an-fmt]').forEach(el => {
+      const on = el.getAttribute('data-an-fmt') === anScanFmt;
+      el.classList.toggle('is-on', on);
+      el.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    const box = $('#an-route-fmt');
+    if (box) box.hidden = !(anMode === 'scan' && anScanPoints.length > 0);
+  }
+  function anSetScanFmt(fmt) {
+    anScanFmt = fmt === 'score' ? 'score' : 'win';
+    try { localStorage.setItem('qj_analysis_scanfmt', anScanFmt); } catch (e) {}
+    anSyncScanFmtUI();
+    anDraw(); renderAnCandidates();
+    if (anMode === 'scan' && anScanPoints.length) toast('扫描标记：' + (anScanFmt === 'score' ? '评分' : '胜率'));
+  }
+  function anScanLabel(p) {
+    if (anScanFmt === 'score') return anShownScore(p && p.eval) || anShownWinText(p && p.win);
+    return anShownWinText(p && p.win);
   }
 
   function anDraw() {
@@ -1126,18 +1199,28 @@
     if (anMode === 'scan' && anScanPoints.length) {
       for (const p of anScanPoints) {
         const x = px(p.x), y = py(p.y);
-        // 扫描点数字与配色统一为轮到方胜率（红=轮到方优），和大卡同口径。
-        const pctLabel = anShownWinText(p.win);
+        // 扫描点数字与配色统一为轮到方胜率（红=轮到方优），和大卡同口径；可切换显示评分。
+        const pctLabel = anScanLabel(p);
         const heat = anHeatColor(p.win);
-        ctx.beginPath(); ctx.arc(x, y, R * .86, 0, Math.PI * 2);
+        ctx.beginPath(); ctx.arc(x, y, R * .82, 0, Math.PI * 2);
         ctx.fillStyle = heat.fill; ctx.fill();
         ctx.strokeStyle = heat.ring;
         ctx.lineWidth = Math.max(1, cell * .03); ctx.stroke();
         ctx.fillStyle = '#fff';
-        ctx.font = '800 ' + Math.max(9, cell * .27) + 'px system-ui';
+        const fs = anScanFmt === 'score' ? Math.max(8, cell * (String(pctLabel).length > 4 ? .21 : .25)) : Math.max(9, cell * .27);
+        ctx.font = '800 ' + fs + 'px system-ui';
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.lineWidth = 2.4; ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.strokeText(pctLabel, x, y);
         ctx.fillText(pctLabel, x, y);
+      }
+      // 平衡点：给最接近均势的选点加紫色高亮圈，第二次点「平衡点」即落子
+      if (anBalanceMarks.length) {
+        for (const p of anBalanceMarks) {
+          const x = px(p.x), y = py(p.y);
+          ctx.beginPath(); ctx.arc(x, y, R * .98, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(255,255,255,.92)'; ctx.lineWidth = Math.max(4, cell * .12); ctx.stroke();
+          ctx.strokeStyle = 'rgba(103,74,246,.98)'; ctx.lineWidth = Math.max(2.4, cell * .075); ctx.stroke();
+        }
       }
     } else if (anCands.length) {
       // 候选点：Meter 同款圆圈——圈内只放「胜率 + 评分」两行，不再叠排名小徽标；
@@ -1196,8 +1279,12 @@
     // ===== Lizzie 式悬停变化：悬停到某个候选/空点时，在盘上叠加它的后续变化序列 =====
     // 数据完全复用引擎已算好的 anCands[i].pv，不额外发引擎请求，绝无并发竞态。
     const hvCand = anHoverCand >= 0 ? anCands[anHoverCand] : null;
+    const pinCand = (anHoverCand < 0 && anPinCand >= 0 && anCands[anPinCand]) ? anCands[anPinCand] : null;
     if (hvCand && hvCand.pv && hvCand.pv.length > 1) {
       anDrawVariation(ctx, px, py, cell, hvCand.pv, anMoves.length, hvCand.win, anHoverStep);
+    } else if (pinCand && pinCand.pv && pinCand.pv.length > 1) {
+      // 点击分析路线后把该路线钉在棋盘上预览（悬停优先）
+      anDrawVariation(ctx, px, py, cell, pinCand.pv, anMoves.length, pinCand.win, Math.max(1, anPinStep || pinCand.pv.length));
     } else if (anMode === 'scan' && anHoverScan) {
       // 扫描模式悬停：在点上画一个放大的胜率气泡，直接读数
       const hx = px(anHoverScan.x), hy = py(anHoverScan.y);
@@ -1207,9 +1294,9 @@
       ctx.fillStyle = heat.fill; ctx.fill();
       ctx.strokeStyle = heat.ring; ctx.lineWidth = Math.max(1.5, cell * .04); ctx.stroke();
       ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.font = '800 ' + Math.max(10, cell * .3) + 'px system-ui';
+      ctx.font = '800 ' + Math.max(9, cell * (anScanFmt === 'score' ? .24 : .3)) + 'px system-ui';
       ctx.lineWidth = 2.6; ctx.strokeStyle = 'rgba(0,0,0,.6)';
-      const t = anShownWinText(anHoverScan.win);
+      const t = anScanLabel(anHoverScan);
       ctx.strokeText(t, hx, hy); ctx.fillText(t, hx, hy);
     }
   }
@@ -1271,8 +1358,19 @@
   function anRender() {
     const st = $('#analysis-status');
     if (st) {
-      st.textContent = anRunning ? (anMode === 'scan' ? '扫描中…' : (anMode === 'focus' ? '单点深算中 · 算力集中一点…' : '分析中…'))
-        : (anFocus ? '单点深算已停 · 焦点线保留（落子/重开即退出）' : (insightBooted ? '引擎就绪 · 可分析' : (insightBootFailed ? '引擎加载失败' : '引擎待命 · 首次分析自动加载')));
+      let txt;
+      if (anRunning) {
+        if (anMode === 'scan') txt = anBalanceOn ? '平衡点计算中…' : '扫描中…';
+        else if (anMode === 'focus') txt = '单点深算中 · 算力集中一点…';
+        else if (anMode === 'playone') txt = (anAiB || anAiW) ? 'AI 思考中…' : '计算一手中…';
+        else txt = '分析中…';
+      } else {
+        txt = anBalanceMarks.length
+          ? ('平衡点：' + G.coord(anBalanceMarks[0].x, anBalanceMarks[0].y) + ' · 再点「平衡点」落子')
+          : (anFocus ? '单点深算已停 · 焦点线保留（落子/重开即退出）'
+            : (insightBooted ? '引擎就绪 · 可分析' : (insightBootFailed ? '引擎加载失败' : '引擎待命 · 按需加载')));
+      }
+      st.textContent = txt;
       st.classList.toggle('is-running', anRunning);
     }
     const pos = $('#an-pos'); if (pos) pos.textContent = anMovesLabel();
@@ -1282,6 +1380,18 @@
     const analyzeBtn = $('#an-analyze'), stopBtn = $('#an-stop');
     if (analyzeBtn) analyzeBtn.disabled = anRunning;
     if (stopBtn) stopBtn.disabled = !anRunning;
+    const aiB = $('#an-ai-b'), aiW = $('#an-ai-w');
+    if (aiB) { aiB.classList.toggle('is-on', anAiB); aiB.setAttribute('aria-pressed', anAiB ? 'true' : 'false'); }
+    if (aiW) { aiW.classList.toggle('is-on', anAiW); aiW.setAttribute('aria-pressed', anAiW ? 'true' : 'false'); }
+    const balBtn = $('#an-balance');
+    if (balBtn) {
+      const on = anBalanceOn || anBalanceMarks.length > 0;
+      balBtn.classList.toggle('is-on', on);
+      balBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      balBtn.title = anBalanceMarks.length ? '再点一次在平衡点落子' : '寻找当前局面最接近均势的选点';
+    }
+    const countNum = $('#an-count-num');
+    if (countNum) countNum.textContent = String(anCandCount());
     // 评估卡：统一显示「轮到方（当前行棋方）」胜率——轮到白就显示白方胜率（用户口径）。
     const inFocus = !!anFocus;
     const mName = anToMoveName(), otherName = anToMoveOther();
@@ -1292,13 +1402,9 @@
     const pct = Math.round(showWin * 100);
     const titleEl = $('#an-eval-title'); if (titleEl) titleEl.textContent = mName + '方胜率';
     const big = $('#an-eval-big'); if (big) big.textContent = (vWin === null ? '—' : pct + '%');
-    // 开局极端胜率：绝不藏数字（用户最恨「胜率变 —」），而是把「先手趋势、非实战胜率」
-    // 做成醒目常驻标注——标题栏直接标明、大数字挂角标、副标题给完整解释，三重提醒。
     const opening = anIsOpening() && vWin !== null;
     const sideLabel = $('#an-eval-side');
     if (sideLabel) {
-      // 头部明确写「轮到白方 / 轮到黑方」，与标题的「白方胜率 / 黑方胜率」一致。
-      // 单点深算时补充坐标，强调这是假设手、不进棋谱。
       sideLabel.textContent = inFocus
         ? (mName + '方胜率 · 单点深算 ' + G.coord(anFocus.x, anFocus.y))
         : (opening ? '先手趋势 · ' : '') + '轮到' + mName + '方';
@@ -1307,23 +1413,29 @@
     if (big) big.classList.toggle('is-opening', opening);
     const sub = $('#an-eval-sub');
     if (sub) {
-      // 副标题先写轮到方：轮白 → 白 X% · 黑 Y%，全页（含候选圈）都按这一个方向读。
       sub.textContent = vWin === null ? '等待引擎胜率'
         : (mName + ' ' + pct + '% · ' + otherName + ' ' + (100 - pct) + '%'
           + (inFocus ? '｜假设落子，不进棋谱' : (opening ? '｜开局先手趋势，非真实胜负概率' : '')));
       sub.classList.toggle('is-opening', opening && !inFocus);
     }
-    const fill = $('#an-eval-fill'); if (fill) fill.style.width = pct + '%';
+    const wrB = $('#an-wr-b'), wrW = $('#an-wr-w');
+    const blackPct = vWin === null ? 50 : (mName === '黑' ? pct : 100 - pct);
+    if (wrB) wrB.textContent = (vWin === null ? '—' : blackPct + '%');
+    if (wrW) wrW.textContent = (vWin === null ? '—' : (100 - blackPct) + '%');
+    // 胜率条：左黑右白（参考 Meter-Gomoku），#an-eval-fill 控制左侧黑方占比
+    const fill = $('#an-eval-fill'); if (fill) fill.style.width = (vWin === null ? 50 : blackPct) + '%';
     const dep = $('#an-eval-depth'); if (dep) dep.textContent = anStats && anStats.depth ? String(anStats.depth) : '—';
     const nodes = $('#an-eval-nodes'); if (nodes) nodes.textContent = anStats && anStats.nodes ? anStats.nodes.toLocaleString() : '—';
     const timeEl = $('#an-eval-time'); if (timeEl) timeEl.textContent = anStats && anStats.time ? (anStats.time / 1000).toFixed(1) + 's' : '—';
     const nps = $('#an-eval-nps'); if (nps) nps.textContent = anStats && anStats.nps ? anStats.nps.toLocaleString() : '—';
     const score = $('#an-eval-score');
     if (score) {
-      // 分数与胜率同为轮到方口径：普通局面原样显示，焦点局面取反回焦点手方。
       const sc = anStats && anStats.eval ? (inFocus ? anFocusMoverScore(anStats.eval) : anShownScore(anStats.eval)) : '';
       score.textContent = sc ? (mName + '方分数 ' + sc) : '分数 —';
     }
+    anSyncCodeUI();
+    anSyncScanFmtUI();
+    anXfBounds();
     // 候选列表
     renderAnCandidates();
     anDraw();
@@ -1331,66 +1443,227 @@
   }
   function renderAnCandidates() {
     const box = $('#an-candidates'); if (!box) return;
-    // 标题动态写清「轮到方胜率」：轮到白时整列都是白方下这一手的胜率
     const meta = $('#an-cand-meta');
     if (meta) meta.textContent = anFocus
-      ? (anToMoveName() + '方胜率 · 单点深算 ' + G.coord(anFocus.x, anFocus.y) + ' · 算力集中这一条线（假设落子，不进棋谱）')
-      : ('轮到方胜率 · 点选候选可在棋盘查看变化');
+      ? (anToMoveName() + '方胜率 · 单点深算 ' + G.coord(anFocus.x, anFocus.y) + ' · 假设落子，不进棋谱')
+      : (anMode === 'scan' && anScanPoints.length
+        ? '扫描：每点=轮到方下在此处的胜率 · 点行落子'
+        : '点选路线在棋盘预览变化 · 滚轮展开悬停变化');
     if (anMode === 'scan' && anScanPoints.length) {
-      // 扫描点数值本身就是轮到方胜率，按胜率从高到低排（轮到方最优在前）。
       const moverScore = p => {
         if (p.win === null || p.win === undefined || !isFinite(Number(p.win))) return -1;
         return Number(p.win);
       };
-      const sorted = anScanPoints.slice().sort((a, b) => moverScore(b) - moverScore(a)).slice(0, 8);
-      box.innerHTML = sorted.map((p, i) => '<button class="an-route-row' + (i === 0 ? ' is-sel' : '') + '" data-x="' + p.x + '" data-y="' + p.y + '"><span class="an-route-rank">' + (i + 1) + '</span><span class="an-route-moves"><span class="an-route-mv">' + G.coord(p.x, p.y) + '</span></span><span class="an-route-ev">' + anShownWinText(p.win) + '</span></button>').join('');
+      const balSet = new Set(anBalanceMarks.map(p => p.x + ',' + p.y));
+      const sorted = anScanPoints.slice().sort((a, b) => {
+        const ab = balSet.has(a.x + ',' + a.y) ? 1 : 0, bb = balSet.has(b.x + ',' + b.y) ? 1 : 0;
+        return (bb - ab) || (moverScore(b) - moverScore(a));
+      }).slice(0, 8);
+      box.innerHTML = sorted.map((p, i) => {
+        const isBal = balSet.has(p.x + ',' + p.y);
+        const ev = anScanLabel(p);
+        const subSc = anScanFmt === 'score' ? anShownWinText(p.win) : (anShownScore(p.eval) || '');
+        return '<button type="button" class="an-route-row' + (i === 0 ? ' is-sel' : '') + (isBal ? ' is-bal' : '') + '" data-x="' + p.x + '" data-y="' + p.y + '">'
+          + '<span class="an-route-rank">' + (i + 1) + '</span>'
+          + '<span class="an-route-moves"><span class="an-route-mv">' + G.coord(p.x, p.y) + '</span>' + (isBal ? '<span class="an-route-tag">平衡点</span>' : '') + '</span>'
+          + '<span class="an-route-ev">' + ev + (subSc ? '<i class="an-route-score">' + subSc + '</i>' : '') + '</span></button>';
+      }).join('');
     } else if (anCands.length) {
       box.innerHTML = anCands.slice(0, anCandCount()).map((c, i) => {
         if (!c.pv || !c.pv[0]) return '';
-        const moves = c.pv.slice(0, 12).map(p => '<span class="an-route-mv">' + G.coord(p.x, p.y) + '</span>').join('');
-        // 候选胜率与分数统一为轮到方视角，与大卡同口径（候选圈/列表/变化卡三处一致）。
+        const moves = c.pv.slice(0, 12).map((p, k) => '<span class="an-route-mv" data-step="' + (k + 1) + '" title="点击预览到第 ' + (k + 1) + ' 手">' + G.coord(p.x, p.y) + '</span>').join('');
         const pct = anShownWinText(c.win);
         const sc = anShownScore(c.eval);
-        // 序号圆点用与棋盘候选圈完全相同的次序颜色（青蓝→绿→黄绿→渐淡），两边对得上号
         const pal = anCandPalette(i);
-        return '<button class="an-route-row' + (i === anSelCand ? ' is-sel' : '') + '" data-idx="' + i + '"><span class="an-route-rank" style="background:' + pal.solid + ';color:' + AN_CAND_INK + '">' + (i + 1) + '</span><span class="an-route-moves">' + moves + '</span><span class="an-route-ev">' + pct + (sc ? '<i class="an-route-score">' + sc + '</i>' : '') + '</span></button>';
+        const sel = i === (anPinCand >= 0 ? anPinCand : anSelCand);
+        return '<button type="button" class="an-route-row' + (sel ? ' is-sel' : '') + '" data-idx="' + i + '"><span class="an-route-rank" style="background:' + pal.solid + ';color:' + AN_CAND_INK + '">' + (i + 1) + '</span><span class="an-route-moves">' + moves + '</span><span class="an-route-ev">' + pct + (sc ? '<i class="an-route-score">' + sc + '</i>' : '') + '</span></button>';
       }).join('');
     } else {
       box.innerHTML = '<div class="an-empty">点「计算分析」后显示引擎持续加深的多条变化图</div>';
     }
     box.querySelectorAll('.an-route-row').forEach(el => {
-      el.onclick = () => {
-        if (el.dataset.idx !== undefined) { anSelCand = +el.dataset.idx; anDraw(); renderAnCandidates(); renderAnPV(); }
-        else { // 扫描点：点击落子
+      el.onclick = (e) => {
+        if (el.dataset.idx !== undefined) {
+          const idx = +el.dataset.idx;
+          anSelCand = idx;
+          const mv = e.target && e.target.closest ? e.target.closest('.an-route-mv') : null;
+          if (mv && mv.dataset.step) {
+            anPinCand = idx;
+            anPinStep = Math.max(1, Math.min(19, +mv.dataset.step || 1));
+          } else {
+            anPinCand = idx;
+            anPinStep = 19; // 整条路线钉在棋盘预览
+          }
+          anDraw(); renderAnCandidates(); renderAnPV();
+        } else { // 扫描点：点击落子
           anPlace(+el.dataset.x, +el.dataset.y);
         }
       };
     });
+    anSyncScanFmtUI();
   }
   function renderAnPV() {
     const box = $('#an-pv'); if (!box) return;
-    // 悬停命中候选时预览它的变化（Lizzie 同款：鼠标扫过哪条就在卡片里显示哪条），
-    // 鼠标离开后回落到你点选的 anSelCand。
-    const idx = anHoverCand >= 0 ? anHoverCand : anSelCand;
+    const idx = anHoverCand >= 0 ? anHoverCand : ((anPinCand >= 0 && anCands[anPinCand]) ? anPinCand : anSelCand);
     const sel = anCands[idx];
     if (sel && sel.pv && sel.pv.length) {
-      // 选中变化：胜率统一为轮到方视角，标签写清哪一方
-      const tag = sel.focus ? ('单点深算 ' + G.coord(sel.x, sel.y))
-        : (anHoverCand >= 0 ? '悬停预览' : ('第 ' + (idx + 1) + ' 候选'));
-      const max = Math.min(sel.pv.length, 19);
       const hovering = anHoverCand >= 0;
-      const revealN = hovering ? Math.min(anHoverStep, max) : max; // 非悬停（锁定候选）时整条都算已显示
-      const stepTxt = (hovering && sel.pv.length > 1)
-        ? ' · 滚轮展开 ' + revealN + '/' + max + ' 手' : '';
+      const pinned = !hovering && anPinCand === idx && anPinStep > 0;
+      const tag = sel.focus ? ('单点深算 ' + G.coord(sel.x, sel.y))
+        : (hovering ? '悬停预览' : (pinned ? '棋盘预览' : ('第 ' + (idx + 1) + ' 候选')));
+      const max = Math.min(sel.pv.length, 19);
+      const revealN = hovering ? Math.min(anHoverStep, max) : (pinned ? Math.min(anPinStep, max) : max);
+      const stepTxt = ((hovering || pinned) && sel.pv.length > 1)
+        ? ' · 已展开 ' + revealN + '/' + max + ' 手' : '';
       $('#an-pv-meta').textContent = tag + ' · ' + anToMoveName() + '方 ' + anShownWinText(sel.win) + ' · ' + (sel.depth || 0) + ' 层' + stepTxt;
       box.innerHTML = sel.pv.map((p, i) => {
         if (i >= 19) return '';
         const cls = 'an-pv-step' + (i === 0 ? ' is-first' : '') + (i < revealN ? ' is-shown' : '');
-        return '<span class="' + cls + '">' + G.coord(p.x, p.y) + '</span>';
+        return '<span class="' + cls + '" data-idx="' + idx + '" data-step="' + (i + 1) + '" title="点击在棋盘预览到第 ' + (i + 1) + ' 手">' + G.coord(p.x, p.y) + '</span>';
       }).join('<span class="an-pv-arrow">→</span>');
     } else {
       $('#an-pv-meta').textContent = '引擎主变化';
       box.innerHTML = '<span class="an-empty">暂无变化图 · 悬停候选点可预览后续</span>';
+    }
+  }
+
+  // ===== AI 自动落子（AI执黑 / AI执白）=====
+  function anCancelAiTimer() { anAiSeq++; if (anAiTimer) { clearTimeout(anAiTimer); anAiTimer = 0; } }
+  function anMaybeAiMove(delay) {
+    anCancelAiTimer();
+    if (!anAiB && !anAiW) return;
+    if (anRunning || anMode === 'scan' || anBalanceOn) return;
+    const color = anNextColor();
+    if (!(color === B ? anAiB : anAiW)) return;
+    const seq = anAiSeq;
+    anAiTimer = setTimeout(() => {
+      if (seq !== anAiSeq) return;
+      if (anRunning || anMode === 'scan' || anBalanceOn) return;
+      const c2 = anNextColor();
+      if (!(c2 === B ? anAiB : anAiW)) return;
+      anAiTimer = 0;
+      anPlayOne(true);
+    }, delay == null ? 180 : delay);
+  }
+  function anToggleAi(side) {
+    if (side === 'b') anAiB = !anAiB; else anAiW = !anAiW;
+    const on = side === 'b' ? anAiB : anAiW;
+    const label = side === 'b' ? 'AI执黑' : 'AI执白';
+    try { toast(label + (on ? '已开启' : '已关闭')); } catch (e) {}
+    if (on) {
+      anCancelAiTimer();
+      anStopAnalysis();
+      anBalanceOn = false; anBalanceMarks = [];
+      anCands = []; anStats = null; anScanPoints = [];
+      anPinCand = -1; anPinStep = 0;
+      anMode = 'analysis';
+      anRender(); renderAnPV();
+      anMaybeAiMove(140);
+    } else {
+      anCancelAiTimer();
+      if (anMode === 'playone') { anStopAnalysis(); anMode = 'analysis'; }
+      anRender();
+      anMaybeAiMove(140);
+    }
+  }
+
+  // ===== 平衡点：扫描当前局面，取最接近 50% 的选点；再点一次落子 =====
+  function anPickBalancePoints() {
+    const occupied = new Set(anMoves.map(m => m.x + ',' + m.y));
+    const cand = anScanPoints.filter(p => p && p.x >= 0 && p.y >= 0 && !occupied.has(p.x + ',' + p.y)
+      && p.win !== null && p.win !== undefined && isFinite(Number(p.win)));
+    if (!cand.length) return [];
+    cand.sort((a, b) => Math.abs(Number(a.win) - 0.5) - Math.abs(Number(b.win) - 0.5) || (Number(b.win) - Number(a.win)));
+    return [cand[0]];
+  }
+  function anToggleBalance() {
+    if (anBalanceMarks.length) {
+      const p = anBalanceMarks[0];
+      const onBoard = anBoard();
+      anBalanceOn = false;
+      anBalanceMarks = [];
+      if (p && onBoard[p.y * N + p.x] === G.E) {
+        try { toast('已在平衡点落子 ' + G.coord(p.x, p.y)); } catch (e) {}
+        anPlace(p.x, p.y);
+      } else {
+        anRender();
+      }
+      return;
+    }
+    if (anRunning && anMode === 'scan' && anBalanceOn) {
+      anCancelAiTimer();
+      anStopAnalysis();
+      anBalanceOn = false; anBalanceMarks = [];
+      anRender();
+      try { toast('已取消平衡点计算'); } catch (e) {}
+      return;
+    }
+    if (!anMoves.length) { try { toast('空盘没有平衡点，请先落一手'); } catch (e) {} return; }
+    anCancelAiTimer();
+    anBalanceOn = true; anBalanceMarks = [];
+    anStartScan(true);
+    try { toast('平衡点计算中…'); } catch (e) {}
+  }
+
+  // ===== 局面变换：旋转 / 翻转 / 对角 / 逐格平移 =====
+  function anXfBounds() {
+    const panelBtn = $('#an-transform-toggle');
+    if (panelBtn) panelBtn.disabled = !anMoves.length && !anRedo.length;
+    const pts = anMoves.concat(anRedo);
+    let minX = N, maxX = -1, minY = N, maxY = -1;
+    for (const m of pts) { if (m.x < minX) minX = m.x; if (m.x > maxX) maxX = m.x; if (m.y < minY) minY = m.y; if (m.y > maxY) maxY = m.y; }
+    const noStones = !pts.length;
+    const set = (kind, dis) => { const el = document.querySelector('[data-an-xf="' + kind + '"]'); if (el) el.disabled = noStones || !!dis; };
+    set('up', minY <= 0); set('down', maxY >= N - 1); set('left', minX <= 0); set('right', maxX >= N - 1);
+  }
+  function anToggleXf(open) {
+    const panel = $('#an-xf-panel'), btn = $('#an-transform-toggle');
+    if (!panel) return;
+    const want = open == null ? panel.hidden : !!open;
+    panel.hidden = !want;
+    if (btn) btn.setAttribute('aria-expanded', want ? 'true' : 'false');
+    if (want) anXfBounds();
+  }
+  function anApplyTransform(kind) {
+    if (!anMoves.length && !anRedo.length) { try { toast('当前没有棋子可变换'); } catch (e) {} return; }
+    const sym = {
+      rot: (x, y) => [N - 1 - y, x],
+      fliph: (x, y) => [N - 1 - x, y],
+      flipv: (x, y) => [x, N - 1 - y],
+      diag: (x, y) => [y, x],
+      anti: (x, y) => [N - 1 - y, N - 1 - x]
+    };
+    const pans = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+    const names = { rot: '旋转 90°', fliph: '左右翻转', flipv: '上下翻转', diag: '主对角', anti: '副对角', up: '上移', down: '下移', left: '左移', right: '右移' };
+    let map;
+    if (sym[kind]) {
+      const f = sym[kind];
+      map = m => ({ x: f(m.x, m.y)[0], y: f(m.x, m.y)[1], color: m.color });
+    } else if (pans[kind]) {
+      const d = pans[kind];
+      const all = anMoves.concat(anRedo);
+      if (all.some(m => m.x + d[0] < 0 || m.x + d[0] >= N || m.y + d[1] < 0 || m.y + d[1] >= N)) {
+        try { toast('该方向已到棋盘边缘，无法继续平移'); } catch (e) {}
+        anXfBounds();
+        return;
+      }
+      map = m => ({ x: m.x + d[0], y: m.y + d[1], color: m.color });
+    } else return;
+    const wasRunning = anRunning && anMode === 'analysis';
+    const before = anEncode();
+    anCancelAiTimer();
+    anStopAnalysis();
+    anMoves = anMoves.map(map);
+    anRedo = anRedo.map(map);
+    const moved = anEncode() !== before;
+    anCands = []; anStats = null; anScanPoints = []; anSelCand = 0;
+    anPinCand = -1; anPinStep = 0; anBalanceOn = false; anBalanceMarks = [];
+    anMode = 'analysis';
+    anRender(); renderAnPV(); anXfBounds();
+    if (moved) {
+      try { toast('已变换：' + names[kind]); } catch (e) {}
+      if (wasRunning) anResumeAfterPositionChange();
+      else anMaybeAiMove(150);
     }
   }
 
@@ -1400,18 +1673,22 @@
     if (b[y * N + x] !== G.E) return;
     // 持续分析中落子：记住这个状态，清空旧结果后自动对新局面接着算（Meter 同款）。
     const resume = anRunning && anMode === 'analysis';
+    anCancelAiTimer();
     anMoves.push({ x, y, color: anNextColor() });
     anRedo = [];
     anStopAnalysis();
     try { playStone(anMoves[anMoves.length - 1].color); } catch (e) {}
     anCands = []; anStats = null; anScanPoints = []; anSelCand = 0;
+    anPinCand = -1; anPinStep = 0; anBalanceOn = false; anBalanceMarks = [];
+    anMode = 'analysis';
     anRender(); renderAnPV();
     if (resume) setTimeout(() => { anStartAnalyze(); }, 60);
+    else anMaybeAiMove(170);
   }
   // 局面切换（落子/悔棋/重做）后保持持续分析：Meter 同款，倒一步也对新局面接着算。
   // 旧实现只在 anPlace 里做了 resume，anUndo/anRedoMove 直接停掉，用户「往后倒一步就停止分析」。
   function anResumeAfterPositionChange() {
-    anCands = []; anStats = null; anScanPoints = []; anSelCand = 0;
+    anCands = []; anStats = null; anScanPoints = []; anSelCand = 0; anPinCand = -1; anPinStep = 0;
     anRender(); renderAnPV();
     const seq = ++anResumeSeq;
     setTimeout(() => { if (seq === anResumeSeq && anMode === 'analysis') anStartAnalyze(); }, 60);
@@ -1420,24 +1697,33 @@
   function anUndo() {
     if (!anMoves.length) return;
     const resume = anRunning && anMode === 'analysis';
+    anCancelAiTimer();
     anRedo.push(anMoves.pop());
     anStopAnalysis();
+    anPinCand = -1; anPinStep = 0; anBalanceOn = false; anBalanceMarks = [];
     if (resume) { anResumeAfterPositionChange(); return; }
-    anCands = []; anStats = null; anScanPoints = [];
-    anRender(); renderAnPV();
+    anCands = []; anStats = null; anScanPoints = []; anMode = 'analysis';
+    anRender(); renderAnPV(); anMaybeAiMove(140);
   }
   function anRedoMove() {
     if (!anRedo.length) return;
     const resume = anRunning && anMode === 'analysis';
+    anCancelAiTimer();
     anMoves.push(anRedo.pop());
     anStopAnalysis();
+    anPinCand = -1; anPinStep = 0; anBalanceOn = false; anBalanceMarks = [];
     if (resume) { anResumeAfterPositionChange(); return; }
-    anCands = []; anStats = null; anScanPoints = [];
-    anRender(); renderAnPV();
+    anCands = []; anStats = null; anScanPoints = []; anMode = 'analysis';
+    anRender(); renderAnPV(); anMaybeAiMove(140);
   }
   function anRestart() {
-    anStopAnalysis(); anMoves = []; anRedo = []; anCands = []; anStats = null; anScanPoints = []; anSelCand = 0;
-    anRender(); renderAnPV();
+    anCancelAiTimer();
+    anStopAnalysis();
+    anAiB = false; anAiW = false;
+    anMoves = []; anRedo = []; anCands = []; anStats = null; anScanPoints = []; anSelCand = 0;
+    anPinCand = -1; anPinStep = 0; anBalanceOn = false; anBalanceMarks = [];
+    anMode = 'analysis';
+    anRender(); renderAnPV(); anSyncCodeUI(true);
   }
   function anStopAnalysis() {
     anResumeSeq++; // 作废尚未执行的「局面切换后续算」定时器
@@ -1468,6 +1754,9 @@
   let anPendingStart = null;
 
   function anStartAnalyze() {
+    anCancelAiTimer();
+    anBalanceOn = false; anBalanceMarks = [];
+    anPinCand = -1; anPinStep = 0;
     anEnsureEngineThen(() => {
       if (!insightWorker || !insightBooted) return;
       // 空棋盘不再自动落天元：棋盘保持空盘，引擎对空盘会直接给出天元候选（走 anFallbackCandidates
@@ -1490,19 +1779,25 @@
       anRender(); renderAnPV();
     });
   }
-  function anStartScan() {
+  function anStartScan(fromBalance) {
+    anCancelAiTimer();
+    if (fromBalance) { anBalanceOn = true; anBalanceMarks = []; }
+    else { anBalanceOn = false; anBalanceMarks = []; }
+    anPinCand = -1; anPinStep = 0;
     anEnsureEngineThen(() => {
       if (!insightWorker || !insightBooted) return;
       // 正在持续分析/上一轮扫描时先收手并让引擎确认空闲，否则扫描命令会被引擎吞掉，
       // 表现就是「点了扫描半天没反应」。旧实现没有这一步。
+      const keepBalance = anBalanceOn;
       anStopAnalysis();
       // 空棋盘不再自动落天元：没有已落棋子就没有「待分析的上一手」，扫描直接提示先落子。
       if (!anMoves.length) {
         try { toast('棋盘还是空的：先落一手，再扫描其余点位的胜率'); } catch (e) {}
-        anRunning = false; anRender();
+        anRunning = false; anBalanceOn = false; anBalanceMarks = []; anRender();
         return;
       }
       anMode = 'scan'; anRunning = true; anScanPoints = []; anCands = []; anStats = null; anSelCand = 0;
+      anBalanceOn = !!keepBalance; anBalanceMarks = [];
       anToken = ++insightToken;
       const raw = clampNum($('#an-budget').value, 0.2, 600, 5) * 1000;
       // 全盘扫描是单次 YXSEARCHDEFEND 多候选搜索：默认 1.5 秒足够全部候选点收敛；
@@ -1514,18 +1809,23 @@
       anRender(); renderAnPV();
     });
   }
-  function anPlayOne() {
+  function anPlayOne(auto) {
+    anCancelAiTimer();
+    anStopAnalysis();
+    const autoPlay = !!auto;
     anEnsureEngineThen(() => {
       if (!insightWorker || !insightBooted) return;
       anRunning = true; anToken = ++insightToken;
       anFirstFrameShown = false; anLastPaintAt = 0;
       // 复用 analyze 限时搜索，done 时取一选落子
-      anMode = 'playone'; anCands = []; anStats = null;
+      anMode = 'playone'; anCands = []; anStats = null; anScanPoints = []; anSelCand = 0;
+      anPinCand = -1; anPinStep = 0; anBalanceOn = false; anBalanceMarks = [];
       const budget = clampNum($('#an-budget').value, 0.2, 600, 5) * 1000;
       try {
         insightWorker.postMessage({ cmd: 'analyze', token: anToken, mode: 'analysis', moves: anMoves, ruleId: anRuleId(), options: anOptions(), count: 3, movetimeMs: budget });
       } catch (e) { anRunning = false; }
       anRender();
+      if (autoPlay) anRender();
     });
   }
 
@@ -1770,18 +2070,21 @@
     if (!moves.length) { toast('这盘棋的棋谱为空，无法载入'); return; }
     const ply = Math.max(1, Math.min(rjState.ply || anMoves.length, moves.length));
     const resume = anRunning && anMode === 'analysis';
+    anCancelAiTimer();
     anStopAnalysis();
-    // 只载入到匹配手数：棋盘局面与用户摆的一模一样，不会跳走。
+    // 只载入到匹配手数：棋盘局面与用户摆的完全一模一样，不会跳走。
     anMoves = moves.slice(0, ply).map(m => ({ x: m.x, y: m.y, color: m.color }));
     // 后续真实手序放进重做栈（栈顶是下一手）：按「下一步」可沿这盘棋走完。
     anRedo = moves.slice(ply).map(m => ({ x: m.x, y: m.y, color: m.color })).reverse();
     anCands = []; anStats = null; anScanPoints = []; anSelCand = 0;
+    anPinCand = -1; anPinStep = 0; anBalanceOn = false; anBalanceMarks = []; anMode = 'analysis';
     anRender(); renderAnPV();
     const rest = moves.length - ply;
     const bName = libCnName(row.black, row) || row.black || '黑方';
     const wName = libCnName(row.white, row) || row.white || '白方';
     toast('已载入 ' + bName + ' vs ' + wName + ' · 第 ' + ply + ' 手局面' + (rest ? '，后续 ' + rest + ' 手可点「下一步」走完' : ''));
     if (resume) setTimeout(() => { if (anMode === 'analysis') anStartAnalyze(); }, 80);
+    else anMaybeAiMove(150);
   }
   let rjPlyCache = -1;
   function rjSyncPly() {
@@ -1851,7 +2154,7 @@
       // 新协议每帧带当前已算出的全部扫描点：边算边画，不再等整轮结束才一次性铺图。
       if (Array.isArray(m.points) && m.points.length) anScanPoints = anNormalizeScanPoints(m.points);
       const st = $('#analysis-status');
-      if (st) st.textContent = '扫描中 ' + (anScanPoints.length || m.done || 0) + ' 个点' + (m.depth ? ' · 深度 ' + m.depth : '') + '…';
+      if (st) st.textContent = (anBalanceOn ? '平衡点计算中 ' : '扫描中 ') + (anScanPoints.length || m.done || 0) + ' 个点' + (m.depth ? ' · 深度 ' + m.depth : '') + '…';
       anDraw();
       renderAnCandidates();
       return;
@@ -1860,6 +2163,16 @@
       if (anMode === 'scan') {
         if (Array.isArray(m.points)) anScanPoints = anNormalizeScanPoints(m.points);
         anRunning = false;
+        if (anBalanceOn) {
+          const picks = anPickBalancePoints();
+          anBalanceMarks = picks;
+          if (picks.length) {
+            try { toast('平衡点：' + G.coord(picks[0].x, picks[0].y) + ' · 再点「平衡点」落子'); } catch (e) {}
+          } else {
+            anBalanceOn = false; anBalanceMarks = [];
+            try { toast('当前局面没有找到可用的平衡点'); } catch (e) {}
+          }
+        }
         anRender(); renderAnPV();
       }
       return;
@@ -1878,12 +2191,17 @@
             ? null : Math.max(0, Math.min(1, Number(c.win))),
           eval: anShownScore(c.eval)
         }));
+    if (anPinCand >= anCands.length) { anPinCand = -1; anPinStep = 0; }
     const isDone = m.evt === 'analyze-done';
     if (isDone) {
       anRunning = false;
-      if (anMode === 'playone' && anCands.length && anCands[0].pv && anCands[0].pv[0]) {
-        const p = anCands[0].pv[0];
-        if (anBoard()[p.y * N + p.x] === G.E) anPlace(p.x, p.y);
+      if (anMode === 'playone') {
+        // 先退回 analysis 再落子，anPlace 才会据此触发下一手 AI 自动应手
+        anMode = 'analysis';
+        if (anCands.length && anCands[0].pv && anCands[0].pv[0]) {
+          const p = anCands[0].pv[0];
+          if (anBoard()[p.y * N + p.x] === G.E) anPlace(p.x, p.y);
+        }
       }
       // 单点深算被 STOP 收尾时保留 focus 模式（棋盘仍显示焦点线），不要退回普通分析。
       if (anMode !== 'focus') anMode = 'analysis';
@@ -1906,6 +2224,7 @@
       bindAnalysisEvents();
     }
     anFillPerformance();
+    anSyncCodeUI(true);
     anRender(); renderAnPV();
     rjInit();
     requestAnimationFrame(anDraw);
@@ -1969,6 +2288,8 @@
   function anAnalyzeFocus(x, y) {
     if (x < 0 || y < 0 || x >= N || y >= N) return;
     if (anBoard()[y * N + x] !== G.E) { toast('这个点已有棋子，换个空点再分析'); return; }
+    anCancelAiTimer();
+    anPinCand = -1; anPinStep = 0; anBalanceOn = false; anBalanceMarks = [];
     anEnsureEngineThen(() => {
       if (!insightWorker || !insightBooted) return;
       anStopAnalysis();               // 停掉正在进行的全盘分析，把算力让给单点
@@ -2000,15 +2321,18 @@
     if (x < 0 || y < 0 || x >= N || y >= N) return;
     if (anBoard()[y * N + x] !== G.E) { toast('这个点已有棋子'); return; }
     const resume = anRunning && anMode === 'analysis';
+    anCancelAiTimer();
     anMoves.push({ x, y, color });
     anRedo = [];
     anStopAnalysis();
     try { playStone(color); } catch (e) {}
     anCands = []; anStats = null; anScanPoints = []; anSelCand = 0;
+    anPinCand = -1; anPinStep = 0; anBalanceOn = false; anBalanceMarks = []; anMode = 'analysis';
     anClearHover();
     anRender(); renderAnPV();
     anHideCtxMenu();
     if (resume) setTimeout(() => { anStartAnalyze(); }, 60);
+    else anMaybeAiMove(150);
   }
 
   // ---- 右键菜单 ----
@@ -2143,29 +2467,80 @@
     document.addEventListener('click', e => {
       if (menu && !menu.classList.contains('hidden') && !menu.contains(e.target)) anHideCtxMenu();
     }, true);
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') anHideCtxMenu(); });
+    document.addEventListener('keydown', e => {
+      const t = e.target;
+      const typing = !!(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable));
+      if (e.key === 'Escape') {
+        anHideCtxMenu();
+        const m = $('#an-settings-modal'); if (m && !m.classList.contains('hidden')) m.classList.add('hidden');
+        const xf = $('#an-xf-panel'); if (xf && !xf.hidden) anToggleXf(false);
+        return;
+      }
+      if (typing) return;
+      const view = $('#view-analysis'); if (!view || view.classList.contains('hidden')) return;
+      if (e.key === 'ArrowLeft') { e.preventDefault(); anUndo(); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); anRedoMove(); }
+    });
     const bind = (id, fn) => { const el = $('#' + id); if (el) el.onclick = fn; };
     bind('an-undo', anUndo); bind('an-redo', anRedoMove); bind('an-restart', anRestart);
     // 手数开关：走全局 data-board-pref 委托（与对局/解题/复盘共用同一 showNumbers），
     // 这里只保证绑定分析事件时 active 状态是最新的，不再单独 onclick（否则一次点击切两次）。
     syncBoardPrefs();
-    bind('an-analyze', anStartAnalyze); bind('an-stop', () => { anStopAnalysis(); anRender(); });
-    bind('an-scan', anStartScan); bind('an-play-one', anPlayOne);
+    bind('an-analyze', anStartAnalyze);
+    bind('an-stop', () => { anCancelAiTimer(); anStopAnalysis(); anRender(); });
+    bind('an-scan', () => anStartScan(false));
+    bind('an-play-one', () => anPlayOne(false));
+    bind('an-ai-b', () => anToggleAi('b'));
+    bind('an-ai-w', () => anToggleAi('w'));
+    bind('an-balance', anToggleBalance);
+    bind('an-count-btn', () => { const n = anCandCount(); anSetCountValue(n >= 8 ? 1 : n + 1); });
+    bind('an-transform-toggle', () => { const p = $('#an-xf-panel'); anToggleXf(!p || p.hidden); });
+    bind('an-xf-close', () => anToggleXf(false));
+    document.querySelectorAll('[data-an-xf]').forEach(btn => { btn.onclick = () => anApplyTransform(btn.dataset.anXf); });
+    const modal = $('#an-settings-modal');
+    bind('an-settings-open', () => { anFillPerformance(); if (modal) modal.classList.remove('hidden'); });
+    if (modal) modal.querySelectorAll('[data-an-close]').forEach(el => { el.onclick = () => modal.classList.add('hidden'); });
+    document.querySelectorAll('[data-an-fmt]').forEach(btn => { btn.onclick = () => anSetScanFmt(btn.dataset.anFmt); });
+    document.querySelectorAll('#an-settings-modal [data-an-budget]').forEach(btn => {
+      btn.onclick = () => {
+        const b = $('#an-budget'); if (!b) return;
+        b.value = btn.dataset.anBudget;
+        try { localStorage.setItem('qj_analysis_budget', b.value); } catch (e) {}
+        anSyncBudgetUI();
+      };
+    });
+    bind('an-reset-defaults', () => {
+      try { ['qj_analysis_count', 'qj_analysis_threads', 'qj_analysis_hash', 'qj_analysis_caution', 'qj_analysis_nodes', 'qj_analysis_budget', 'qj_analysis_scanfmt'].forEach(k => localStorage.removeItem(k)); } catch (e) {}
+      anFillPerformance(); anSyncScanFmtUI();
+      try { toast('已恢复默认设置'); } catch (e) {}
+    });
+    const pvBox = $('#an-pv');
+    if (pvBox) pvBox.addEventListener('click', e => {
+      const st = e.target && e.target.closest ? e.target.closest('.an-pv-step') : null;
+      if (!st || st.dataset.idx === undefined) return;
+      const idx = +st.dataset.idx;
+      anSelCand = idx; anPinCand = idx;
+      anPinStep = Math.max(1, Math.min(19, +st.dataset.step || 1));
+      anDraw(); renderAnCandidates(); renderAnPV();
+    });
+    const codeIn = $('#an-code-input');
+    if (codeIn) codeIn.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); const b = $('#an-code-load'); if (b) b.click(); }
+    });
     bind('an-load-current', () => {
       const src = (game && game.moves && game.moves.length) ? game.moves : null;
       if (!src) { toast('当前没有对局棋谱可载入'); return; }
-      anMoves = src.map(m => ({ x: m.x, y: m.y, color: m.color }));
-      anRedo = []; anStopAnalysis(); anCands = []; anStats = null; anScanPoints = [];
-      anRender(); renderAnPV(); toast('已载入 ' + anMoves.length + ' 手');
+      anCancelAiTimer(); anMoves = src.map(m => ({ x: m.x, y: m.y, color: m.color }));
+      anRedo = []; anStopAnalysis(); anCands = []; anStats = null; anScanPoints = []; anPinCand = -1; anPinStep = 0; anBalanceOn = false; anBalanceMarks = [];
+      anRender(); renderAnPV(); toast('已载入 ' + anMoves.length + ' 手'); anMaybeAiMove(150);
     });
-    bind('an-code-toggle', () => { const b = $('#an-code-box'); if (b) b.classList.toggle('hidden'); });
     bind('an-code-load', () => {
       const moves = anDecode($('#an-code-input').value);
       const msg = $('#an-code-msg');
       if (!moves) { if (msg) msg.textContent = '局面代码无法识别'; return; }
-      anMoves = moves; anRedo = []; anStopAnalysis(); anCands = []; anStats = null; anScanPoints = [];
+      anCancelAiTimer(); anMoves = moves; anRedo = []; anStopAnalysis(); anCands = []; anStats = null; anScanPoints = []; anSelCand = 0; anPinCand = -1; anPinStep = 0; anBalanceOn = false; anBalanceMarks = [];
       if (msg) msg.textContent = '已载入 ' + moves.length + ' 手';
-      anRender(); renderAnPV();
+      anRender(); renderAnPV(); anSyncCodeUI(true); anMaybeAiMove(150);
     });
     bind('an-code-copy', () => {
       const code = anEncode(), msg = $('#an-code-msg');
@@ -2173,9 +2548,15 @@
       catch (e) { if (msg) msg.textContent = '请手动复制：' + code; }
     });
     const inf = $('#an-infinite');
-    if (inf) inf.onchange = () => { const b = $('#an-budget'); if (b) b.disabled = inf.checked; };
+    if (inf) {
+      try { const savedInf = localStorage.getItem('qj_analysis_infinite'); if (savedInf === '0') inf.checked = false; } catch (e) {}
+      inf.onchange = () => {
+        // 计算分析始终持续；该勾选项只作为偏好保留，不再禁用「计算一手/扫描」的思考时间
+        try { localStorage.setItem('qj_analysis_infinite', inf.checked ? '1' : '0'); } catch (e) {}
+      };
+    }
     const ruleSel = $('#an-rule');
-    if (ruleSel) ruleSel.onchange = () => { anStopAnalysis(); anCands = []; anStats = null; anScanPoints = []; anRender(); renderAnPV(); };
+    if (ruleSel) ruleSel.onchange = () => { anCancelAiTimer(); anStopAnalysis(); anCands = []; anStats = null; anScanPoints = []; anPinCand = -1; anPinStep = 0; anBalanceOn = false; anBalanceMarks = []; anRender(); renderAnPV(); };
     // 棋谱库搜索：一键检索同手数局面；结果行可「载入拆棋」按真实后续走完。
     bind('an-search-go', rjSearch);
     const searchList = $('#an-search-list');
@@ -5813,7 +6194,7 @@
     let shareCode = '';
     try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
     const engineBase = new URL('engine/', location.href).href;
-    const scriptUrl = new URL('insight-worker.js?v=75' + (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : ''), location.href).href;
+    const scriptUrl = new URL('insight-worker.js?v=76' + (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : ''), location.href).href;
     const bootSrc = [
       'self.__QJ_ENGINE_BASE__ = ' + JSON.stringify(engineBase) + ';',
       'self.__QJ_SHARECODE__ = ' + JSON.stringify(shareCode) + ';',
@@ -5961,7 +6342,7 @@
     var shareCode = '';
     try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
     // 重建时带 cache-buster（时间戳 + 重试次数），绕过损坏的缓存响应。
-    var scriptUrl = new URL('insight-worker.js?v=75' +
+    var scriptUrl = new URL('insight-worker.js?v=76' +
       (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : '') +
       (insightWorkerRetries > 0 ? '&r=' + Date.now() + '_' + insightWorkerRetries : ''), location.href).href;
     // 分析线程脚本候选源：GitHub Pages 原站 + jsDelivr 镜像并行竞速。
@@ -5972,7 +6353,7 @@
       var ghM = /^([^.]+)\.github\.io$/i.exec(locU.hostname || '');
       var ghParts = (locU.pathname || '').split('/').filter(Boolean);
       if (ghM && ghParts.length) {
-        var cdnBase = 'https://cdn.jsdelivr.net/gh/' + ghM[1] + '/' + ghParts[0] + '@main/insight-worker.js?v=75';
+        var cdnBase = 'https://cdn.jsdelivr.net/gh/' + ghM[1] + '/' + ghParts[0] + '@main/insight-worker.js?v=76';
         if (insightWorkerRetries > 0) cdnBase += '&r=' + Date.now() + '_' + insightWorkerRetries;
         workerScriptUrls.push(cdnBase);
         workerScriptUrls.push(cdnBase.replace('//cdn.jsdelivr.net/', '//fastly.jsdelivr.net/'));
@@ -6017,7 +6398,7 @@
         '    }).then(function(src) {',
         '      if (settled) return;',
         '      if (src.indexOf("棋间 · 棋局洞察引擎线程") < 0) throw new Error("响应不是引擎脚本");',
-        '      if (src.indexOf("QJ_WORKER_VERSION = 75") < 0) throw new Error("线程脚本版本不符");',
+        '      if (src.indexOf("QJ_WORKER_VERSION = 76") < 0) throw new Error("线程脚本版本不符");',
         '      settled = true;',
         '      (0, eval)(src);',
         '      self.postMessage({ evt: "__qj_bootstrap_ok" });',
@@ -9852,7 +10233,7 @@
   // 也能在浏览器端补写 COOP/COEP/CORP，保住 Rapfi 多线程所需的隔离环境。
   // 当前 server.js 已注入这些头，因此这里失败也不影响现有功能。
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js?v=7').then(function (reg) {
+    navigator.serviceWorker.register('sw.js?v=8').then(function (reg) {
       // 首次访问时页面在 SW 接管前已加载，没有 COOP/COEP 响应头 → crossOriginIsolated=false，
       // 会暂时降级单线程。SW 接管后自动刷新一次，拿到隔离头以启用多线程引擎；
       // 用 sessionStorage 防死循环（万一群晖不支持也只刷新一次）。

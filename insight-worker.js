@@ -4,7 +4,7 @@
  * 与桌面复盘器相互独立：这里使用自己的消息协议与结果结构。
  */
 
-var QJ_WORKER_VERSION = 75;
+var QJ_WORKER_VERSION = 76;
 
 // Emscripten pthread 子工作线程会以 name="em-pthread" 加载本脚本。
 // 此时只需加载引擎脚本，其末尾的 `isPthread && Rapfi()` 会自动接管线程，
@@ -1036,7 +1036,7 @@ function scanPointsFromLines() {
     var c = cands[i];
     if (!c || !c.best || c.win === null || c.win === undefined || !isFinite(c.win)) continue;
     if ((c.depth || 0) > maxDepth) maxDepth = c.depth || 0;
-    pts.push({ x: c.best.x, y: c.best.y, win: c.win, depth: c.depth || 0 });
+    pts.push({ x: c.best.x, y: c.best.y, win: c.win, depth: c.depth || 0, eval: c.eval || '', score: c.score, mate: c.mate });
   }
   // 稳定排序：胜率高在前，前端 top8 列表与棋盘绘制顺序一致，帧间不抖动。
   pts.sort(function (a, b) { return b.win - a.win || a.y - b.y || a.x - b.x; });
