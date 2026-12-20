@@ -4,19 +4,22 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#f6f3ed">
-<title>妫嬮棿 路 浜斿瓙妫?/title>
-<meta name="description" content="妫嬮棿锛氬湪绾夸簲瀛愭锛屾敮鎸佹湰鍦板鎴樸€佷汉鏈哄寮堛€佽仈鏈烘埧闂淬€佹灞€娲炲療澶嶇洏銆佽В棰樿缁冧笌妫嬭氨搴撱€?>
+<title>棋间 · 五子棋</title>
+<meta name="description" content="棋间：在线五子棋，支持本地对战、人机对弈、联机房间、棋局洞察复盘、解题训练与棋谱库。">
 <meta property="og:type" content="website">
-<meta property="og:title" content="妫嬮棿 路 浜斿瓙妫?>
-<meta property="og:description" content="鏈湴瀵规垬銆佷汉鏈哄寮堛€佽仈鏈烘埧闂淬€佸紩鎿庢灞€娲炲療銆佽В棰樿缁冧笌妫嬭氨搴撱€?>
+<meta property="og:title" content="棋间 · 五子棋">
+<meta property="og:description" content="本地对战、人机对弈、联机房间、引擎棋局洞察、解题训练与棋谱库。">
 <link rel="canonical" href="https://wzq-room.app.workbuddy.host/">
-<!-- 鍐呰仈鍥炬爣锛氭墭绠″闈欐€佽祫婧愬仛鍒嗕韩鐮佹牎楠岋紝/favicon.ico 鍙細鎷垮埌 HTML 澶栧３鎴?403銆?-->
+<!-- 内联图标：托管对静态资源做分享码校验，/favicon.ico 只会拿到 HTML 外壳或 403。 -->
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23dcb37b'/%3E%3Ccircle cx='32' cy='32' r='18' fill='%231b1b1b'/%3E%3C/svg%3E">
-<!-- 棣栧睆璧勬簮璧?jsDelivr 闀滃儚锛欸itHub Pages 鍘熷煙鍦ㄥ浗鍐呭父 20s+ 瓒呮椂锛屽鑷存爣绛剧媯杞€佹鐩樼┖鐧姐€?     jsDelivr 甯?cross-origin-resource-policy:cross-origin锛孋OEP 椤甸潰鍙敤锛?v= 閫掑瑙﹀彂鍥炴簮銆?-->
+<!-- 首屏资源走 jsDelivr 镜像：GitHub Pages 原域在国内常 20s+ 超时，导致标签狂转、棋盘空白。
+     jsDelivr 带 cross-origin-resource-policy:cross-origin，COEP 页面可用；?v= 递增触发回源。 -->
 <link rel="stylesheet" href="styles.css?v=93">
 <link rel="stylesheet" href="mobile.css?v=62">
 <script>
-/* 棣栧睆灏卞畾濂界渚э細app.js 瑕佺瓑鑴氭湰涓嬭浇瀹屾墠鍒?is-mobile锛?   涓棿浼氬厛鎸夋闈㈢背鑹叉牱寮忕敾涓€甯у啀璺虫垚鎵嬫満娣辫壊鐗堬紙闂睆锛夈€?   鍒ゅ畾鏉′欢蹇呴』涓?app.js 鐨?applyDeviceMode 淇濇寔涓€鑷淬€?*/
+/* 首屏就定好端侧：app.js 要等脚本下载完才切 is-mobile，
+   中间会先按桌面米色样式画一帧再跳成手机深色版（闪屏）。
+   判定条件必须与 app.js 的 applyDeviceMode 保持一致。 */
 (function () {
   try {
     var m = window.matchMedia('(max-width:760px)').matches ||
@@ -37,33 +40,33 @@
 <header class="site-header">
   <a class="brand" href="#/home">
     <span class="brand-mark"><span class="brand-stone"></span></span>
-    <span class="brand-text">妫嬮棿 <em>GOMOKU</em></span>
+    <span class="brand-text">棋间 <em>GOMOKU</em></span>
   </a>
-  <div class="m-mode-switch" id="m-mode-switch" aria-label="妯″紡鍒囨崲">
-    <a href="#/local" data-mmode="game">瀵瑰眬</a>
-    <a href="#/insight" data-mmode="insight">娲炲療</a>
-    <a href="#/puzzle" data-mmode="puzzle">瑙ｉ</a>
-    <a href="#/library" data-mmode="library">妫嬭氨</a>
+  <div class="m-mode-switch" id="m-mode-switch" aria-label="模式切换">
+    <a href="#/local" data-mmode="game">对局</a>
+    <a href="#/insight" data-mmode="insight">洞察</a>
+    <a href="#/puzzle" data-mmode="puzzle">解题</a>
+    <a href="#/library" data-mmode="library">棋谱</a>
   </div>
   <nav class="site-nav" id="site-nav">
-    <a href="#/home" data-nav="home">棣栭〉</a>
-    <a href="#/local" data-nav="local">鏈湴瀵规垬</a>
-    <a href="#/ai" data-nav="ai">浜烘満瀵瑰紙</a>
-    <a href="#/room" data-nav="room">鑱旀満鎴块棿</a>
-    <a href="#/records" data-nav="records">鎴樼哗</a>
-    <a href="#/insight" data-nav="insight">妫嬪眬娲炲療</a>
-    <a href="#/analysis" data-nav="analysis">鎷嗘鍒嗘瀽</a>
-    <a href="#/puzzle" data-nav="puzzle">瑙ｉ</a>
-    <a href="#/library" data-nav="library">妫嬭氨搴?/a>
-    <a href="#/rules" data-nav="rules">瑙勫垯</a>
+    <a href="#/home" data-nav="home">首页</a>
+    <a href="#/local" data-nav="local">本地对战</a>
+    <a href="#/ai" data-nav="ai">人机对弈</a>
+    <a href="#/room" data-nav="room">联机房间</a>
+    <a href="#/records" data-nav="records">战绩</a>
+    <a href="#/insight" data-nav="insight">棋局洞察</a>
+    <a href="#/analysis" data-nav="analysis">拆棋分析</a>
+    <a href="#/puzzle" data-nav="puzzle">解题</a>
+    <a href="#/library" data-nav="library">棋谱库</a>
+    <a href="#/rules" data-nav="rules">规则</a>
   </nav>
   <div class="header-actions">
-    <button class="icon-btn" id="sound-toggle" data-board-pref="sound" title="钀藉瓙闊虫晥" aria-label="钀藉瓙闊虫晥">
+    <button class="icon-btn" id="sound-toggle" data-board-pref="sound" title="落子音效" aria-label="落子音效">
       <svg viewBox="0 0 24 24" class="ico-sound-on"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>
       <svg viewBox="0 0 24 24" class="ico-sound-off"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="m16 9 5 6m0-6-5 6"/></svg>
     </button>
-    <button class="login-btn" id="auth-btn">鐧诲綍</button>
-    <button class="ghost-btn" id="header-copy">澶嶅埗鏈〉閾炬帴</button>
+    <button class="login-btn" id="auth-btn">登录</button>
+    <button class="ghost-btn" id="header-copy">复制本页链接</button>
   </div>
 </header>
 
@@ -72,105 +75,106 @@
   <section class="view" id="view-home">
     <div class="hero">
       <div class="hero-copy">
-        <div class="eyebrow"><span class="eyebrow-line"></span> 涓€鏂规湪鐩橈紝涓ょ浉瀵瑰紙</div>
-        <h1>钀藉瓙鏈夊０锛?br><span>鑳滆礋鏃犲０銆?/span></h1>
-        <p>鍏姝ｈ瑙勫垯銆佹竻鏅扮殑妫嬭氨璁板綍銆佹俯娑︾殑鏈ㄨ川妫嬬洏銆?br>绾︿笂濂藉弸锛屼笅涓€鐩樼函绮圭殑浜斿瓙妫嬨€?/p>
+        <div class="eyebrow"><span class="eyebrow-line"></span> 一方木盘，两相对弈</div>
+        <h1>落子有声，<br><span>胜负无声。</span></h1>
+        <p>八种正规规则、清晰的棋谱记录、温润的木质棋盘。<br>约上好友，下一盘纯粹的五子棋。</p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="#/local">
             <svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/></svg>
-            鏈湴瀵规垬
+            本地对战
           </a>
           <a class="btn btn-secondary" href="#/ai">
             <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.2"/><circle cx="15" cy="9" r="1.2"/><path d="M9 15h6M12 12v3"/></svg>
-            浜烘満瀵瑰紙
+            人机对弈
           </a>
           <a class="btn btn-secondary" href="#/room">
             <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6m3-3h-6"/></svg>
-            鍒涘缓鎴块棿
+            创建房间
           </a>
           <a class="btn btn-secondary" href="#/room/team">
             <svg viewBox="0 0 24 24"><circle cx="8" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M2 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2M16 14h2a4 4 0 0 1 4 4v2"/></svg>
-            鍙屼汉鑱旀
+            双人联棋
           </a>
           <button class="btn btn-secondary" id="btn-home-theme" type="button">
             <svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.4-.3-.4-.5-.9-.5-1.6 0-1.1.9-2 2-2H16a5 5 0 0 0 5-5c0-4-4-7-9-7Z"/><circle cx="7.5" cy="11.5" r="1.2"/><circle cx="10" cy="7.5" r="1.2"/><circle cx="15" cy="7.5" r="1.2"/></svg>
-            鎹㈢毊鑲?          </button>
+            换皮肤
+          </button>
         </div>
         <form class="room-join" id="room-join-form">
-          <input id="room-code-input" type="text" maxlength="12" placeholder="杈撳叆鎴块棿鍙凤紝杩涘叆鎸囧畾鎴块棿" autocomplete="off">
-          <button type="submit" class="btn btn-dark">杩涘叆鎴块棿</button>
+          <input id="room-code-input" type="text" maxlength="12" placeholder="输入房间号，进入指定房间" autocomplete="off">
+          <button type="submit" class="btn btn-dark">进入房间</button>
         </form>
         <div class="hero-tags">
-          <span>15脳15 鏍囧噯妫嬬洏</span><span>钀藉瓙闊虫晥</span><span>鎿嶄綔璁℃椂</span><span>妫嬭氨鍥炴斁</span>
+          <span>15×15 标准棋盘</span><span>落子音效</span><span>操作计时</span><span>棋谱回放</span>
         </div>
       </div>
       <div class="hero-art" aria-hidden="true">
         <div class="hero-board">
           <canvas id="hero-canvas"></canvas>
-          <div class="hero-float hero-float-1">榛戞柟 路 鎵у厛</div>
-          <div class="hero-float hero-float-2">绗?17 鎵?/div>
+          <div class="hero-float hero-float-1">黑方 · 执先</div>
+          <div class="hero-float hero-float-2">第 17 手</div>
         </div>
       </div>
     </div>
 
     <div class="section-head">
-      <div><span class="section-kicker">RULES</span><h2>鍏瑙勫垯锛屽悇鏈夋墍闀?/h2></div>
-      <a href="#/rules" class="text-link">鏌ョ湅瀹屾暣瑙勫垯璇存槑 鈫?/a>
+      <div><span class="section-kicker">RULES</span><h2>八种规则，各有所长</h2></div>
+      <a href="#/rules" class="text-link">查看完整规则说明 →</a>
     </div>
     <div class="rule-grid" id="rule-grid"></div>
 
     <div class="section-head home-features-head">
-      <div><span class="section-kicker">FEATURES</span><h2>缃戠珯閲岀殑姣忎竴浠朵簨</h2></div>
-      <span class="section-sub">瀵瑰眬銆佺害妫嬨€佸鐩樸€佸紩鎿庡垎鏋愩€佹璋卞簱涓庢姤鍛婏紝鍏ㄩ儴鍦ㄨ繖閲屻€?/span>
+      <div><span class="section-kicker">FEATURES</span><h2>网站里的每一件事</h2></div>
+      <span class="section-sub">对局、约棋、复盘、引擎分析、棋谱库与报告，全部在这里。</span>
     </div>
     <div class="home-features">
       <a class="hf-card" href="#/local">
-        <span class="hf-icon">妫?/span><b>鏈湴瀵规垬</b>
-        <p>鍏瑙勫垯鍗曞嚮鍗虫崲锛氭棤绂佹墜銆佷竴鎵嬩氦鎹€丼wap2銆丷IF銆佸北鍙ｃ€丼osoF8銆佸鍗併€佺畝鍗曟湁绂佹墜锛涘寘骞层€佸姞绉掋€佹棤闄愭鏃朵笌鑷畾涔夊眬鏃?/ 姝ユ椂銆?/p>
-        <span class="hf-go">寮€濮嬪灞€ 鈫?/span>
+        <span class="hf-icon">棋</span><b>本地对战</b>
+        <p>八种规则单击即换：无禁手、一手交换、Swap2、RIF、山口、SosoF8、塔十、简单有禁手；包干、加秒、无限步时与自定义局时 / 步时。</p>
+        <span class="hf-go">开始对局 →</span>
       </a>
       <a class="hf-card" href="#/ai">
-        <span class="hf-icon">鏈?/span><b>浜烘満瀵瑰紙</b>
-        <p>鏈湴 Rapfi 寮曟搸闄粌锛岀害 2500 / 绾?2800 / 3000+ 涓夋。妫嬪姏锛屼繚瀹堛€佸潎琛°€佹縺杩涗笁绉嶉鏍艰嚜鐢卞垏鎹紱鏃犻渶鐧诲綍锛岃惤瀛愬嵆璧般€?/p>
-        <span class="hf-go">寮€濮嬪寮?鈫?/span>
+        <span class="hf-icon">机</span><b>人机对弈</b>
+        <p>本地 Rapfi 引擎陪练，约 2500 / 约 2800 / 3000+ 三档棋力，保守、均衡、激进三种风格自由切换；无需登录，落子即走。</p>
+        <span class="hf-go">开始对弈 →</span>
       </a>
       <a class="hf-card" href="#/room">
-        <span class="hf-icon">绾?/span><b>濂藉弸绾︽</b>
-        <p>鍒涘缓鎴块棿銆佽浆鍙戝垎浜摼鎺ラ個璇峰ソ鍙嬶紱瀹炴椂鍚屾钀藉瓙锛屾敮鎸佽鎴樸€佹崲浣嶃€侀噸寮€涓庢灞€娲炲療銆?/p>
-        <span class="hf-go">鍒涘缓鎴块棿 鈫?/span>
+        <span class="hf-icon">约</span><b>好友约棋</b>
+        <p>创建房间、转发分享链接邀请好友；实时同步落子，支持观战、换位、重开与棋局洞察。</p>
+        <span class="hf-go">创建房间 →</span>
       </a>
       <a class="hf-card" href="#/records">
-        <span class="hf-icon">缁?/span><b>鎴樼哗璁板綍</b>
-        <p>鐢ㄦ埛鍚?+ 瀵嗙爜杞婚噺鐧诲綍锛屾垬缁╀繚瀛樺湪鏈澶囥€佷笉涓婁紶浜戠銆傚洖鐪嬫瘡灞€鐨勮蛋瀛愯繃绋嬩笌鍧愭爣锛屼竴閿鍏ュ鐩樸€?/p>
-        <span class="hf-go">鏌ョ湅鎴樼哗 鈫?/span>
+        <span class="hf-icon">绩</span><b>战绩记录</b>
+        <p>用户名 + 密码轻量登录，战绩保存在本设备、不上传云端。回看每局的走子过程与坐标，一键导入复盘。</p>
+        <span class="hf-go">查看战绩 →</span>
       </a>
       <a class="hf-card" href="#/insight">
-        <span class="hf-icon">鏋?/span><b>妫嬪眬娲炲療</b>
-        <p>Rapfi 寮曟搸鏈湴鍒嗘瀽锛氬彲澶嶇幇鍗曠嚎绋?+ 鍥哄畾鑺傜偣锛岃鍒欑粓灞€绔嬪嵆鍋滄璁″垎锛涜儨鐜囨洸绾夸负寮曟搸缁濆鑳滅巼锛堥粦 / 鐧藉弻绾垮鐓э紝鏉€妫嬪垽 100%/0%锛夛紱閫愭墜涓€瑙堛€佽嚜鍔ㄦ挱鏀句笌钀藉瓙澹般€?/p>
-        <span class="hf-go">寮€濮嬪垎鏋?鈫?/span>
+        <span class="hf-icon">析</span><b>棋局洞察</b>
+        <p>Rapfi 引擎本地分析：可复现单线程 + 固定节点，规则终局立即停止计分；胜率曲线为引擎绝对胜率（黑 / 白双线对照，杀棋判 100%/0%）；逐手一览、自动播放与落子声。</p>
+        <span class="hf-go">开始分析 →</span>
       </a>
       <a class="hf-card" href="#/insight">
-        <span class="hf-icon">璇?/span><b>妫嬪姏璇勪及</b>
-        <p>鏋佷匠 / 浼樼 / 鑹ソ / 涓嶇簿纭?/ 澶辫 / 璐ョ潃鍏。璇勭骇锛屽ソ鎵嬬巼銆佸弻鏂圭瓑绾у垎涓?RenjuNet 鍒嗘鐢诲儚锛涜杩墜涓庡眬鏈姘村畬鍏ㄤ笉璁″垎銆?/p>
-        <span class="hf-go">杩涘叆璇勭骇妯″紡 鈫?/span>
+        <span class="hf-icon">评</span><b>棋力评估</b>
+        <p>极佳 / 优秀 / 良好 / 不精确 / 失误 / 败着六档评级，好手率、双方等级分与 RenjuNet 分段画像；被迫手与局末死水完全不计分。</p>
+        <span class="hf-go">进入评级模式 →</span>
       </a>
       <a class="hf-card" href="#/library">
-        <span class="hf-icon">搴?/span><b>妫嬭氨搴?/b>
-        <p>RenjuNet 鍏紑妫嬭氨鍗佸叚涓囦綑灞€锛屼腑鏂?/ 鑻辨枃 / 绠€绻佹悳绱紝榛戠櫧鏍囪瘑涓庡灞€绛夌骇鍒嗭紱涓€閿鍏ュ鐩樺垎鏋愩€?/p>
-        <span class="hf-go">鎼滅储妫嬭氨 鈫?/span>
+        <span class="hf-icon">库</span><b>棋谱库</b>
+        <p>RenjuNet 公开棋谱十六万余局，中文 / 英文 / 简繁搜索，黑白标识与对局等级分；一键导入复盘分析。</p>
+        <span class="hf-go">搜索棋谱 →</span>
       </a>
       <a class="hf-card" href="#/rules">
-        <span class="hf-icon">瑙?/span><b>瑙勫垯璇存槑</b>
-        <p>姣忕瑙勫垯鐨勫紑灞€銆佷氦鎹笌绂佹墜宸紓閫愭潯璇存槑锛岃惤瀛愭椂鑷姩鍒ゅ畾锛屼笉鐢ㄨ儗瑙勫垯涔熻兘涓嬪銆?/p>
-        <span class="hf-go">鏌ョ湅瑙勫垯 鈫?/span>
+        <span class="hf-icon">规</span><b>规则说明</b>
+        <p>每种规则的开局、交换与禁手差异逐条说明，落子时自动判定，不用背规则也能下对。</p>
+        <span class="hf-go">查看规则 →</span>
       </a>
       <div class="hf-card">
-        <span class="hf-icon">鐩?/span><b>妫嬬洏涓庨煶鏁?/b>
-        <p>Lizzie / Sabaki 椋庢牸鏈ㄧ汗妫嬬洏锛屾瀛愰珮鍏変笌鎶曞奖锛屾渶鍚庝竴鎵嬫爣璁颁笌鍊欓€夌偣缂栧彿锛屾竻鑴嗚惤瀛愬０銆?/p>
+        <span class="hf-icon">盘</span><b>棋盘与音效</b>
+        <p>Lizzie / Sabaki 风格木纹棋盘，棋子高光与投影，最后一手标记与候选点编号，清脆落子声。</p>
       </div>
       <div class="hf-card">
-        <span class="hf-icon">鎶?/span><b>鎶ュ憡瀵煎嚭</b>
-        <p>澶嶇洏鍒嗘瀽鐩存帴涓嬭浇鐢靛瓙鐗?PDF锛屽惈鍙屾柟濮撳悕銆佸灞€绛夌骇鍒嗐€佽鍒欍€佺粨鏋溿€侀€愭墜鏄庣粏涓庤儨鐜囨洸绾匡紝鏃犻渶璋冪敤鎵撳嵃銆?/p>
+        <span class="hf-icon">报</span><b>报告导出</b>
+        <p>复盘分析直接下载电子版 PDF，含双方姓名、对局等级分、规则、结果、逐手明细与胜率曲线，无需调用打印。</p>
       </div>
     </div>
   </section>
@@ -178,8 +182,8 @@
   <!-- ============ RULES ============ -->
   <section class="view hidden" id="view-rules">
     <div class="page-head">
-      <div><span class="section-kicker">GUIDE</span><h1>瑙勫垯涓€瑙?/h1><p>寮€灞€銆佷氦鎹笌绂佹墜瑙勫垯锛屽潎宸插湪妫嬪眬涓嚜鍔ㄥ垽瀹氥€?/p></div>
-      <a href="#/home" class="ghost-btn">杩斿洖棣栭〉</a>
+      <div><span class="section-kicker">GUIDE</span><h1>规则一览</h1><p>开局、交换与禁手规则，均已在棋局中自动判定。</p></div>
+      <a href="#/home" class="ghost-btn">返回首页</a>
     </div>
     <div class="rules-detail" id="rules-detail"></div>
   </section>
@@ -187,106 +191,106 @@
   <!-- ============ ROOM ============ -->
   <section class="view hidden" id="view-room">
     <div class="room-head">
-      <a href="#/home" class="back-link">鈫?杩斿洖棣栭〉</a>
+      <a href="#/home" class="back-link">← 返回首页</a>
       <div class="room-code-block">
-        <span>鎴块棿鍙?/span>
+        <span>房间号</span>
         <strong id="room-code-display">------</strong>
-        <button class="mini-btn" id="room-copy">澶嶅埗閭€璇烽摼鎺?/button>
+        <button class="mini-btn" id="room-copy">复制邀请链接</button>
       </div>
-      <div class="room-online"><span class="live-dot"></span> <span id="room-member-count">1</span> 浜哄湪绾?路 瀹炴椂鑱旀満</div>
+      <div class="room-online"><span class="live-dot"></span> <span id="room-member-count">1</span> 人在线 · 实时联机</div>
     </div>
 
     <div class="room-layout">
       <div class="room-main">
         <div class="seat-row" id="room-seat-row">
           <div class="team-block" id="team-black">
-            <div class="team-label">榛戦槦 路 鍏堟墜</div>
+            <div class="team-label">黑队 · 先手</div>
             <div class="seat-card" id="seat-0">
               <div class="seat-avatar">1</div>
-              <div class="seat-info"><b>鐜╁ 1</b><span>绛夊緟鍔犲叆</span></div>
-              <button class="seat-btn" data-seat="0">鍔犲叆</button>
+              <div class="seat-info"><b>玩家 1</b><span>等待加入</span></div>
+              <button class="seat-btn" data-seat="0">加入</button>
             </div>
             <div class="seat-card hidden" id="seat-2">
               <div class="seat-avatar">3</div>
-              <div class="seat-info"><b>鐜╁ 3</b><span>绛夊緟鍔犲叆</span></div>
-              <button class="seat-btn" data-seat="2">鍔犲叆</button>
+              <div class="seat-info"><b>玩家 3</b><span>等待加入</span></div>
+              <button class="seat-btn" data-seat="2">加入</button>
             </div>
           </div>
           <div class="seat-vs">VS</div>
           <div class="team-block" id="team-white">
-            <div class="team-label">鐧介槦 路 鍚庢墜</div>
+            <div class="team-label">白队 · 后手</div>
             <div class="seat-card" id="seat-1">
               <div class="seat-avatar">2</div>
-              <div class="seat-info"><b>鐜╁ 2</b><span>绛夊緟鍔犲叆</span></div>
-              <button class="seat-btn" data-seat="1">鍔犲叆</button>
+              <div class="seat-info"><b>玩家 2</b><span>等待加入</span></div>
+              <button class="seat-btn" data-seat="1">加入</button>
             </div>
             <div class="seat-card hidden" id="seat-3">
               <div class="seat-avatar">4</div>
-              <div class="seat-info"><b>鐜╁ 4</b><span>绛夊緟鍔犲叆</span></div>
-              <button class="seat-btn" data-seat="3">鍔犲叆</button>
+              <div class="seat-info"><b>玩家 4</b><span>等待加入</span></div>
+              <button class="seat-btn" data-seat="3">加入</button>
             </div>
           </div>
         </div>
         <div class="room-mode-row" id="room-mode-row">
-          <span class="room-mode-badge" id="room-mode-badge">鍗曚汉瀵瑰紙 1v1</span>
-          <span class="room-mode-tip" id="room-mode-tip">涓や汉杞祦钀藉瓙</span>
+          <span class="room-mode-badge" id="room-mode-badge">单人对弈 1v1</span>
+          <span class="room-mode-tip" id="room-mode-tip">两人轮流落子</span>
         </div>
-        <div class="room-status" id="room-status">閫夋嫨搴т綅鍔犲叆娓告垙锛屼篃鍙粎瑙傛垬</div>
+        <div class="room-status" id="room-status">选择座位加入游戏，也可仅观战</div>
         <div class="my-identity" id="my-identity"></div>
         <div class="room-start-row">
-          <button class="btn btn-primary" id="room-start" disabled>寮€濮嬫父鎴?/button>
-          <button class="btn btn-secondary" id="room-shuffle" disabled>鎵撲贡搴т綅骞跺紑濮?/button>
-          <button class="btn btn-secondary" id="room-continue" hidden>瑙傛垬 / 缁х画瀵瑰眬</button>
-          <button class="ghost-btn" id="room-leave" hidden>绂诲紑搴т綅</button>
+          <button class="btn btn-primary" id="room-start" disabled>开始游戏</button>
+          <button class="btn btn-secondary" id="room-shuffle" disabled>打乱座位并开始</button>
+          <button class="btn btn-secondary" id="room-continue" hidden>观战 / 继续对局</button>
+          <button class="ghost-btn" id="room-leave" hidden>离开座位</button>
         </div>
-        <div class="room-note">鎴块棿宸插紑鍚細鎶娿€屽鍒堕個璇烽摼鎺ャ€嶅彂缁欏ソ鍙嬶紝<b>涓嶅悓璁惧涔熻兘瀹炴椂瀵瑰紙</b>锛堢偣瀵圭偣鐩磋繛锛屼笉缁忚繃浠讳綍鏈嶅姟鍣ㄥ瓨妗ｏ級銆傛埧涓婚渶淇濇寔椤甸潰鎵撳紑锛涘弻鏂归兘鍦ㄧ嚎鏃舵灞€瀹炴椂鍚屾銆?/div>
+        <div class="room-note">房间已开启：把「复制邀请链接」发给好友，<b>不同设备也能实时对弈</b>（点对点直连，不经过任何服务器存档）。房主需保持页面打开；双方都在线时棋局实时同步。</div>
       </div>
 
       <aside class="room-settings">
-        <h3>鏈眬閰嶇疆 <span id="room-config-role">鎴夸富鍙慨鏀?/span></h3>
-        <div class="room-config-hint" id="room-config-hint">鎴夸富鍙慨鏀规湰灞€瑙勫垯涓庤鏃讹紱鍙屾柟鍏ュ骇鍚庡紑濮嬨€?/div>
+        <h3>本局配置 <span id="room-config-role">房主可修改</span></h3>
+        <div class="room-config-hint" id="room-config-hint">房主可修改本局规则与计时；双方入座后开始。</div>
         <div class="setting-row">
-          <label>鎿嶄綔璁℃椂</label>
+          <label>操作计时</label>
           <button class="switch" id="room-timer-switch" role="switch" aria-checked="false"><span></span></button>
         </div>
         <div class="timer-options hidden" id="timer-options">
           <div class="time-row" id="time-mode-row">
-            <label>璁℃椂鏂瑰紡 <span>鍖呭共鍒?/ 鍔犵鍒?/span></label>
+            <label>计时方式 <span>包干制 / 加秒制</span></label>
             <div class="mode-switch">
-              <button data-mode="cumulative" class="active">鍖呭共鍒?/button><button data-mode="increment">鍔犵鍒?/button>
+              <button data-mode="cumulative" class="active">包干制</button><button data-mode="increment">加秒制</button>
             </div>
           </div>
           <div class="time-row">
-            <label>灞€鏃?<span id="game-time-label">姣忔柟鎬绘椂闂?/span></label>
-            <div class="time-input"><input type="number" id="game-minutes" min="1" max="180" step="1" value="10"><span>鍒嗛挓</span></div>
+            <label>局时 <span id="game-time-label">每方总时间</span></label>
+            <div class="time-input"><input type="number" id="game-minutes" min="1" max="180" step="1" value="10"><span>分钟</span></div>
             <div class="time-quick" id="game-time-quick">
               <button data-min="5">5</button><button class="active" data-min="10">10</button><button data-min="15">15</button><button data-min="30">30</button>
             </div>
           </div>
           <div id="cumulative-options">
             <div class="time-row">
-              <label>姝ユ椂 <span>姣忔鐢ㄦ椂锛? = 鏃犻檺</span></label>
-              <div class="time-input"><input type="number" id="move-minutes" min="0" max="30" step="0.5" value="2"><span>鍒嗛挓</span></div>
+              <label>步时 <span>每步用时，0 = 无限</span></label>
+              <div class="time-input"><input type="number" id="move-minutes" min="0" max="30" step="0.5" value="2"><span>分钟</span></div>
               <div class="time-quick" id="move-time-quick">
-                <button data-min="0.5">30 绉?/button><button data-min="1">1 鍒?/button><button class="active" data-min="2">2 鍒?/button><button data-min="0">鈭?鏃犻檺</button>
+                <button data-min="0.5">30 秒</button><button data-min="1">1 分</button><button class="active" data-min="2">2 分</button><button data-min="0">∞ 无限</button>
               </div>
             </div>
           </div>
           <div id="increment-options" class="hidden">
             <div class="time-row">
-              <label>鍔犵 <span>姣忔琛ュ洖绉掓暟</span></label>
-              <div class="time-input"><input type="number" id="increment-sec" min="1" max="120" step="1" value="5"><span>绉?/span></div>
+              <label>加秒 <span>每步补回秒数</span></label>
+              <div class="time-input"><input type="number" id="increment-sec" min="1" max="120" step="1" value="5"><span>秒</span></div>
               <div class="time-quick" id="increment-time-quick">
-                <button data-sec="3">3 绉?/button><button class="active" data-sec="5">5 绉?/button><button data-sec="10">10 绉?/button><button data-sec="30">30 绉?/button>
+                <button data-sec="3">3 秒</button><button class="active" data-sec="5">5 秒</button><button data-sec="10">10 秒</button><button data-sec="30">30 秒</button>
               </div>
             </div>
           </div>
-          <div class="time-hint" id="time-hint">鍖呭共鍒讹細杞埌璋佽蛋璋佽鏃讹紝灞€鏃剁疮璁°€佹鏃舵瘡姝ュ埛鏂帮紝浠讳竴鐢ㄥ畬鍗冲垽璐燂紱姝ユ椂鍙€夈€屾棤闄愩€嶅彧璁″眬鏃躲€?/div>
+          <div class="time-hint" id="time-hint">包干制：轮到谁走谁计时，局时累计、步时每步刷新，任一用完即判负；步时可选「无限」只计局时。</div>
         </div>
         <div class="setting-divider"></div>
-        <label class="setting-label">鏃犵鎵嬭鍒?/label>
+        <label class="setting-label">无禁手规则</label>
         <div class="rule-options" id="room-rules-free"></div>
-        <label class="setting-label">鏈夌鎵嬭鍒?/label>
+        <label class="setting-label">有禁手规则</label>
         <div class="rule-options" id="room-rules-renju"></div>
       </aside>
     </div>
@@ -295,12 +299,12 @@
   <!-- ============ RECORDS ============ -->
   <section class="view hidden" id="view-records">
     <div class="page-head">
-      <div><span class="section-kicker">RECORDS</span><h1>鎴戠殑鎴樼哗</h1><p>鑱旀満瀵瑰眬鐧诲綍鍚庤嚜鍔ㄤ繚瀛橈紝鏈湴瀵瑰眬璁板綍淇濆瓨鍦ㄦ湰璁惧銆?/p></div>
-      <button class="ghost-btn" id="records-auth-btn">鐧诲綍</button>
+      <div><span class="section-kicker">RECORDS</span><h1>我的战绩</h1><p>联机对局登录后自动保存，本地对局记录保存在本设备。</p></div>
+      <button class="ghost-btn" id="records-auth-btn">登录</button>
     </div>
     <div class="records-tabs">
-      <button class="records-tab active" data-tab="online">鑱旀満璁板綍</button>
-      <button class="records-tab" data-tab="local">鏈湴璁板綍</button>
+      <button class="records-tab active" data-tab="online">联机记录</button>
+      <button class="records-tab" data-tab="local">本地记录</button>
     </div>
     <div class="records-summary" id="records-summary"></div>
     <div class="records-list" id="records-list"></div>
@@ -309,114 +313,114 @@
   <!-- ============ LIBRARY ============ -->
   <section class="view hidden" id="view-library">
     <div class="page-head">
-      <div><span class="section-kicker">LIBRARY</span><h1>鑱屼笟妫嬭氨搴?/h1><p>鏉ヨ嚜 RenjuNet 鐨勫叕寮€鑱屼笟瀵瑰眬 路 鍙寜妫嬫墜銆佽鍒欍€佺瓑绾у垎銆佽禌浜嬬瓫閫夛紝涓€閿鍏ュ鐩樺垎鏋?/p></div>
-      <span class="lib-source" id="lib-source">鏁版嵁鍔犺浇涓€?/span>
+      <div><span class="section-kicker">LIBRARY</span><h1>职业棋谱库</h1><p>来自 RenjuNet 的公开职业对局 · 可按棋手、规则、等级分、赛事筛选，一键导入复盘分析</p></div>
+      <span class="lib-source" id="lib-source">数据加载中…</span>
     </div>
     <div class="lib-filters">
-      <label>妫嬫墜 <input type="text" id="lib-q" placeholder="涓枃鎴栬嫳鏂囧悕锛屽 涓潙鑼?/ Nakamura"></label>
-      <label>瑙勫垯 <select id="lib-rule"><option value="">鍏ㄩ儴瑙勫垯</option></select></label>
-      <label>绛夌骇鍒?<select id="lib-rating"><option value="">涓嶉檺</option><option value="2000">2000+</option><option value="2200">2200+</option><option value="2400">2400+</option><option value="2600">2600+</option><option value="2800">2800+</option></select></label>
-      <label>骞翠唤 <select id="lib-year"><option value="">鍏ㄩ儴骞翠唤</option></select></label>
-      <label>璧涗簨 <input type="text" id="lib-tournament" placeholder="璧涗簨鍏抽敭璇?></label>
-      <button class="btn btn-primary" id="lib-search">鎼滅储</button>
-      <button class="ghost-btn" id="lib-reset">閲嶇疆</button>
+      <label>棋手 <input type="text" id="lib-q" placeholder="中文或英文名，如 中村茂 / Nakamura"></label>
+      <label>规则 <select id="lib-rule"><option value="">全部规则</option></select></label>
+      <label>等级分 <select id="lib-rating"><option value="">不限</option><option value="2000">2000+</option><option value="2200">2200+</option><option value="2400">2400+</option><option value="2600">2600+</option><option value="2800">2800+</option></select></label>
+      <label>年份 <select id="lib-year"><option value="">全部年份</option></select></label>
+      <label>赛事 <input type="text" id="lib-tournament" placeholder="赛事关键词"></label>
+      <button class="btn btn-primary" id="lib-search">搜索</button>
+      <button class="ghost-btn" id="lib-reset">重置</button>
     </div>
     <div class="lib-stat" id="lib-stat"></div>
     <div class="lib-list" id="lib-list"></div>
-    <div class="lib-more" id="lib-more-wrap"><button class="ghost-btn" id="lib-more">鍔犺浇鏇村</button></div>
+    <div class="lib-more" id="lib-more-wrap"><button class="ghost-btn" id="lib-more">加载更多</button></div>
   </section>
 
   <!-- ============ GAME ============ -->
   <section class="view hidden" id="view-game">
     <div class="game-topline">
-      <a href="#/home" class="back-link" id="game-back">鈫?杩斿洖</a>
-      <div class="game-meta"><span class="rule-badge" id="game-rule-badge">鏃犵鎵?/span><span class="meta-sep">路</span><span id="game-subtitle">鏈湴瀵规垬</span><select id="local-rule-select" class="local-rule-select hidden" aria-label="鍒囨崲鏈湴瑙勫垯"></select></div>
+      <a href="#/home" class="back-link" id="game-back">← 返回</a>
+      <div class="game-meta"><span class="rule-badge" id="game-rule-badge">无禁手</span><span class="meta-sep">·</span><span id="game-subtitle">本地对战</span><select id="local-rule-select" class="local-rule-select hidden" aria-label="切换本地规则"></select></div>
       <div class="game-tools">
-        <button class="tool-chip hidden" id="btn-local-timer">璁℃椂</button>
-        <button class="tool-chip" id="btn-numbers" data-board-pref="numbers"><span class="chip-dot"></span>鎵嬫暟</button>
-        <button class="tool-chip" id="btn-coords" data-board-pref="coords"><span class="chip-dot"></span>鍧愭爣</button>
-        <button class="tool-chip" id="btn-theme" data-board-pref="theme"><span class="chip-dot"></span>鐨偆</button>
-        <button class="tool-chip active" id="btn-sound" data-board-pref="sound"><span class="chip-dot"></span>闊虫晥</button>
+        <button class="tool-chip hidden" id="btn-local-timer">计时</button>
+        <button class="tool-chip" id="btn-numbers" data-board-pref="numbers"><span class="chip-dot"></span>手数</button>
+        <button class="tool-chip" id="btn-coords" data-board-pref="coords"><span class="chip-dot"></span>坐标</button>
+        <button class="tool-chip" id="btn-theme" data-board-pref="theme"><span class="chip-dot"></span>皮肤</button>
+        <button class="tool-chip active" id="btn-sound" data-board-pref="sound"><span class="chip-dot"></span>音效</button>
       </div>
     </div>
 
     <div class="game-layout">
       <div class="players-bar" id="players-bar">
         <aside class="player-card" id="player-top">
-          <div class="player-avatar black"><span>鈼?/span></div>
+          <div class="player-avatar black"><span>●</span></div>
           <div class="player-main">
-            <div class="player-name">榛戞柟 <span class="turn-pill">鎬濊€冧腑</span><span class="player-nick"></span></div>
-            <div class="player-sub">鍏堟墜 路 BLACK</div>
+            <div class="player-name">黑方 <span class="turn-pill">思考中</span><span class="player-nick"></span></div>
+            <div class="player-sub">先手 · BLACK</div>
           </div>
           <div class="player-clock"><span class="clock-time">--:--</span><span class="clock-move"></span><span class="clock-ring"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17"/><circle class="progress" cx="20" cy="20" r="17"/></svg></span></div>
         </aside>
       </div>
 
       <section class="board-column">
-        <div class="board-status" id="board-status">榛戞柟钀藉瓙</div>
+        <div class="board-status" id="board-status">黑方落子</div>
         <div class="board-frame" id="board-frame">
-          <canvas id="board-canvas" role="application" aria-label="浜斿瓙妫嬫鐩橈細鏂瑰悜閿Щ鍔ㄩ€夌偣锛屽洖杞︽垨绌烘牸钀藉瓙"></canvas>
+          <canvas id="board-canvas" role="application" aria-label="五子棋棋盘：方向键移动选点，回车或空格落子"></canvas>
           <div class="board-overlay hidden" id="board-overlay">
             <div class="overlay-card">
-              <div class="overlay-mark">鈼?/div>
-              <h2 id="overlay-title">榛戞柟鑳?/h2>
-              <p id="overlay-desc">浜斿瓙杩炵彔锛岃儨灞€宸插畾</p>
+              <div class="overlay-mark">●</div>
+              <h2 id="overlay-title">黑方胜</h2>
+              <p id="overlay-desc">五子连珠，胜局已定</p>
               <div class="overlay-actions">
-                <button class="btn btn-primary" id="overlay-again">鍐嶆潵涓€灞€</button>
-                <button class="btn btn-secondary hidden" id="overlay-change">鏀硅鍒欏啀鏉?/button>
-                <button class="btn btn-secondary" id="overlay-review">缁х画瑙傛</button>
+                <button class="btn btn-primary" id="overlay-again">再来一局</button>
+                <button class="btn btn-secondary hidden" id="overlay-change">改规则再来</button>
+                <button class="btn btn-secondary" id="overlay-review">继续观棋</button>
               </div>
             </div>
           </div>
         </div>
         <div class="board-controls">
-          <button class="ctrl-btn" id="btn-undo"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>鎮旀</button>
-          <button class="ctrl-btn" id="btn-draw"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg>鎻愬拰</button>
-          <button class="ctrl-btn" id="btn-resign"><svg viewBox="0 0 24 24"><path d="M4 20 20 4M4 4l16 16"/></svg>璁よ緭</button>
-          <button class="ctrl-btn" id="btn-restart"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>閲嶅紑</button>
-          <button class="ctrl-btn" id="btn-exit"><svg viewBox="0 0 24 24"><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/><path d="M21 19V5"/></svg>閫€鍑?/button>
+          <button class="ctrl-btn" id="btn-undo"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>悔棋</button>
+          <button class="ctrl-btn" id="btn-draw"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg>提和</button>
+          <button class="ctrl-btn" id="btn-resign"><svg viewBox="0 0 24 24"><path d="M4 20 20 4M4 4l16 16"/></svg>认输</button>
+          <button class="ctrl-btn" id="btn-restart"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>重开</button>
+          <button class="ctrl-btn" id="btn-exit"><svg viewBox="0 0 24 24"><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/><path d="M21 19V5"/></svg>退出</button>
         </div>
       </section>
 
       <aside class="side-column">
         <div class="ai-panel hidden" id="ai-panel">
-          <div class="ai-head"><span class="ai-ico">鉁?/span><b>Rapfi 浜烘満瀵瑰紙</b><span class="ai-tag">鏈湴寮曟搸</span></div>
-          <details class="ai-desc-wrap"><summary>瑙勫垯涓庡紩鎿庤鏄庯紙鐐瑰紑鏌ョ湅锛?/summary><p class="ai-desc">寮€灞€鍓?15 鎵嬶紝鎵€鏈夐毦搴︾粺涓€璧?Rapfi 婊¤涓€閫夛紙涓嶉檺寮哄害銆佷笉闄愯妭鐐广€佺敤婊＄嚎绋嬶級锛屽儚鑱屼笟閫夋墜涓€鏍锋妸瀹氬紡璧板噯鈥斺€斿紑灞€瀹氬紡/鐮旂┒鍚勬。閮戒笉浼氳蛋閿欙紱浠庣 16 鎵嬭捣寮曟搸浠嶆槸婊″己搴?Rapfi锛屾。浣嶅樊璺濆彧浣撶幇鍦ㄥ鏉傚眬闈㈢殑鍒ゆ柇绮惧害锛氱害 2500 妗ｅ湪鍊欓€夎儨鐜囧樊 鈮?18% 鐨勮寖鍥村唴鎸?60% 姒傜巼璧版浼橈紝绾?2800 妗ｄ负 鈮?12% / 30%锛?000+ 瀹屽叏鎸夊紩鎿庝竴閫夈€傝儨鐜囨崯澶辫秴闄愮殑蹇呴槻/蹇呮潃涓€寰嬬収寮曟搸涓€閫夛紝涓嶄細婕忛槻銆傚潎琛￠鏍煎畬鍏ㄦ湇浠?Rapfi 鍘熺敓鏈€浣虫墜锛屼繚瀹?婵€杩涘彧鍦ㄥ紩鎿?multiPV 鑳滅巼鏋佹帴杩戠殑鍊欓€夐棿鍋氳交寰彇鑸嶏紝涓嶅墛寮辨鍔涖€傞噰鐢ㄥ姩鎬佺敤鏃讹細浣犺嚜瀹氫箟姣忔柟灞€鏃讹紙1鈥?00 鍒嗛挓锛夛紝AI 鍦ㄥ鏉傚眬闈㈠绠椼€佺畝鍗曞眬闈㈠皯绠楋紝钀藉瓙浠嶇敱寮曟搸姝ｅ紡鎼滅储鍐冲畾銆傝繛鐝犺鍒欐寜銆婃急鏄熼榿寮€灞€鎸囧崡銆嬬殑骞宠　鎵撴暟閫夊紑灞€锛氫簲鎵嬩袱鎵撳彇 2 鎵撳钩琛★紝濉斿崄鍙?10 鎵撲互鍐呭钩琛★紝灞卞彛鍙栨瀬澶у钩琛℃墦鏁帮紱瀵规墜寮€涓嶅钩琛″眬鍒欑洿鎺ヤ氦鎹€傝嫢瀵规墜鐨勫簲鎵嬩笉鍦ㄦ寚鍗楀畾寮忎腑锛岀 5 鎵嬪€欓€夋敼鐢?Rapfi 鎸夊綋鍓嶈鍒欏疄绠楋紝涓嶄細鐢ㄩ殢鏈虹┖鐐瑰噾鏁般€?/p></details>
-          <div class="ai-group"><label>闅惧害</label>
+          <div class="ai-head"><span class="ai-ico">✦</span><b>Rapfi 人机对弈</b><span class="ai-tag">本地引擎</span></div>
+          <details class="ai-desc-wrap"><summary>规则与引擎说明（点开查看）</summary><p class="ai-desc">开局前 15 手，所有难度统一走 Rapfi 满血一选（不限强度、不限节点、用满线程），像职业选手一样把定式走准——开局定式/研究各档都不会走错；从第 16 手起引擎仍是满强度 Rapfi，档位差距只体现在复杂局面的判断精度：约 2500 档在候选胜率差 ≤ 18% 的范围内按 60% 概率走次优，约 2800 档为 ≤ 12% / 30%，3000+ 完全按引擎一选。胜率损失超限的必防/必杀一律照引擎一选，不会漏防。均衡风格完全服从 Rapfi 原生最佳手，保守/激进只在引擎 multiPV 胜率极接近的候选间做轻微取舍，不削弱棋力。采用动态用时：你自定义每方局时（1–600 分钟），AI 在复杂局面多算、简单局面少算，落子仍由引擎正式搜索决定。连珠规则按《漱星阁开局指南》的平衡打数选开局：五手两打取 2 打平衡，塔十取 10 打以内平衡，山口取极大平衡打数；对手开不平衡局则直接交换。若对手的应手不在指南定式中，第 5 手候选改由 Rapfi 按当前规则实算，不会用随机空点凑数。</p></details>
+          <div class="ai-group"><label>难度</label>
             <div class="ai-seg" id="ai-levels">
-              <button type="button" data-level="2500">杩涢樁<em>鈮?500</em></button>
-              <button type="button" data-level="2800">楂樻墜<em>鈮?800</em></button>
-              <button type="button" data-level="3000">椤跺皷<em>3000+</em></button>
+              <button type="button" data-level="2500">进阶<em>≈2500</em></button>
+              <button type="button" data-level="2800">高手<em>≈2800</em></button>
+              <button type="button" data-level="3000">顶尖<em>3000+</em></button>
             </div>
           </div>
-          <div class="ai-group"><label>椋庢牸</label>
+          <div class="ai-group"><label>风格</label>
             <div class="ai-seg" id="ai-styles">
-              <button type="button" data-style="defensive">淇濆畧<em>閲嶉槻瀹?/em></button>
-              <button type="button" data-style="balanced">鍧囪　<em>鏀诲畧鍏煎</em></button>
-              <button type="button" data-style="aggressive">婵€杩?em>閲嶈繘鏀?/em></button>
+              <button type="button" data-style="defensive">保守<em>重防守</em></button>
+              <button type="button" data-style="balanced">均衡<em>攻守兼备</em></button>
+              <button type="button" data-style="aggressive">激进<em>重进攻</em></button>
             </div>
           </div>
           <div class="ai-row">
-            <label>鎴戞墽 <select id="ai-color"><option value="1">榛?路 鍏堟墜</option><option value="2">鐧?路 鍚庢墜</option></select></label>
-            <label>瑙勫垯 <select id="ai-rule"></select></label>
+            <label>我执 <select id="ai-color"><option value="1">黑 · 先手</option><option value="2">白 · 后手</option></select></label>
+            <label>规则 <select id="ai-rule"></select></label>
           </div>
           <div class="ai-row ai-time-row">
-            <label>姣忔柟灞€鏃讹紙1鈥?00 鍒嗛挓锛屽彲鑷畾涔夛級<span class="time-input"><input type="number" id="ai-time" min="1" max="600" step="1" value="10" inputmode="numeric"><span>鍒嗛挓</span></span></label>
+            <label>每方局时（1–600 分钟，可自定义）<span class="time-input"><input type="number" id="ai-time" min="1" max="600" step="1" value="10" inputmode="numeric"><span>分钟</span></span></label>
           </div>
-          <div class="ai-clock" id="ai-clock">AI 鐢ㄦ椂 10:00 / 10鍒?/div>
+          <div class="ai-clock" id="ai-clock">AI 用时 10:00 / 10分</div>
           <div class="ai-opening hidden" id="ai-opening"></div>
-          <div class="ai-status" id="ai-panel-status">寮曟搸寰呭懡涓?/div>
-          <button class="btn btn-primary ai-start" id="ai-start" type="button">鎸夋閰嶇疆寮€濮嬪寮?/button>
+          <div class="ai-status" id="ai-panel-status">引擎待命中</div>
+          <button class="btn btn-primary ai-start" id="ai-start" type="button">按此配置开始对弈</button>
         </div>
         <div class="action-card" id="action-card">
-          <div class="action-head"><span class="action-icon">鉁?/span><b id="action-title">鍑嗗寮€灞€</b></div>
-          <p id="action-desc">榛戞柟鍏堣惤瀛?/p>
+          <div class="action-head"><span class="action-icon">✦</span><b id="action-title">准备开局</b></div>
+          <p id="action-desc">黑方先落子</p>
           <div class="action-body" id="action-body"></div>
         </div>
         <div class="move-card">
-          <div class="move-head"><b>妫嬭氨</b><span id="move-count">0 鎵?/span></div>
-          <div class="move-list" id="move-list"><div class="move-empty">钀藉瓙鍚庢樉绀烘璋?/div></div>
-          <div class="move-legend"><span><i class="dot black"></i>榛?/span><span><i class="dot white"></i>鐧?/span><span id="forbidden-hint"></span></div>
+          <div class="move-head"><b>棋谱</b><span id="move-count">0 手</span></div>
+          <div class="move-list" id="move-list"><div class="move-empty">落子后显示棋谱</div></div>
+          <div class="move-legend"><span><i class="dot black"></i>黑</span><span><i class="dot white"></i>白</span><span id="forbidden-hint"></span></div>
         </div>
       </aside>
     </div>
@@ -425,123 +429,123 @@
   <!-- ============ INSIGHT / REVIEW ============ -->
   <section class="view hidden" id="view-insight">
     <div class="insight-head">
-      <div><span class="section-kicker">INSIGHT</span><h1>妫嬪眬娲炲療</h1><p>绮樿创妫嬭氨鎴栬浇鍏ュ綋鍓嶅灞€锛岃寮曟搸閫愭墜璇勪及鑳滅巼涓庢帹鑽愮潃娉曘€?span class="ie-build" id="ie-build"></span></p></div>
+      <div><span class="section-kicker">INSIGHT</span><h1>棋局洞察</h1><p>粘贴棋谱或载入当前对局，让引擎逐手评估胜率与推荐着法。<span class="ie-build" id="ie-build"></span></p></div>
       <div class="insight-head-actions">
-        <button class="ghost-btn" id="insight-load-current">杞藉叆褰撳墠瀵瑰眬</button>
-        <a class="text-link" href="#/home">杩斿洖棣栭〉 鈫?/a>
+        <button class="ghost-btn" id="insight-load-current">载入当前对局</button>
+        <a class="text-link" href="#/home">返回首页 →</a>
       </div>
     </div>
 
     <div class="insight-entry" id="insight-entry">
       <div class="insight-entry-card">
-        <div class="ie-title">妫嬭氨褰曞叆</div>
-        <p class="ie-sub">涓绘祦妫嬭氨浠ｇ爜鍐欐硶锛?b>A1鈥揙15</b> 杩炵画鏃犵┖鏍硷紙濡?<code>H8H9J9I8</code>锛夛紝涔熷吋瀹圭┖鏍笺€侀€楀彿鎴栨崲琛屽垎闅旓紱榛戝厛鐧藉悗鑷姩浜ゆ浛銆?br>瑙勫垯鍐冲畾寮曟搸鐨勭鎵嬩笌闀胯繛鍒ゅ畾锛涗粎杩炵彔绫昏鍒欙紙RIF / 灞卞彛 / 绱㈢储澶?8 / 濉斿崄锛夋湁姝ｅ紡寮€灞€锛屽墠 5 鎵嬩細鐩存帴鎽嗗嚭涓斾笉璁″叆鑳滅巼锛屽垎鏋愪粠绗?6 鎵嬪紑濮嬶紱鏃犵鎵嬨€佷竴鎵嬩氦鎹€丼wap2 绛夎鍒欏叏閮ㄦ墜鏁扮収甯歌鍏ャ€?br>姣忔墜鎬濊€冩椂闂村彲鑷畾涔?0.1鈥?00 绉掞紱鍒嗘瀽鏃舵鐩樹細鑷姩閫愭墜鎾斁骞朵即闅忚惤瀛愬０銆?/p>
-        <textarea id="insight-input" spellcheck="false" placeholder="渚嬪锛欻8H9J9I8J8I7H7J10"></textarea>
+        <div class="ie-title">棋谱录入</div>
+        <p class="ie-sub">主流棋谱代码写法：<b>A1–O15</b> 连续无空格（如 <code>H8H9J9I8</code>），也兼容空格、逗号或换行分隔；黑先白后自动交替。<br>规则决定引擎的禁手与长连判定；仅连珠类规则（RIF / 山口 / 索索夫 8 / 塔十）有正式开局，前 5 手会直接摆出且不计入胜率，分析从第 6 手开始；无禁手、一手交换、Swap2 等规则全部手数照常计入。<br>每手思考时间可自定义 0.1–600 秒；分析时棋盘会自动逐手播放并伴随落子声。</p>
+        <textarea id="insight-input" spellcheck="false" placeholder="例如：H8H9J9I8J8I7H7J10"></textarea>
         <div class="ie-input-msg" id="insight-input-msg" hidden></div>
         <div class="ie-setup" id="ie-setup">
-          <div class="ies-head"><b>妫嬬洏鎽嗘</b><span>鍦ㄦ鐩樹笂渚濇鐐瑰嚮钀藉瓙锛堥粦鍏堢櫧鍚庯級锛屽彲涓€閿鍏ュ鐩?/span></div>
+          <div class="ies-head"><b>棋盘摆棋</b><span>在棋盘上依次点击落子（黑先白后），可一键导入复盘</span></div>
           <div class="ies-body">
             <div class="board-pref-bar" data-pref-host></div>
-            <div class="ies-board-frame"><canvas id="setup-board" role="img" aria-label="妫嬭氨褰曞叆妫嬬洏锛氱偣鍑讳緷娆℃憜瀛?></canvas></div>
+            <div class="ies-board-frame"><canvas id="setup-board" role="img" aria-label="棋谱录入棋盘：点击依次摆子"></canvas></div>
             <div class="ies-side">
-              <div class="ies-status" id="setup-status">宸叉憜 0 鎵?路 榛戞柟钀藉瓙</div>
-              <div class="ies-moves" id="setup-moves">妫嬭氨浠ｇ爜浼氭樉绀哄湪杩欓噷</div>
+              <div class="ies-status" id="setup-status">已摆 0 手 · 黑方落子</div>
+              <div class="ies-moves" id="setup-moves">棋谱代码会显示在这里</div>
               <div class="ies-buttons">
-                <button class="ghost-btn" id="setup-undo">鎮旀</button>
-                <button class="ghost-btn" id="setup-clear">娓呯┖</button>
-                <button class="btn btn-primary" id="setup-import">瀵煎叆澶嶇洏</button>
+                <button class="ghost-btn" id="setup-undo">悔棋</button>
+                <button class="ghost-btn" id="setup-clear">清空</button>
+                <button class="btn btn-primary" id="setup-import">导入复盘</button>
               </div>
             </div>
           </div>
         </div>
         <div class="ie-row">
-          <label>瀵瑰眬瑙勫垯 <select id="insight-rule"></select></label>
-          <label>姣忔墜鎬濊€?<span class="time-input"><input type="number" id="insight-budget" min="0.1" max="600" step="0.5" value="10"><span>绉?/span></span><span class="ie-budget-presets" id="insight-budget-presets"><button type="button" data-sec="1" title="1 绉?鎵?>1</button><button type="button" data-sec="3" title="3 绉?鎵?>3</button><button type="button" data-sec="5" title="5 绉?鎵?>5</button><button type="button" class="active" data-sec="10" title="10 绉?鎵?鈫?50 鎵嬬害 8 鍒嗛挓">10</button><button type="button" data-sec="30" title="30 绉?鎵?鈫?50 鎵嬬害 25 鍒嗛挓">30</button><button type="button" data-sec="60" title="60 绉?鎵?鈫?50 鎵嬬害 50 鍒嗛挓">60</button><button type="button" data-sec="120" title="娣卞害澶嶇洏 120 绉?鎵?鈫?50 鎵嬬害 1.7 灏忔椂">娣卞害120</button><button type="button" data-sec="300" title="瓒呮繁澶嶇洏 300 绉?鎵?鈫?50 鎵嬬害 4 灏忔椂">娣卞害300</button></span></label>
-          <div class="ie-buttons"><button class="ghost-btn" id="insight-demo">濉叆绀轰緥</button><button class="btn btn-primary" id="insight-start">寮€濮嬫礊瀵?/button></div>
+          <label>对局规则 <select id="insight-rule"></select></label>
+          <label>每手思考 <span class="time-input"><input type="number" id="insight-budget" min="0.1" max="600" step="0.5" value="10"><span>秒</span></span><span class="ie-budget-presets" id="insight-budget-presets"><button type="button" data-sec="1" title="1 秒/手">1</button><button type="button" data-sec="3" title="3 秒/手">3</button><button type="button" data-sec="5" title="5 秒/手">5</button><button type="button" class="active" data-sec="10" title="10 秒/手 → 50 手约 8 分钟">10</button><button type="button" data-sec="30" title="30 秒/手 → 50 手约 25 分钟">30</button><button type="button" data-sec="60" title="60 秒/手 → 50 手约 50 分钟">60</button><button type="button" data-sec="120" title="深度复盘 120 秒/手 → 50 手约 1.7 小时">深度120</button><button type="button" data-sec="300" title="超深复盘 300 秒/手 → 50 手约 4 小时">深度300</button></span></label>
+          <div class="ie-buttons"><button class="ghost-btn" id="insight-demo">填入示例</button><button class="btn btn-primary" id="insight-start">开始洞察</button></div>
         </div>
         <div class="ie-rule-hint" id="insight-rule-hint"></div>
         <div class="ie-perf">
-          <div class="ip-head"><b>寮曟搸涓婇檺</b><span id="insight-cap-info">姝ｅ湪妫€娴嬭澶団€?/span></div>
+          <div class="ip-head"><b>引擎上限</b><span id="insight-cap-info">正在检测设备…</span></div>
           <div class="ip-grid">
-            <label>寮哄害妗ｄ綅 <select id="insight-profile"><option value="standard">蹇€熼瑙堬紙80K 鑺傜偣锛?/option><option value="max" selected>澶嶇洏路鏈€寮猴紙姣忔墜鎬濊€冭嚜瀹氾紝鎺ㄨ崘锛?/option><option value="rating">璇勭骇路鍙鐜帮紙闇€ 1 绾跨▼ / 300K 绾妭鐐癸級</option></select></label>
-            <label>璁＄畻绾跨▼ <span class="time-input"><input type="number" id="insight-threads" min="1" max="1" step="1" value="1"><span>绾跨▼</span></span><span class="ip-limit" id="insight-threads-limit">鑷涓€?/span></label>
-            <label>鍝堝笇琛?<span class="time-input"><input type="number" id="insight-hash" min="128" max="1536" step="128" value="1024"><span>MB</span></span><span class="ip-limit" id="insight-hash-limit">鑷涓€?/span></label>
+            <label>强度档位 <select id="insight-profile"><option value="standard">快速预览（80K 节点）</option><option value="max" selected>复盘·最强（每手思考自定，推荐）</option><option value="rating">评级·可复现（需 1 线程 / 300K 纯节点）</option></select></label>
+            <label>计算线程 <span class="time-input"><input type="number" id="insight-threads" min="1" max="1" step="1" value="1"><span>线程</span></span><span class="ip-limit" id="insight-threads-limit">自检中…</span></label>
+            <label>哈希表 <span class="time-input"><input type="number" id="insight-hash" min="128" max="1536" step="128" value="1024"><span>MB</span></span><span class="ip-limit" id="insight-hash-limit">自检中…</span></label>
           </div>
-          <p class="ip-note" id="insight-perf-note">姝ｅ湪妫€娴嬭澶囩畻鍔涒€?/p>
+          <p class="ip-note" id="insight-perf-note">正在检测设备算力…</p>
         </div>
-        <div class="ie-status" id="insight-status">寮曟搸棣栨浣跨敤闇€鍔犺浇绾?38MB 缃戠粶鏉冮噸锛岃绋嶅€欍€?/div>
-        <div class="ie-last-move" id="insight-last-move">灏氭湭寮€濮嬪垎鏋愩€傛繁搴﹀鐩樿鍏堢‘璁ゆ。浣嶄负銆屽鐩樎锋渶寮恒€嶏紝骞舵妸姣忔墜鎬濊€冭皟鍒?10 绉掍互涓娿€?/div>
+        <div class="ie-status" id="insight-status">引擎首次使用需加载约 38MB 网络权重，请稍候。</div>
+        <div class="ie-last-move" id="insight-last-move">尚未开始分析。深度复盘请先确认档位为「复盘·最强」，并把每手思考调到 10 秒以上。</div>
       </div>
     </div>
 
     <div class="insight-work hidden" id="insight-work">
       <div class="insight-game-meta hidden" id="insight-game-meta"></div>
       <div class="insight-toolbar">
-        <div class="it-progress"><span id="insight-progress-text">鍑嗗涓?/span><div class="it-bar"><i id="insight-progress-bar"></i></div></div>
+        <div class="it-progress"><span id="insight-progress-text">准备中</span><div class="it-bar"><i id="insight-progress-bar"></i></div></div>
         <span class="it-rule" id="insight-used-rule"></span>
         <div class="it-nav">
-          <button class="ctrl-btn" id="insight-first">芦 璧?/button>
-          <button class="ctrl-btn" id="insight-prev">鈥?涓婁竴鎵?/button>
+          <button class="ctrl-btn" id="insight-first">« 起</button>
+          <button class="ctrl-btn" id="insight-prev">‹ 上一手</button>
           <span class="it-pos" id="insight-pos">0 / 0</span>
-          <button class="ctrl-btn" id="insight-next">涓嬩竴鎵?鈥?/button>
-          <button class="ctrl-btn" id="insight-last">鏈?禄</button>
+          <button class="ctrl-btn" id="insight-next">下一手 ›</button>
+          <button class="ctrl-btn" id="insight-last">末 »</button>
         </div>
-        <button class="ctrl-btn" id="insight-only-mistakes" aria-pressed="false" title="鍙湅澶辫 / 婕忛槻 / 閿欐潃 / 璐ョ潃">鍙湅澶辫</button>
-        <button class="ctrl-btn" id="insight-stop" title="鏆傚仠鍒嗘瀽锛屽凡瀹屾垚鐨勬墜鏁颁細淇濈暀">鏆傚仠</button>
-        <button class="ctrl-btn" id="insight-export-pdf" title="鐩存帴涓嬭浇鐢靛瓙鐗?PDF 澶嶇洏鎶ュ憡">瀵煎嚭 PDF</button>
-        <button class="ctrl-btn" id="insight-reedit">閲嶆柊褰曞叆</button>
+        <button class="ctrl-btn" id="insight-only-mistakes" aria-pressed="false" title="只看失误 / 漏防 / 错杀 / 败着">只看失误</button>
+        <button class="ctrl-btn" id="insight-stop" title="暂停分析，已完成的手数会保留">暂停</button>
+        <button class="ctrl-btn" id="insight-export-pdf" title="直接下载电子版 PDF 复盘报告">导出 PDF</button>
+        <button class="ctrl-btn" id="insight-reedit">重新录入</button>
       </div>
-      <div class="ie-last-move work-last-move" id="insight-last-move-work">绛夊緟鍒嗘瀽寮€濮嬧€?/div>
+      <div class="ie-last-move work-last-move" id="insight-last-move-work">等待分析开始…</div>
 
       <div class="insight-layout">
         <div class="insight-col insight-col-board">
           <section class="insight-board-col">
             <div class="insight-terminal" id="insight-terminal-banner"></div>
             <div class="board-pref-bar" data-pref-host></div>
-            <div class="insight-board-frame"><canvas id="insight-board" role="img" aria-label="娲炲療澶嶇洏妫嬬洏"></canvas></div>
+            <div class="insight-board-frame"><canvas id="insight-board" role="img" aria-label="洞察复盘棋盘"></canvas></div>
           </section>
           <div class="ins-card list-card">
-            <div class="ins-card-title">閫愭墜涓€瑙?<span>琛屾鏂硅儨鐜?路 <span id="insight-list-count">0 鎵?/span> 路 妫嬬洏涓婃墜鏁板湪涓?鑳滅巼鍦ㄤ笅 路 鈫?鈫?鍒囨墜 路 F 澶辫 路 1鈥? 璇勭骇妗?/span></div>
+            <div class="ins-card-title">逐手一览 <span>行棋方胜率 · <span id="insight-list-count">0 手</span> · 棋盘上手数在上/胜率在下 · ←/→ 切手 · F 失误 · 1–6 评级档</span></div>
             <div class="insight-move-list" id="insight-move-list"></div>
           </div>
           <div class="ins-card deep-card">
-            <div class="ins-card-title">娣卞害鍒嗘瀽搴?<span>涓汉搴?路 鎵嬪姩瀵煎叆 路 澶氬眬闆嗘垚 路 鈮? 灞€鍑虹粨鏋?/span></div>
-            <div id="deep-summary" class="deep-summary">寤虹珛涓汉鍒嗘瀽搴撳苟瀵煎叆宸插垎鏋愭灞€鍚庢樉绀洪泦鎴愮粨鏋?/div>
+            <div class="ins-card-title">深度分析库 <span>个人库 · 手动导入 · 多局集成 · ≥2 局出结果</span></div>
+            <div id="deep-summary" class="deep-summary">建立个人分析库并导入已分析棋局后显示集成结果</div>
           </div>
         </div>
         <div class="insight-col insight-col-info">
           <aside class="insight-side">
             <div class="ins-card eval-card">
-              <div class="ins-card-title">灞€闈㈣瘎浼?<span id="insight-eval-side">榛戞柟鑳滅巼</span></div>
+              <div class="ins-card-title">局面评估 <span id="insight-eval-side">黑方胜率</span></div>
               <div class="eval-big" id="insight-eval-big">50%</div>
-              <div class="eval-sub" id="insight-eval-sub">榛戞柟 50% 路 鐧芥柟 50%</div>
+              <div class="eval-sub" id="insight-eval-sub">黑方 50% · 白方 50%</div>
               <div class="eval-bar"><i id="insight-eval-fill"></i></div>
-              <div class="eval-legend"><span id="insight-legend-left">鐧芥柟浼樺娍</span><span>鍧囧娍</span><span id="insight-legend-right">榛戞柟浼樺娍</span></div>
-              <div class="eval-meta"><span id="insight-eval-depth">娣卞害 鈥?/span><span id="insight-eval-nodes">鑺傜偣 鈥?/span><span id="insight-eval-perf">NPS 鈥?路 鍝堝笇 鈥?/span></div>
+              <div class="eval-legend"><span id="insight-legend-left">白方优势</span><span>均势</span><span id="insight-legend-right">黑方优势</span></div>
+              <div class="eval-meta"><span id="insight-eval-depth">深度 —</span><span id="insight-eval-nodes">节点 —</span><span id="insight-eval-perf">NPS — · 哈希 —</span></div>
             </div>
             <div class="ins-card curve-card">
-              <div class="ins-card-title">鑳滅巼杞ㄨ抗 <span>榛戠嚎=榛戞柟 路 娴呯伆绾?鐧芥柟 路 寮曟搸缁濆鑳滅巼锛堟潃妫嬪垽 100%/0%锛?/span></div>
+              <div class="ins-card-title">胜率轨迹 <span>黑线=黑方 · 浅灰线=白方 · 引擎绝对胜率（杀棋判 100%/0%）</span></div>
               <canvas id="insight-curve"></canvas>
             </div>
             <div class="ins-card pv-card">
-              <div class="ins-card-title">鎺ㄨ崘鍙樺寲 <span id="insight-pv-meta">寮曟搸涓€閫変富鍙樺寲</span></div>
+              <div class="ins-card-title">推荐变化 <span id="insight-pv-meta">引擎一选主变化</span></div>
               <div class="insight-pv" id="insight-pv"></div>
             </div>
             <div class="ins-card" id="insight-detail-card">
-              <div class="ins-card-title">鏈墜璇︽儏 <span>钀藉瓙鍓嶇殑寮曟搸鍒ゆ柇</span></div>
+              <div class="ins-card-title">本手详情 <span>落子前的引擎判断</span></div>
               <div class="insight-move-detail" id="insight-move-detail"></div>
             </div>
           </aside>
           <aside class="insight-assess">
             <div class="ins-card grade-card">
-              <div class="ins-card-title">妫嬪姏璇勪及 <span>v18 路 涓诲€欓€夊悓婧愯瘎绾?路 涓夐樁娈靛垎鍒瘎浼?路 澶氳В涓€閫夐€愭墜鍒ゅ畾 路 绛夌骇鎸夋湁鏁堟墜缁欏尯闂存垨鐐逛及璁?/span></div>
-              <div id="insight-grade-summary" class="grade-summary">鍒嗘瀽瀹屾垚鍚庢樉绀哄弻鏂规湰灞€鎸囨爣</div>
-              <div id="insight-performance" class="insight-performance">鏈眬琛ㄧ幇鍒嗗皢鍦ㄥ垎鏋愬畬鎴愬悗鏄剧ず</div>
+              <div class="ins-card-title">棋力评估 <span>v18 · 主候选同源评级 · 三阶段分别评估 · 多解一选逐手判定 · 等级按有效手给区间或点估计</span></div>
+              <div id="insight-grade-summary" class="grade-summary">分析完成后显示双方本局指标</div>
+              <div id="insight-performance" class="insight-performance">本局表现分将在分析完成后显示</div>
             </div>
             <div class="ins-card rating-card">
-              <div class="ins-card-title">妫嬫墜绛夌骇 <span>鎸夋鎵嬪垎鍒缓妗?路 鎵ч粦鎵х櫧鍚堝苟 路 鍙岄椄闂?/span></div>
-              <div class="rating-toolbar"><label>瑙勫垯鏃?<select id="rating-family"><option value="renju">杩炵彔鏃?/option><option value="freestyle">鏃犵鎵嬫棌</option><option value="swap">浜ゆ崲绫?/option></select></label><span id="rating-source">鑷畾涔夊鐩樹笉璁″叆</span></div>
-              <div id="rating-summary" class="rating-summary">閫夋嫨銆岃瘎绾峰彲澶嶇幇銆嶅垎鏋愭璋卞悗绱绛夌骇</div>
+              <div class="ins-card-title">棋手等级 <span>按棋手分别建档 · 执黑执白合并 · 双闸门</span></div>
+              <div class="rating-toolbar"><label>规则族 <select id="rating-family"><option value="renju">连珠族</option><option value="freestyle">无禁手族</option><option value="swap">交换类</option></select></label><span id="rating-source">自定义复盘不计入</span></div>
+              <div id="rating-summary" class="rating-summary">选择「评级·可复现」分析棋谱后累计等级</div>
             </div>
           </aside>
         </div>
@@ -549,273 +553,274 @@
     </div>
   </section>
 
-  <!-- ============ ANALYSIS / 鎷嗘鍒嗘瀽 ============ -->
+  <!-- ============ ANALYSIS / 拆棋分析 ============ -->
   <section class="view hidden" id="view-analysis">
     <div class="an-app">
       <header class="an-top">
         <div class="an-title-wrap">
-          <div class="an-kicker">RAPFI NNUE 路 鎷嗘鍒嗘瀽</div>
-          <h1>妫嬪眬娲炲療</h1>
+          <div class="an-kicker">RAPFI NNUE · 拆棋分析</div>
+          <h1>棋局洞察</h1>
         </div>
         <div class="an-top-right">
-          <div class="analysis-status" id="analysis-status">寮曟搸寰呭懡 路 鎸夐渶鍔犺浇</div>
-          <button class="an-gear" id="an-settings-open" type="button" title="寮曟搸涓庢樉绀鸿缃? aria-label="璁剧疆">
+          <div class="analysis-status" id="analysis-status">引擎待命 · 按需加载</div>
+          <button class="an-gear" id="an-settings-open" type="button" title="引擎与显示设置" aria-label="设置">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.1"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.9 19.3a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.7 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.7 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.7h.08A1.7 1.7 0 0 0 10.1 3.14V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15.1 4.7a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.3 9v.08a1.7 1.7 0 0 0 1.56 1.02H21a2 2 0 1 1 0 4h-.09A1.7 1.7 0 0 0 19.4 15Z"/></svg>
           </button>
         </div>
       </header>
-      <p class="an-lead">鑷敱鎽嗘銆佷换鎰忔媶鎷?路 澶氬€欓€?/ 鍙樺寲鍥?/ 鎵弿 / 骞宠　鐐?路 鍏ㄩ儴璁＄畻鍦ㄦ湰鏈烘祻瑙堝櫒瀹屾垚</p>
+      <p class="an-lead">自由摆棋、任意拆招 · 多候选 / 变化图 / 扫描 / 平衡点 · 全部计算在本机浏览器完成</p>
       <input type="text" id="an-debug" class="hidden" readonly value="diag: init">
 
       <div class="an-board-shell">
-        <div class="an-board-frame"><canvas id="analysis-board" role="img" aria-label="鎷嗘鍒嗘瀽妫嬬洏锛氱偣鍑昏惤瀛愩€佹偓鍋滅湅鍙樺寲銆佸彸閿嚭鑿滃崟"></canvas></div>
+        <div class="an-board-frame"><canvas id="analysis-board" role="img" aria-label="拆棋分析棋盘：点击落子、悬停看变化、右键出菜单"></canvas></div>
         <div class="an-boot-mask hidden" id="an-boot-mask" role="status" aria-live="polite">
-          <div class="an-boot-card"><i class="an-boot-spin"></i><span id="an-boot-text">姝ｅ湪鍔犺浇寮曟搸鈥?/span></div>
+          <div class="an-boot-card"><i class="an-boot-spin"></i><span id="an-boot-text">正在加载引擎…</span></div>
         </div>
         <div class="an-board-foot">
-          <div class="an-board-tip" id="an-board-tip">鐐瑰嚮钀藉瓙 路 鎮仠鍊欓€夌湅鍚庣画鍙樺寲锛屾粴杞€愭灞曞紑 路 鍙抽敭/闀挎寜鑿滃崟 路 鍦堝唴鏁板瓧=杞埌鏂硅儨鐜?/div>
+          <div class="an-board-tip" id="an-board-tip">点击落子 · 悬停候选看后续变化，滚轮逐步展开 · 右键/长按菜单 · 圈内数字=轮到方胜率</div>
           <div class="board-pref-bar" data-pref-host></div>
         </div>
       </div>
-      <div id="an-ctx-menu" class="an-ctx-menu hidden" role="menu" aria-label="鎷嗘鍒嗘瀽鑿滃崟"></div>
+      <div id="an-ctx-menu" class="an-ctx-menu hidden" role="menu" aria-label="拆棋分析菜单"></div>
 
       <div class="an-stepbar">
         <div class="an-steps5">
-          <button class="an-step" id="an-undo" type="button" title="涓婁竴姝ワ紙鈫愶級"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5"/><path d="M4 12h10a6 6 0 0 1 6 6"/></svg><span>涓婁竴姝?/span></button>
-          <button class="an-step key-play" id="an-play-one" type="button" title="璁╁紩鎿庤绠椾竴鎵嬪苟钀藉瓙"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.6 19 12 5 19.4Z"/></svg><span>璁＄畻涓€鎵?/span></button>
-          <button class="an-step" id="an-redo" type="button" title="涓嬩竴姝ワ紙鈫掞級"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 7 5 5-5 5"/><path d="M20 12H10a6 6 0 0 0-6 6"/></svg><span>涓嬩竴姝?/span></button>
-          <button class="an-step" id="an-transform-toggle" type="button" title="鏃嬭浆 / 缈昏浆 / 骞崇Щ灞€闈? aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/><path d="M13 7.5h4.5M17.5 7.5 15.5 5.5M17.5 7.5l-2 2"/></svg><span>鍙樻崲</span></button>
-          <button class="an-step key-danger" id="an-restart" type="button" title="娓呯┖妫嬬洏閲嶅紑"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.2"/><path d="M3 4.5v4.8h4.8"/></svg><span>閲嶅紑</span></button>
+          <button class="an-step" id="an-undo" type="button" title="上一步（←）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5"/><path d="M4 12h10a6 6 0 0 1 6 6"/></svg><span>上一步</span></button>
+          <button class="an-step key-play" id="an-play-one" type="button" title="让引擎计算一手并落子"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.6 19 12 5 19.4Z"/></svg><span>计算一手</span></button>
+          <button class="an-step" id="an-redo" type="button" title="下一步（→）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 7 5 5-5 5"/><path d="M20 12H10a6 6 0 0 0-6 6"/></svg><span>下一步</span></button>
+          <button class="an-step" id="an-transform-toggle" type="button" title="旋转 / 翻转 / 平移局面" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/><path d="M13 7.5h4.5M17.5 7.5 15.5 5.5M17.5 7.5l-2 2"/></svg><span>变换</span></button>
+          <button class="an-step key-danger" id="an-restart" type="button" title="清空棋盘重开"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.2"/><path d="M3 4.5v4.8h4.8"/></svg><span>重开</span></button>
         </div>
 
         <div class="an-xf-panel" id="an-xf-panel" hidden>
-          <div class="an-xf-head"><span class="an-xf-title">鍙樻崲灞€闈?/span><button class="an-xf-close" id="an-xf-close" type="button" aria-label="鍏抽棴鍙樻崲闈㈡澘">脳</button></div>
+          <div class="an-xf-head"><span class="an-xf-title">变换局面</span><button class="an-xf-close" id="an-xf-close" type="button" aria-label="关闭变换面板">×</button></div>
           <div class="an-xf-grid">
-            <button type="button" class="an-xf-key" data-an-xf="rot"><span class="an-xf-ic">鈫?/span><span>鏃嬭浆 90掳</span></button>
-            <button type="button" class="an-xf-key" data-an-xf="fliph"><span class="an-xf-ic">鈫?/span><span>宸﹀彸缈昏浆</span></button>
-            <button type="button" class="an-xf-key" data-an-xf="flipv"><span class="an-xf-ic">鈫?/span><span>涓婁笅缈昏浆</span></button>
-            <button type="button" class="an-xf-key" data-an-xf="anti"><span class="an-xf-ic">猡?/span><span>鍓瑙?/span></button>
-            <button type="button" class="an-xf-key" data-an-xf="up"><span class="an-xf-ic">鈫?/span><span>涓婄Щ</span></button>
-            <button type="button" class="an-xf-key" data-an-xf="diag"><span class="an-xf-ic">猡?/span><span>涓诲瑙?/span></button>
-            <button type="button" class="an-xf-key" data-an-xf="left"><span class="an-xf-ic">鈫?/span><span>宸︾Щ</span></button>
-            <button type="button" class="an-xf-key" data-an-xf="down"><span class="an-xf-ic">鈫?/span><span>涓嬬Щ</span></button>
-            <button type="button" class="an-xf-key" data-an-xf="right"><span class="an-xf-ic">鈫?/span><span>鍙崇Щ</span></button>
-            <div class="an-xf-hint">鎸夊绉版垨閫愭牸骞崇Щ鏀瑰彉灞€闈紱鎵嬫暟涓庡厛鍚庢墜淇濈暀锛屽垎鏋愮粨鏋滀細鎸夋柊灞€闈㈤噸绠?/div>
+            <button type="button" class="an-xf-key" data-an-xf="rot"><span class="an-xf-ic">↻</span><span>旋转 90°</span></button>
+            <button type="button" class="an-xf-key" data-an-xf="fliph"><span class="an-xf-ic">↔</span><span>左右翻转</span></button>
+            <button type="button" class="an-xf-key" data-an-xf="flipv"><span class="an-xf-ic">↕</span><span>上下翻转</span></button>
+            <button type="button" class="an-xf-key" data-an-xf="anti"><span class="an-xf-ic">⤢</span><span>副对角</span></button>
+            <button type="button" class="an-xf-key" data-an-xf="up"><span class="an-xf-ic">↑</span><span>上移</span></button>
+            <button type="button" class="an-xf-key" data-an-xf="diag"><span class="an-xf-ic">⤡</span><span>主对角</span></button>
+            <button type="button" class="an-xf-key" data-an-xf="left"><span class="an-xf-ic">←</span><span>左移</span></button>
+            <button type="button" class="an-xf-key" data-an-xf="down"><span class="an-xf-ic">↓</span><span>下移</span></button>
+            <button type="button" class="an-xf-key" data-an-xf="right"><span class="an-xf-ic">→</span><span>右移</span></button>
+            <div class="an-xf-hint">按对称或逐格平移改变局面；手数与先后手保留，分析结果会按新局面重算</div>
           </div>
         </div>
 
         <div class="an-steps6">
-          <div class="an-seg-ai" role="group" aria-label="AI 鎵у瓙">
-            <button class="an-step seg-btn" id="an-ai-b" type="button" aria-pressed="false" title="AI 鎵ч粦锛氳疆鍒伴粦鏂规椂鑷姩钀藉瓙"><i class="stone-ic b"></i><span>AI鎵ч粦</span></button>
-            <button class="an-step seg-btn" id="an-ai-w" type="button" aria-pressed="false" title="AI 鎵х櫧锛氳疆鍒扮櫧鏂规椂鑷姩钀藉瓙"><i class="stone-ic w"></i><span>AI鎵х櫧</span></button>
+          <div class="an-seg-ai" role="group" aria-label="AI 执子">
+            <button class="an-step seg-btn" id="an-ai-b" type="button" aria-pressed="false" title="AI 执黑：轮到黑方时自动落子"><i class="stone-ic b"></i><span>AI执黑</span></button>
+            <button class="an-step seg-btn" id="an-ai-w" type="button" aria-pressed="false" title="AI 执白：轮到白方时自动落子"><i class="stone-ic w"></i><span>AI执白</span></button>
           </div>
-          <button class="an-step key-analysis" id="an-analyze" type="button" title="鎸佺画璁＄畻骞舵樉绀哄鍊欓€変笌鍙樺寲鍥?><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h3l2-6 3 12 3-9 2 3h4"/></svg><span>璁＄畻鍒嗘瀽</span></button>
-          <button class="an-step key-scan" id="an-scan" type="button" title="鎵弿鍏ㄧ洏鍊欓€夌偣鑳滅巼"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.4" y="3.4" width="7" height="7" rx="1.2"/><rect x="13.6" y="3.4" width="7" height="7" rx="1.2"/><rect x="3.4" y="13.6" width="7" height="7" rx="1.2"/><path d="M13.6 13.6h7v7h-7z"/></svg><span>鎵弿</span></button>
-          <button class="an-step key-bal" id="an-balance" type="button" aria-pressed="false" title="瀵绘壘褰撳墠灞€闈㈡渶鎺ヨ繎鍧囧娍鐨勯€夌偣"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M4 7h16M7 7l-3.5 8h7L7 7ZM17 7l-3.5 8h7L17 7Z"/></svg><span>骞宠　鐐?/span></button>
-          <button class="an-step an-count-key" id="an-count-btn" type="button" title="鍒囨崲鍒嗘瀽鐐规暟锛?鈥?锛?><b id="an-count-num">6</b><span>鐐?/span></button>
+          <button class="an-step key-analysis" id="an-analyze" type="button" title="持续计算并显示多候选与变化图"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h3l2-6 3 12 3-9 2 3h4"/></svg><span>计算分析</span></button>
+          <button class="an-step key-scan" id="an-scan" type="button" title="扫描全盘候选点胜率"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.4" y="3.4" width="7" height="7" rx="1.2"/><rect x="13.6" y="3.4" width="7" height="7" rx="1.2"/><rect x="3.4" y="13.6" width="7" height="7" rx="1.2"/><path d="M13.6 13.6h7v7h-7z"/></svg><span>扫描</span></button>
+          <button class="an-step key-bal" id="an-balance" type="button" aria-pressed="false" title="寻找当前局面最接近均势的选点"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M4 7h16M7 7l-3.5 8h7L7 7ZM17 7l-3.5 8h7L17 7Z"/></svg><span>平衡点</span></button>
+          <button class="an-step an-count-key" id="an-count-btn" type="button" title="切换分析点数（1–8）"><b id="an-count-num">6</b><span>点</span></button>
         </div>
         <div class="an-aux-row">
-          <span class="an-pos" id="an-pos">0 鎵?路 榛戝厛</span>
+          <span class="an-pos" id="an-pos">0 手 · 黑先</span>
           <span class="an-aux-spacer"></span>
-          <button class="an-aux-btn" id="an-stop" type="button" disabled>鈻?鍋滄</button>
-          <button class="an-aux-btn" id="an-load-current" type="button">杞藉叆瀵瑰眬</button>
+          <button class="an-aux-btn" id="an-stop" type="button" disabled>■ 停止</button>
+          <button class="an-aux-btn" id="an-load-current" type="button">载入对局</button>
         </div>
       </div>
 
       <div class="an-stats">
-        <div class="an-stat"><span>娣卞害</span><b id="an-eval-depth">鈥?/b></div>
-        <div class="an-stat"><span>閫熷害</span><b id="an-eval-nps">鈥?/b></div>
-        <div class="an-stat"><span>鑺傜偣</span><b id="an-eval-nodes">鈥?/b></div>
-        <div class="an-stat"><span>鐢ㄦ椂</span><b id="an-eval-time">鈥?/b></div>
+        <div class="an-stat"><span>深度</span><b id="an-eval-depth">—</b></div>
+        <div class="an-stat"><span>速度</span><b id="an-eval-nps">—</b></div>
+        <div class="an-stat"><span>节点</span><b id="an-eval-nodes">—</b></div>
+        <div class="an-stat"><span>用时</span><b id="an-eval-time">—</b></div>
       </div>
 
       <section class="an-panel an-wr-panel">
         <div class="an-wr-head">
-          <span class="an-panel-title">鑳滅巼</span>
+          <span class="an-panel-title">胜率</span>
           <div class="an-wr-center">
-            <span class="an-wr-big"><b id="an-eval-big">50%</b><em id="an-eval-title">榛戞柟鑳滅巼</em></span>
-            <span class="an-score-chip" id="an-eval-score">鍒嗘暟 鈥?/span>
+            <span class="an-wr-big"><b id="an-eval-big">50%</b><em id="an-eval-title">黑方胜率</em></span>
+            <span class="an-score-chip" id="an-eval-score">分数 —</span>
           </div>
           <div class="an-wr-sides">
-            <span class="an-wr-side"><i class="dot-b"></i>榛?<b id="an-wr-b">50%</b></span>
-            <span class="an-wr-side"><i class="dot-w"></i>鐧?<b id="an-wr-w">50%</b></span>
+            <span class="an-wr-side"><i class="dot-b"></i>黑 <b id="an-wr-b">50%</b></span>
+            <span class="an-wr-side"><i class="dot-w"></i>白 <b id="an-wr-w">50%</b></span>
           </div>
         </div>
-        <div class="an-wr-bar" role="img" aria-label="榛戞柟涓庣櫧鏂硅儨鐜囨潯"><span class="an-wr-black" id="an-eval-fill"></span></div>
-        <div class="an-wr-sub"><span id="an-eval-side">杞埌榛戞柟</span><span id="an-eval-sub">榛?50% 路 鐧?50%</span></div>
+        <div class="an-wr-bar" role="img" aria-label="黑方与白方胜率条"><span class="an-wr-black" id="an-eval-fill"></span></div>
+        <div class="an-wr-sub"><span id="an-eval-side">轮到黑方</span><span id="an-eval-sub">黑 50% · 白 50%</span></div>
       </section>
 
       <section class="an-panel an-code-panel an-code-box" id="an-code-box">
         <div class="an-ph">
-          <span class="an-panel-title">灞€闈唬鐮?/span>
-          <span class="an-panel-hint">鍒楀瓧姣?+ 琛屽彿 / 鍧愭爣 x,y</span>
+          <span class="an-panel-title">局面代码</span>
+          <span class="an-panel-hint">列字母 + 行号 / 坐标 x,y</span>
         </div>
         <div class="an-code-row">
-          <textarea id="an-code-input" class="an-code-input" rows="2" spellcheck="false" autocomplete="off" placeholder="渚嬪 H8H9J9I8 鎴?7,7 8,8锛堥粦鍏堢櫧鍚庝氦鏇匡級"></textarea>
+          <textarea id="an-code-input" class="an-code-input" rows="2" spellcheck="false" autocomplete="off" placeholder="例如 H8H9J9I8 或 7,7 8,8（黑先白后交替）"></textarea>
           <div class="an-code-side">
-            <button class="an-icon-btn" id="an-code-load" type="button" title="杞藉叆杈撳叆鐨勫眬闈? aria-label="杞藉叆灞€闈?><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13"/><path d="m12 6 6 6-6 6"/></svg></button>
-            <button class="an-icon-btn" id="an-code-copy" type="button" title="澶嶅埗褰撳墠灞€闈唬鐮? aria-label="澶嶅埗浠ｇ爜"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3"/></svg></button>
+            <button class="an-icon-btn" id="an-code-load" type="button" title="载入输入的局面" aria-label="载入局面"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13"/><path d="m12 6 6 6-6 6"/></svg></button>
+            <button class="an-icon-btn" id="an-code-copy" type="button" title="复制当前局面代码" aria-label="复制代码"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3"/></svg></button>
           </div>
         </div>
-        <div class="an-code-foot"><span id="an-code-msg"></span><span id="an-code-alt">鍧愭爣锛氣€?/span></div>
+        <div class="an-code-foot"><span id="an-code-msg"></span><span id="an-code-alt">坐标：—</span></div>
       </section>
 
       <section class="an-panel an-route-card">
         <div class="an-ph">
-          <span class="an-panel-title">鍒嗘瀽璺嚎</span>
+          <span class="an-panel-title">分析路线</span>
           <span class="an-route-fmt" id="an-route-fmt" hidden>
-            <button type="button" data-an-fmt="win">鑳滅巼</button><button type="button" data-an-fmt="score">璇勫垎</button>
+            <button type="button" data-an-fmt="win">胜率</button><button type="button" data-an-fmt="score">评分</button>
           </span>
-          <span class="an-panel-hint" id="an-cand-meta">鐐瑰嚮銆岃绠楀垎鏋愩€嶆煡鐪嬫渶浣宠矾绾?/span>
+          <span class="an-panel-hint" id="an-cand-meta">点击「计算分析」查看最佳路线</span>
         </div>
-        <div class="an-candidates" id="an-candidates"><div class="an-empty">鐐瑰嚮銆岃绠楀垎鏋愩€嶆煡鐪嬪紩鎿庢寔缁姞娣辩殑澶氭潯鍙樺寲</div></div>
+        <div class="an-candidates" id="an-candidates"><div class="an-empty">点击「计算分析」查看引擎持续加深的多条变化</div></div>
       </section>
 
       <section class="an-panel an-pv-card">
         <div class="an-ph">
-          <span class="an-panel-title">閫変腑鍙樺寲</span>
-          <span class="an-panel-hint" id="an-pv-meta">寮曟搸涓诲彉鍖?/span>
+          <span class="an-panel-title">选中变化</span>
+          <span class="an-panel-hint" id="an-pv-meta">引擎主变化</span>
         </div>
-        <div class="an-pv" id="an-pv"><span class="an-empty">鏆傛棤鍙樺寲鍥?路 鎮仠鍊欓€夌偣鍙瑙堝悗缁?/span></div>
+        <div class="an-pv" id="an-pv"><span class="an-empty">暂无变化图 · 悬停候选点可预览后续</span></div>
       </section>
 
       <details class="an-panel an-search-card an-fold">
-        <summary class="an-card-title">妫嬭氨搴撴悳绱?<span id="an-search-sub">鍚屾墜鏁板眬闈㈠尮閰?/span></summary>
+        <summary class="an-card-title">棋谱库搜索 <span id="an-search-sub">同手数局面匹配</span></summary>
         <div class="an-fold-body">
           <div class="an-search-bar">
-            <button class="an-search-go" id="an-search-go" type="button" title="鎸夋鐩樺綋鍓嶅眬闈㈡绱㈠巻鍙插灞€">鎼滅储姝ゅ眬闈?/button>
-            <span class="an-search-ply" id="an-search-ply">0 鎵?/span>
+            <button class="an-search-go" id="an-search-go" type="button" title="按棋盘当前局面检索历史对局">搜索此局面</button>
+            <span class="an-search-ply" id="an-search-ply">0 手</span>
           </div>
           <div class="an-search-filters">
-            <label>瑙勫垯
+            <label>规则
               <select id="an-search-rule">
-                <option value="">鍏ㄩ儴瑙勫垯</option>
-                <option value="rif">RIF 瑙勫垯</option>
-                <option value="freestyle">鏃犵鎵?/option>
-                <option value="taraguchi10">濉旀媺灞卞彛 10</option>
-                <option value="yamaguchi">灞卞彛瑙勫垯</option>
-                <option value="sosof8">绱㈢储澶?8 瑙勫垯</option>
-                <option value="swap2">Swap2 闀胯繛涓嶈儨</option>
-                <option value="oneswap">涓€鎵嬩氦鎹?/option>
+                <option value="">全部规则</option>
+                <option value="rif">RIF 规则</option>
+                <option value="freestyle">无禁手</option>
+                <option value="taraguchi10">塔拉山口 10</option>
+                <option value="yamaguchi">山口规则</option>
+                <option value="sosof8">索索夫 8 规则</option>
+                <option value="swap2">Swap2 长连不胜</option>
+                <option value="oneswap">一手交换</option>
               </select>
             </label>
-            <label>缁撴灉
+            <label>结果
               <select id="an-search-result">
-                <option value="">鍏ㄩ儴缁撴灉</option>
-                <option value="b">榛戣儨</option>
-                <option value="w">鐧借儨</option>
-                <option value="d">鍜屾</option>
+                <option value="">全部结果</option>
+                <option value="b">黑胜</option>
+                <option value="w">白胜</option>
+                <option value="d">和棋</option>
               </select>
             </label>
-            <label>绛夌骇鍒?鈮?              <input type="number" id="an-search-rating" min="0" max="3000" step="100" value="0" placeholder="涓嶉檺">
+            <label>等级分 ≥
+              <input type="number" id="an-search-rating" min="0" max="3000" step="100" value="0" placeholder="不限">
             </label>
-            <label>鎺掑簭
+            <label>排序
               <select id="an-search-sort">
-                <option value="date">鏈€鏂颁紭鍏?/option>
-                <option value="rating">绛夌骇鍒嗕紭鍏?/option>
+                <option value="date">最新优先</option>
+                <option value="rating">等级分优先</option>
               </select>
             </label>
-            <label class="an-search-mode-label">鍖归厤鍙ｅ緞
+            <label class="an-search-mode-label">匹配口径
               <select id="an-search-mode">
-                <option value="seq">閫愭墜椤哄簭锛堟帹鑽愶級</option>
-                <option value="set">鍚岀洏闈换鎰忔搴?/option>
+                <option value="seq">逐手顺序（推荐）</option>
+                <option value="set">同盘面任意次序</option>
               </select>
             </label>
           </div>
-          <div class="an-search-stat" id="an-search-stat">鎽嗗嚭灞€闈㈠悗鐐广€屾悳绱㈡灞€闈€嶏紝榛樿鎸夎惤瀛愬厛鍚庨€愭墜鍖归厤锛涖€屽悓鐩橀潰浠绘剰娆″簭銆嶅彧鐪嬮粦鐧借惤鐐?/div>
+          <div class="an-search-stat" id="an-search-stat">摆出局面后点「搜索此局面」，默认按落子先后逐手匹配；「同盘面任意次序」只看黑白落点</div>
           <div class="an-search-list" id="an-search-list"></div>
           <div class="an-search-more-wrap hidden" id="an-search-more-wrap">
-            <button class="an-search-more" id="an-search-more" type="button">鍔犺浇鏇村</button>
+            <button class="an-search-more" id="an-search-more" type="button">加载更多</button>
           </div>
         </div>
       </details>
 
       <footer class="an-foot">
-        <span class="an-foot-chip"><i class="an-foot-dot"></i>寮曟搸寰呭懡 路 鎸夐渶鍔犺浇</span>
-        <span class="an-foot-note">Rapfi NNUE 寮曟搸 路 鍏ㄩ儴璁＄畻鍦ㄦ湰鏈烘祻瑙堝櫒瀹屾垚</span>
+        <span class="an-foot-chip"><i class="an-foot-dot"></i>引擎待命 · 按需加载</span>
+        <span class="an-foot-note">Rapfi NNUE 引擎 · 全部计算在本机浏览器完成</span>
       </footer>
 
       <div class="an-modal hidden" id="an-settings-modal" role="dialog" aria-modal="true" aria-labelledby="an-settings-title">
         <div class="an-modal-backdrop" data-an-close="1"></div>
         <div class="an-modal-card">
-          <div class="an-modal-head"><h2 id="an-settings-title">寮曟搸璁剧疆</h2><button class="an-modal-x" type="button" data-an-close="1" aria-label="鍏抽棴璁剧疆">脳</button></div>
+          <div class="an-modal-head"><h2 id="an-settings-title">引擎设置</h2><button class="an-modal-x" type="button" data-an-close="1" aria-label="关闭设置">×</button></div>
           <div class="an-modal-body">
-            <div class="an-set-group">鎼滅储涓庡紩鎿?/div>
-            <div class="an-set-row"><div class="an-set-label"><b>瑙勫垯</b><span>鏃犵鎵?/ 鏈夌鎵?/ 鍏笉鑳滐紝鍒囨崲鍚庨噸鏂板垎鏋?/span></div>
-              <select id="an-rule" aria-label="瑙勫垯">
-                <option value="freestyle" data-desc="鍙屾柟闀胯繛绠楄儨锛屾棤绂佹墜闄愬埗">鏃犵鎵?/option>
-                <option value="forbidden" data-desc="榛戞柟涓変笁銆佸洓鍥涖€侀暱杩炵鎵?>鏈夌鎵?/option>
-                <option value="standard" data-desc="鍙屾柟鎭板ソ浜旇繛鎵嶈儨锛屽叚杩炰笉绠楄儨">鍏笉鑳?/option>
+            <div class="an-set-group">搜索与引擎</div>
+            <div class="an-set-row"><div class="an-set-label"><b>规则</b><span>无禁手 / 有禁手 / 六不胜，切换后重新分析</span></div>
+              <select id="an-rule" aria-label="规则">
+                <option value="freestyle" data-desc="双方长连算胜，无禁手限制">无禁手</option>
+                <option value="forbidden" data-desc="黑方三三、四四、长连禁手">有禁手</option>
+                <option value="standard" data-desc="双方恰好五连才胜，六连不算胜">六不胜</option>
               </select></div>
-            <div class="an-set-row"><div class="an-set-label"><b>璁＄畻绾跨▼</b><span>澶氱嚎绋嬪苟琛岋紝鍙楄澶囪嚜妫€涓婇檺绾︽潫</span></div><span class="time-input"><input type="number" id="an-threads" min="1" max="1" step="1" value="1"><span>绾跨▼</span></span></div>
-            <div class="an-set-row"><div class="an-set-label"><b>鍝堝笇琛?/b><span>缃崲琛ㄨ秺澶э紝閲嶅璁＄畻瓒婂皯</span></div><span class="time-input"><input type="number" id="an-hash" min="128" max="512" step="128" value="256"><span>MB</span></span></div>
-            <div class="an-set-row"><div class="an-set-label"><b>閫夌偣鑼冨洿</b><span>寮曟搸鍊欓€夌偣绛涢€夌殑璋ㄦ厧绋嬪害</span></div><select id="an-caution" aria-label="閫夌偣鑼冨洿"><option value="5" data-desc="甯歌鍊欓€夌瓫閫夛紝鍏奸【閫熷害涓庤鐩?>鏍囧噯锛?锛?/option><option value="3" data-desc="鏇翠繚瀹堬紝淇濈暀鏇村鍊欓€夌偣">璋ㄦ厧锛?锛?/option></select></div>
-            <div class="an-set-row"><div class="an-set-label"><b>鑺傜偣涓婇檺</b><span>0 琛ㄧず涓嶉檺锛涜涓婇檺鍙渷鐢甸檷娓?/span></div><select id="an-nodes" aria-label="鑺傜偣涓婇檺"><option value="0" data-desc="鎸佺画鎼滅储锛屼笉璁捐妭鐐逛笂闄?>涓嶉檺</option><option value="10000000" data-desc="绾?1000 涓囪妭鐐瑰悗鍋滄">1000 涓?/option><option value="50000000" data-desc="绾?5000 涓囪妭鐐瑰悗鍋滄">5000 涓?/option><option value="200000000" data-desc="绾?2 浜胯妭鐐瑰悗鍋滄">2 浜?/option></select></div>
-            <div class="an-set-group">鍒嗘瀽鏄剧ず</div>
-            <div class="an-set-row"><div class="an-set-label"><b>鍒嗘瀽鐐规暟</b><span>妫嬬洏鍊欓€夊湀涓庤矾绾挎潯鏁帮紙1鈥?0锛?/span></div><span class="time-input"><input type="number" id="an-count" min="1" max="20" step="1" value="6"><span>鐐?/span></span></div>
-            <div class="an-set-row"><div class="an-set-label"><b>鎵弿鏍囪鏍煎紡</b><span>鎵弿鐐归噷鏄剧ず鑳滅巼鎴栬瘎鍒?/span></div><span class="an-seg"><button type="button" data-an-fmt="win">鑳滅巼</button><button type="button" data-an-fmt="score">璇勫垎</button></span></div>
-            <div class="an-set-group">璁＄畻涓€鎵?路 鎵弿</div>
-            <div class="an-set-row an-infinite-row"><label><input type="checkbox" id="an-infinite" checked> 璁＄畻鍒嗘瀽鎸佺画杩愯锛堢洿鍒版墜鍔ㄥ仠姝級</label></div>
+            <div class="an-set-row"><div class="an-set-label"><b>计算线程</b><span>多线程并行，受设备自检上限约束</span></div><span class="time-input"><input type="number" id="an-threads" min="1" max="1" step="1" value="1"><span>线程</span></span></div>
+            <div class="an-set-row"><div class="an-set-label"><b>哈希表</b><span>置换表越大，重复计算越少</span></div><span class="time-input"><input type="number" id="an-hash" min="128" max="512" step="128" value="256"><span>MB</span></span></div>
+            <div class="an-set-row"><div class="an-set-label"><b>选点范围</b><span>引擎候选点筛选的谨慎程度</span></div><select id="an-caution" aria-label="选点范围"><option value="5" data-desc="常规候选筛选，兼顾速度与覆盖">标准（5）</option><option value="3" data-desc="更保守，保留更多候选点">谨慎（3）</option></select></div>
+            <div class="an-set-row"><div class="an-set-label"><b>节点上限</b><span>0 表示不限；设上限可省电降温</span></div><select id="an-nodes" aria-label="节点上限"><option value="0" data-desc="持续搜索，不设节点上限">不限</option><option value="10000000" data-desc="约 1000 万节点后停止">1000 万</option><option value="50000000" data-desc="约 5000 万节点后停止">5000 万</option><option value="200000000" data-desc="约 2 亿节点后停止">2 亿</option></select></div>
+            <div class="an-set-group">分析显示</div>
+            <div class="an-set-row"><div class="an-set-label"><b>分析点数</b><span>棋盘候选圈与路线条数（1–20）</span></div><span class="time-input"><input type="number" id="an-count" min="1" max="20" step="1" value="6"><span>点</span></span></div>
+            <div class="an-set-row"><div class="an-set-label"><b>扫描标记格式</b><span>扫描点里显示胜率或评分</span></div><span class="an-seg"><button type="button" data-an-fmt="win">胜率</button><button type="button" data-an-fmt="score">评分</button></span></div>
+            <div class="an-set-group">计算一手 · 扫描</div>
+            <div class="an-set-row an-infinite-row"><label><input type="checkbox" id="an-infinite" checked> 计算分析持续运行（直到手动停止）</label></div>
             <div class="an-set-row an-budget-row">
-              <div class="an-set-label"><b>鎬濊€冩椂闂?/b><span>璁＄畻涓€鎵?/ 鎵弿姣忔鎼滅储鐨勬椂闀?/span></div>
-              <div class="an-budget-wrap"><span class="an-budget-presets"><button type="button" data-an-budget="1">1s</button><button type="button" data-an-budget="3">3s</button><button type="button" data-an-budget="5">5s</button><button type="button" data-an-budget="10">10s</button></span><span class="time-input"><input type="number" id="an-budget" min="0.2" max="600" step="0.2" value="5"><span>绉?/span></span></div>
+              <div class="an-set-label"><b>思考时间</b><span>计算一手 / 扫描每次搜索的时长</span></div>
+              <div class="an-budget-wrap"><span class="an-budget-presets"><button type="button" data-an-budget="1">1s</button><button type="button" data-an-budget="3">3s</button><button type="button" data-an-budget="5">5s</button><button type="button" data-an-budget="10">10s</button></span><span class="time-input"><input type="number" id="an-budget" min="0.2" max="600" step="0.2" value="5"><span>秒</span></span></div>
             </div>
-            <div class="an-setting-note" id="an-setting-note">棣栨鍒嗘瀽闇€鍔犺浇寮曟搸鏉冮噸锛涜绠楀垎鏋愪細涓€鐩存寔缁紝鐩村埌浣犵偣鍋滄鎴栫户缁憜瀛愩€?/div>
+            <div class="an-setting-note" id="an-setting-note">首次分析需加载引擎权重；计算分析会一直持续，直到你点停止或继续摆子。</div>
           </div>
-          <div class="an-modal-foot"><button class="an-btn-ghost" id="an-reset-defaults" type="button">鎭㈠榛樿</button><button class="an-btn-primary" type="button" data-an-close="1">瀹屾垚</button></div>
+          <div class="an-modal-foot"><button class="an-btn-ghost" id="an-reset-defaults" type="button">恢复默认</button><button class="an-btn-primary" type="button" data-an-close="1">完成</button></div>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- ============ PUZZLE / 瑙ｉ ============ -->
+  <!-- ============ PUZZLE / 解题 ============ -->
   <section class="view hidden" id="view-puzzle">
     <div class="page-head">
       <div>
         <div class="section-kicker">PUZZLE TRAINING</div>
-        <h1>瑙ｉ璁粌</h1>
-        <p>绮鹃€夎繛鐝犻搴擄紙缁熶竴鎸夎繛鐝犳湁绂佹墜瑙勫垯锛氶粦鏂逛笁涓?鍥涘洓/闀胯繛绂佹墜锛屾伆濂戒簲杩炴墠绠楄儨锛夛細浣犳墽棰橀潰寰呰蛋鏂癸紝Rapfi 寮曟搸鎵у彟涓€鏂瑰綋瀵规墜瀹炴椂搴旀墜锛涘厛杩炴垚浜斿瓙鐨勪竴鏂硅幏鑳溿€傛瘡閬撻鐨勫厛鍚庢墜涓庤鍒欒銆屾湰棰樸€嶅崱鐗囥€?/p>
+        <h1>解题训练</h1>
+        <p>精选连珠题库（统一按连珠有禁手规则：黑方三三/四四/长连禁手，恰好五连才算胜）：你执题面待走方，Rapfi 引擎执另一方当对手实时应手；先连成五子的一方获胜。每道题的先后手与规则见「本题」卡片。</p>
       </div>
-      <div class="puzzle-head-stat" id="puzzle-head-stat">棰樺簱鍔犺浇涓€?/div>
+      <div class="puzzle-head-stat" id="puzzle-head-stat">题库加载中…</div>
     </div>
 
     <div class="puzzle-sets" id="puzzle-sets"></div>
 
     <div class="puzzle-work">
       <section class="puzzle-board-col">
-        <div class="puzzle-status" id="puzzle-status">閫夋嫨涓婃柟棰橀泦寮€濮嬭В棰?/div>
-        <div class="puzzle-board-frame"><canvas id="puzzle-board" role="img" aria-label="瑙ｉ妫嬬洏"></canvas></div>
+        <div class="puzzle-status" id="puzzle-status">选择上方题集开始解题</div>
+        <div class="puzzle-board-frame"><canvas id="puzzle-board" role="img" aria-label="解题棋盘"></canvas></div>
         <div class="board-pref-bar" data-pref-host></div>
-        <div class="puzzle-tip">鐐瑰嚮妫嬬洏钀藉瓙 路 浣犳墽<span id="puzzle-my-side">榛?/span> 路 寮曟搸鎵у彟涓€鏂硅嚜鍔ㄥ簲鎵?路 浣犲厛杩炰簲鍗宠В鍑?/div>
+        <div class="puzzle-tip">点击棋盘落子 · 你执<span id="puzzle-my-side">黑</span> · 引擎执另一方自动应手 · 你先连五即解出</div>
       </section>
       <aside class="puzzle-panel">
         <div class="pz-card">
-          <div class="pz-card-title">鏈 <span id="puzzle-set-name">鈥?/span></div>
-          <div class="puzzle-meta" id="puzzle-meta">灏氭湭閫夐</div>
+          <div class="pz-card-title">本题 <span id="puzzle-set-name">—</span></div>
+          <div class="puzzle-meta" id="puzzle-meta">尚未选题</div>
           <div class="puzzle-progress"><div class="puzzle-progress-bar" id="puzzle-progress-bar"></div></div>
-          <div class="puzzle-count" id="puzzle-count">鈥?/div>
+          <div class="puzzle-count" id="puzzle-count">—</div>
         </div>
         <div class="pz-card">
-          <div class="pz-card-title">瀵瑰眬</div>
-          <div class="puzzle-result" id="puzzle-result">浣犺蛋涓€姝ワ紝寮曟搸绔嬪嵆搴旀墜锛涗綘鍏堣繛浜斿嵆瑙ｅ嚭</div>
+          <div class="pz-card-title">对局</div>
+          <div class="puzzle-result" id="puzzle-result">你走一步，引擎立即应手；你先连五即解出</div>
           <div class="puzzle-actions">
-            <button class="btn btn-secondary" id="puzzle-hint" type="button">鎻愮ず涓€姝?/button>
-            <button class="btn btn-secondary" id="puzzle-retry" type="button">閲嶅仛鏈</button>
-            <button class="btn btn-secondary" id="puzzle-fav" type="button">鈽?鏀惰棌鏈</button>
-            <button class="btn btn-secondary" id="puzzle-unwrong" type="button" style="display:none">绉诲嚭閿欓鏈?/button>
-            <button class="btn btn-primary" id="puzzle-next" type="button">涓嬩竴棰?鈫?/button>
+            <button class="btn btn-secondary" id="puzzle-hint" type="button">提示一步</button>
+            <button class="btn btn-secondary" id="puzzle-retry" type="button">重做本题</button>
+            <button class="btn btn-secondary" id="puzzle-fav" type="button">☆ 收藏本题</button>
+            <button class="btn btn-secondary" id="puzzle-unwrong" type="button" style="display:none">移出错题本</button>
+            <button class="btn btn-primary" id="puzzle-next" type="button">下一题 →</button>
           </div>
-          <div class="puzzle-note" style="margin-top:8px">杈撶粰寮曟搸锛堝鏂瑰厛杩炰簲锛夎嚜鍔ㄦ敹杩涢敊棰樻湰锛涜耽涓嬪紩鎿庡悗鑷姩绉诲嚭銆傛敹钘忓彲闀挎湡淇濆瓨锛岄殢鏃跺湪涓婃柟銆屾垜鐨勬敹钘忋€嶉噸鍋氥€?/div>
+          <div class="puzzle-note" style="margin-top:8px">输给引擎（对方先连五）自动收进错题本；赢下引擎后自动移出。收藏可长期保存，随时在上方「我的收藏」重做。</div>
           <div class="puzzle-answer-line" id="puzzle-answer-line"></div>
         </div>
         <div class="pz-card">
-          <div class="pz-card-title">绛涢€?/ 椤哄簭</div>
+          <div class="pz-card-title">筛选 / 顺序</div>
           <div class="puzzle-filters">
-            <label>棰橀泦 <select id="puzzle-set-select"></select></label>
-            <label>闅惧害 <select id="puzzle-level-select"><option value="0">鍏ㄩ儴</option><option value="1">鍏ラ棬</option><option value="2">鍒濈骇</option><option value="3">涓骇</option><option value="4">杩涢樁</option><option value="5">楂樼骇</option></select></label>
-            <label class="pz-check"><input type="checkbox" id="puzzle-random"> 闅忔満鍑洪</label>
+            <label>题集 <select id="puzzle-set-select"></select></label>
+            <label>难度 <select id="puzzle-level-select"><option value="0">全部</option><option value="1">入门</option><option value="2">初级</option><option value="3">中级</option><option value="4">进阶</option><option value="5">高级</option></select></label>
+            <label class="pz-check"><input type="checkbox" id="puzzle-random"> 随机出题</label>
           </div>
-          <div class="puzzle-note" id="puzzle-note">鎵€鏈夐锛堝惈缁忓吀棰橀泦涓庣綉绔欓锛夐兘鐢?Rapfi 寮曟搸鎵у鎵嬫柟瀹炴椂搴旀墜锛屼笉鍐嶉€愭墜姣斿棰勮绛旀锛涘紩鎿庨渶鍏堝姞杞斤紝棣栨搴旀墜浼氱◢鎱€?/div>
+          <div class="puzzle-note" id="puzzle-note">所有题（含经典题集与网站题）都由 Rapfi 引擎执对手方实时应手，不再逐手比对预设答案；引擎需先加载，首次应手会稍慢。</div>
         </div>
       </aside>
     </div>
@@ -823,19 +828,19 @@
 
 </main>
 
-<nav class="mobile-nav" id="mobile-nav" aria-label="蹇嵎瀵艰埅">
-  <a href="#/home" data-nav="home"><svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M9 20v-6h6v6"/></svg><span>棣栭〉</span></a>
-  <a href="#/local" data-nav="game"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><circle cx="15" cy="15" r="2"/></svg><span>瀵瑰眬</span></a>
-    <a href="#/insight" data-nav="insight"><svg viewBox="0 0 24 24"><path d="M3 17l5-5 4 3 8-9"/><path d="M3 21h18"/></svg><span>娲炲療</span></a>
-    <a href="#/analysis" data-nav="analysis"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v9l6 4"/><circle cx="12" cy="12" r="1.5"/></svg><span>鎷嗘</span></a>
-    <a href="#/puzzle" data-nav="puzzle"><svg viewBox="0 0 24 24"><path d="M9 3h6v4l3 3v8l-4 3H8l-4-3v-8l3-3z"/><path d="M9 7h6M9 12h6M12 12v6"/></svg><span>瑙ｉ</span></a>
-    <a href="#/library" data-nav="library"><svg viewBox="0 0 24 24"><path d="M4 4h7a3 3 0 013 3v13a3 3 0 00-3-3H4z"/><path d="M20 4h-3a3 3 0 00-3 3v13a3 3 0 013-3h3z"/></svg><span>妫嬭氨搴?/span></a>
-  <a href="#/records" data-nav="records"><svg viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 01-8 0z"/><path d="M8 6H5v2a3 3 0 003 3"/><path d="M16 6h3v2a3 3 0 01-3 3"/><path d="M12 13v4M9 20h6"/></svg><span>鎴樼哗</span></a>
+<nav class="mobile-nav" id="mobile-nav" aria-label="快捷导航">
+  <a href="#/home" data-nav="home"><svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M9 20v-6h6v6"/></svg><span>首页</span></a>
+  <a href="#/local" data-nav="game"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><circle cx="15" cy="15" r="2"/></svg><span>对局</span></a>
+    <a href="#/insight" data-nav="insight"><svg viewBox="0 0 24 24"><path d="M3 17l5-5 4 3 8-9"/><path d="M3 21h18"/></svg><span>洞察</span></a>
+    <a href="#/analysis" data-nav="analysis"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v9l6 4"/><circle cx="12" cy="12" r="1.5"/></svg><span>拆棋</span></a>
+    <a href="#/puzzle" data-nav="puzzle"><svg viewBox="0 0 24 24"><path d="M9 3h6v4l3 3v8l-4 3H8l-4-3v-8l3-3z"/><path d="M9 7h6M9 12h6M12 12v6"/></svg><span>解题</span></a>
+    <a href="#/library" data-nav="library"><svg viewBox="0 0 24 24"><path d="M4 4h7a3 3 0 013 3v13a3 3 0 00-3-3H4z"/><path d="M20 4h-3a3 3 0 00-3 3v13a3 3 0 013-3h3z"/></svg><span>棋谱库</span></a>
+  <a href="#/records" data-nav="records"><svg viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 01-8 0z"/><path d="M8 6H5v2a3 3 0 003 3"/><path d="M16 6h3v2a3 3 0 01-3 3"/><path d="M12 13v4M9 20h6"/></svg><span>战绩</span></a>
 </nav>
 
 <footer class="site-footer">
-  <span>妫嬮棿 路 Gomoku</span><span class="footer-dot">路</span><span>璁╂父鎴忓洖褰掔函绮?/span>
-  <span class="footer-dot">路</span><span>妫嬪眬娲炲療鐢卞紑婧?<a href="https://github.com/dhbloo/rapfi" target="_blank" rel="noopener">Rapfi</a> 寮曟搸椹卞姩锛圙PLv3锛?/span>
+  <span>棋间 · Gomoku</span><span class="footer-dot">·</span><span>让游戏回归纯粹</span>
+  <span class="footer-dot">·</span><span>棋局洞察由开源 <a href="https://github.com/dhbloo/rapfi" target="_blank" rel="noopener">Rapfi</a> 引擎驱动（GPLv3）</span>
 </footer>
 
 <div class="toast" id="toast"></div>
@@ -843,60 +848,64 @@
 <div class="modal hidden" id="replay-modal">
   <div class="replay-card">
     <div class="replay-head">
-      <div><h3>瀵瑰眬澶嶇洏</h3><div id="replay-info" class="replay-info hidden"></div><div id="replay-players" class="replay-players hidden"></div><p id="replay-meta"></p></div>
-      <button class="replay-close" id="replay-close" title="鍏抽棴">脳</button>
+      <div><h3>对局复盘</h3><div id="replay-info" class="replay-info hidden"></div><div id="replay-players" class="replay-players hidden"></div><p id="replay-meta"></p></div>
+      <button class="replay-close" id="replay-close" title="关闭">×</button>
     </div>
     <div class="replay-body">
-      <div class="replay-board-frame"><canvas id="replay-board" role="img" aria-label="鎴樼哗澶嶇洏妫嬬洏"></canvas></div>
+      <div class="replay-board-frame"><canvas id="replay-board" role="img" aria-label="战绩复盘棋盘"></canvas></div>
       <div class="replay-side">
         <div class="replay-nav">
-          <button class="ctrl-btn" id="replay-first">芦 璧?/button>
-          <button class="ctrl-btn" id="replay-prev">鈥?涓婁竴鎵?/button>
+          <button class="ctrl-btn" id="replay-first">« 起</button>
+          <button class="ctrl-btn" id="replay-prev">‹ 上一手</button>
           <span id="replay-pos">0 / 0</span>
-          <button class="ctrl-btn" id="replay-next">涓嬩竴鎵?鈥?/button>
-          <button class="ctrl-btn" id="replay-last">鏈?禄</button>
+          <button class="ctrl-btn" id="replay-next">下一手 ›</button>
+          <button class="ctrl-btn" id="replay-last">末 »</button>
         </div>
         <div class="replay-move-list" id="replay-move-list"></div>
       </div>
     </div>
     <div class="replay-actions">
-      <span id="replay-tip">鐐瑰嚮浠讳竴鎵嬪彲鐩存帴璺宠浆</span>
+      <span id="replay-tip">点击任一手可直接跳转</span>
       <div class="board-pref-bar" data-pref-host></div>
-      <button class="btn btn-primary" id="replay-import">涓€閿鍏ユ灞€娲炲療</button>
+      <button class="btn btn-primary" id="replay-import">一键导入棋局洞察</button>
     </div>
   </div>
 </div>
 <div class="modal hidden" id="theme-modal">
   <div class="theme-card">
     <div class="theme-head">
-      <div><h3>妫嬬洏涓庢瀛?/h3><p>閫夋嫨涓€濂楃毊鑲わ紝绔嬪嵆搴旂敤鍒伴椤点€佸灞€銆佸鐩樹笌娲炲療</p></div>
-      <button class="replay-close" id="theme-close" title="鍏抽棴" aria-label="鍏抽棴">脳</button>
+      <div><h3>棋盘与棋子</h3><p>选择一套皮肤，立即应用到首页、对局、复盘与洞察</p></div>
+      <button class="replay-close" id="theme-close" title="关闭" aria-label="关闭">×</button>
     </div>
     <div class="theme-grid" id="theme-grid"></div>
   </div>
 </div>
-<!-- 寮傚湴鑱旀満锛歅eerJS锛圵ebRTC P2P锛? 鏈湴鏁版嵁閫傞厤灞傦紝闆朵簯鏁版嵁搴撱€侀浂浜戞湇鍔℃秷鑰?-->
-<!-- PeerJS锛氬紓鍦拌仈鏈虹敤銆傛湰鍦板簱鍔犺浇澶辫触鏃?peer-cloud.js 浼氳嚜鍔ㄩ檷绾т负鏈満鍙岀獥鍙ｆā寮忋€?     涓嶅啀鐢?document.write 鍚屾琛?CDN鈥斺€斿澶?CDN 瓒呮椂浼氭嫋姝绘暣涓〉闈㈢殑 load 浜嬩欢锛堟爣绛句竴鐩磋浆鍦堬級銆?-->
+<!-- 异地联机：PeerJS（WebRTC P2P）+ 本地数据适配层，零云数据库、零云服务消耗 -->
+<!-- PeerJS：异地联机用。本地库加载失败时 peer-cloud.js 会自动降级为本机双窗口模式。
+     不再用 document.write 同步补 CDN——境外 CDN 超时会拖死整个页面的 load 事件（标签一直转圈）。 -->
 <script src="peerjs.min.js?v=1"></script>
 <script src="peer-cloud.js?v=1"></script>
 <script src="renju-forbidden.js?v=1"></script>
 <script src="gomoku.js?v=31"></script>
 <script src="openings-data.js?v=2"></script>
-<!-- puzzles-data.js锛堢害 1.9MB锛夌敱 app.js 鍦ㄩ娆¤繘鍏ヨВ棰橀〉鏃舵寜闇€鍔犺浇 -->
+<!-- puzzles-data.js（约 1.9MB）由 app.js 在首次进入解题页时按需加载 -->
 <script src="ai-opening.js?v=7"></script>
 <script src="engine-profiles.js?v=5"></script>
 <script src="lizzie-assets.js?v=4"></script>
 <script src="sabaki-assets.js?v=1"></script>
 <script src="renju-search.js?v=3"></script>
 <script src="renju-main-fallback.js?v=2"></script>
-<!-- app.js 澶氭簮寮傛鍔犺浇锛欸itHub Pages 鍦ㄥ浗鍐呮媺 600KB 澶ф枃浠跺父鍗″嚑鍒嗛挓锛堟暣椤靛悓姝ヨ剼鏈樆濉炶В鏋愪細鐧藉睆锛夈€?     鏀逛负骞跺彂瓒呮椂绔為€?jsDelivr 鍥哄畾 commit 闀滃儚锛屽け璐ヨ嚜鍔ㄥ洖閫€ Pages锛涘姞杞芥垚鍔熷悗绔嬪嵆鎵ц锛屼笉闃诲棣栧睆娓叉煋銆?-->
+<!-- app.js 多源异步加载：GitHub Pages 在国内拉 600KB 大文件常卡几分钟（整页同步脚本阻塞解析会白屏）。
+     改为并发超时竞速 jsDelivr 固定 commit 镜像，失败自动回退 Pages；加载成功后立即执行，不阻塞首屏渲染。 -->
 <script>
 window.QJ_APP_VERSION = '282';
 (function () {
   var sha = '09562c9a9b8fbdcbd5c72eb4896eb2df3668e48a';
   var cb = Date.now();
   var local = './app.js?v=282';
-  // 宸茶 Service Worker 鎺ョ鏃讹紝鏈湴 ./app.js?v=282 灏辨槸 SW 棰勭紦瀛樺懡涓紙姣绾э級锛?  // 浼樺厛璧版湰鍦帮紝閬垮厤姣忔鎵撳紑閮藉厛绛?jsDelivr 鍥哄畾 commit 闀滃儚瓒呮椂锛汼W 鏈帴绠℃墠璧?CDN 浼樺厛銆?  var hasSwCtrl = false;
+  // 已被 Service Worker 接管时，本地 ./app.js?v=282 就是 SW 预缓存命中（毫秒级），
+  // 优先走本地，避免每次打开都先等 jsDelivr 固定 commit 镜像超时；SW 未接管才走 CDN 优先。
+  var hasSwCtrl = false;
   try { hasSwCtrl = !!(navigator.serviceWorker && navigator.serviceWorker.controller); } catch (e) {}
   var cdnSrcs = [
     'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@' + sha + '/app.js',
@@ -909,11 +918,11 @@ window.QJ_APP_VERSION = '282';
     if (done) return;
     if (i >= srcs.length) {
       window.__QJ_APP_LOAD_FAIL = true;
-      try { document.title = '鍔犺浇澶辫触 路 璇峰埛鏂伴噸璇?; } catch (e) {}
+      try { document.title = '加载失败 · 请刷新重试'; } catch (e) {}
       var tip = document.createElement('div');
       tip.id = 'qj-load-fail';
       tip.style.cssText = 'position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:99999;background:#1f2933;color:#fff;padding:10px 16px;border-radius:10px;font:13px system-ui;box-shadow:0 8px 24px rgba(0,0,0,.25)';
-      tip.textContent = '鑴氭湰鍔犺浇澶辫触锛岃妫€鏌ョ綉缁滃悗鍒锋柊椤甸潰';
+      tip.textContent = '脚本加载失败，请检查网络后刷新页面';
       document.body && document.body.appendChild(tip);
       return;
     }
@@ -930,7 +939,7 @@ window.QJ_APP_VERSION = '282';
     }).then(function (code) {
       clearTimeout(timer);
       if (done) return;
-      if (code.indexOf("QJ_BUILD = '20261220-2155'") < 0) throw new Error('鑴氭湰鐗堟湰涓嶇');
+      if (code.indexOf("QJ_BUILD = '20261220-2155'") < 0) throw new Error('脚本版本不符');
       done = true;
       window.__QJ_APP_LOADED = true;
       try { (0, eval)(code + '\n//# sourceURL=' + url); }
@@ -942,7 +951,8 @@ window.QJ_APP_VERSION = '282';
 </script>
 <script>
 (function () {
-  // 鎵嬫満绔《閮ㄦā寮忓垏鎹㈤珮浜細瀵瑰眬/娲炲療/妫嬭氨锛岄殢 hash 璺敱鍚屾锛堟闈㈢鍏冪礌闅愯棌锛屾棤褰卞搷锛夈€?  function syncMMode() {
+  // 手机端顶部模式切换高亮：对局/洞察/棋谱，随 hash 路由同步（桌面端元素隐藏，无影响）。
+  function syncMMode() {
     var h = location.hash || '#/home';
     var r = h.indexOf('#/game/') === 0 ? 'game' : (h.match(/^#\/([a-z]+)/) || [, 'home'])[1];
     document.querySelectorAll('#m-mode-switch a').forEach(function (a) {
@@ -957,11 +967,14 @@ window.QJ_APP_VERSION = '282';
 })();
 </script>
 <script>
-/* 鏋勫缓鍙疯嚜妫€锛氶〉闈㈣嫢璺戠殑鏄棫缂撳瓨锛圚TML/JS 鏈洿鏂帮級锛岃嚜鍔ㄥ埛鏂颁竴娆℃嬁鍒版柊鐗堟湰銆?   涓夊蹇呴』涓€鑷达細鏈剼鏈?BUILD銆乤pp.js 鐨?QJ_BUILD銆乿ersion.json 鐨?build銆?*/
+/* 构建号自检：页面若跑的是旧缓存（HTML/JS 未更新），自动刷新一次拿到新版本。
+   三处必须一致：本脚本 BUILD、app.js 的 QJ_BUILD、version.json 的 build。 */
 (function () {
   var BUILD = '20261220-2155';
   var KEY = 'qj_build_reload';
-  // 鍏ㄥ眬寮哄埗鏇存柊鍏ュ彛锛氫换浣曢〉闈㈤兘鑳借皟鐢ㄣ€傚埛鏂板墠鎶婂凡鍒嗘瀽濂界殑娲炲療缁撴灉钀界洏锛?  // 缁撴灉缂撳瓨璺ㄦ瀯寤哄彿鏈夋晥锛堥敭閲屽彧鏈夎瘎绾у崗璁?璁剧疆+妫嬭氨锛屼笉鍚?BUILD锛夛紝鍒锋柊鍚庣寮€鎭㈠銆?  window.QJ_FORCE_UPDATE = function () {
+  // 全局强制更新入口：任何页面都能调用。刷新前把已分析好的洞察结果落盘，
+  // 结果缓存跨构建号有效（键里只有评级协议+设置+棋谱，不含 BUILD），刷新后秒开恢复。
+  window.QJ_FORCE_UPDATE = function () {
     try { if (window.QJ_FLUSH_INSIGHT_CACHE) window.QJ_FLUSH_INSIGHT_CACHE(); } catch (e) {}
     var u = new URL(location.href);
     u.searchParams.set('_uf', String(Date.now()));
@@ -978,7 +991,9 @@ window.QJ_APP_VERSION = '282';
     return m ? m[1] : '';
   }
   function check() {
-    // 寮哄埛鍙傛暟鍙湪褰撴瀵艰埅鏈夋晥锛氶〉闈㈠凡缁忚窇鍦ㄧ洰鏍囨瀯寤轰笂鍚庝粠鍦板潃鏍忔竻鎺?_v/_uf锛?    // 閬垮厤鐢ㄦ埛涔嬪悗浠庡巻鍙茶褰曟墦寮€鍚屼竴涓甫 _v 鐨勯摼鎺ユ椂姣忔閮藉己鍒惰蛋缃戠粶鎱㈣矾寰勩€?    try {
+    // 强刷参数只在当次导航有效：页面已经跑在目标构建上后从地址栏清掉 _v/_uf，
+    // 避免用户之后从历史记录打开同一个带 _v 的链接时每次都强制走网络慢路径。
+    try {
       var u0 = new URL(location.href);
       var v0 = u0.searchParams.get('_v') || '';
       var dirty = false;
@@ -986,9 +1001,16 @@ window.QJ_APP_VERSION = '282';
       if (u0.searchParams.has('_uf')) { u0.searchParams.delete('_uf'); dirty = true; }
       if (dirty) history.replaceState(null, '', u0.href);
     } catch (e) {}
-    // 鈽?v26 姝婚攣淇锛氫换浣曚竴娆＄増鏈埛鏂板墠閮藉繀椤昏繃蹇欑闂搁棬锛岄娆℃鏌ヤ篃涓嶈兘璞佸厤銆?    // 杩囧幓棣栨妫€鏌ワ紙椤甸潰鍔犺浇 1.2s 鍚庯級涓嶈繃闂搁棬鐩存帴 location.replace锛岃€?autotest/
-    // 鐢ㄦ埛鐐瑰紑濮嬫礊瀵熶篃鍦?1.2s 宸﹀彸鍚姩鈥斺€旀暣椤靛埛鏂版妸鍒氳捣澶寸殑鍒嗘瀽鎵撴柇锛岀暀涓?    // 銆岃繘搴?1/N + busy=true + 閫愭墜鍏?鈥斻€嶇殑姝婚攣鎬侊紝姝ｆ槸銆岃儨鐜囦竴鍑烘潵灏辨病浜嗐€嶃€?    // 鍒嗘瀽/瀵瑰眬/鎷嗘杩涜涓竴寰嬩笉鍒凤紝鍙粰闈炵牬鍧忔€ф彁绀猴紱绌洪棽鍚庝笅涓€杞収甯稿埛鏂帮紝
-    // 銆屾墦寮€鏃ч〉闈㈠繀鍒枫€嶉搧寰嬪湪绌洪棽鎬佷緷鐒舵垚绔嬨€?    // 蹇欑涓洿鎺ヨ烦杩囨湰杞紝涓嶆敞鍏ヤ换浣曟彁绀洪摼鎺ワ細杩囧幓銆屼竴 busy 灏辨樉绀烘柊鐗堟湰宸插氨缁€?    // 鏃笉鍖哄垎鏄惁鐪熺殑 stale銆佸張鐢?innerHTML 鎷嶅钩鐘舵€佹爮锛岀敤鎴疯浠ヤ负鑳滅巼琚郴缁熸挙鍥炪€?    // 鍒嗘瀽/瀵瑰眬缁撴潫鍚庝笅涓€杞鏌ヤ細姝ｅ父鍒锋柊锛屾棤闇€鍦ㄥ繖纰屾€佹墦鎵般€?    if (window.QJ_BUSY && window.QJ_BUSY()) return;
+    // ★ v26 死锁修复：任何一次版本刷新前都必须过忙碌闸门，首次检查也不能豁免。
+    // 过去首次检查（页面加载 1.2s 后）不过闸门直接 location.replace，而 autotest/
+    // 用户点开始洞察也在 1.2s 左右启动——整页刷新把刚起头的分析打断，留下
+    // 「进度 1/N + busy=true + 逐手全 —」的死锁态，正是「胜率一出来就没了」。
+    // 分析/对局/拆棋进行中一律不刷，只给非破坏性提示；空闲后下一轮照常刷新，
+    // 「打开旧页面必刷」铁律在空闲态依然成立。
+    // 忙碌中直接跳过本轮，不注入任何提示链接：过去「一 busy 就显示新版本已就绪」
+    // 既不区分是否真的 stale、又用 innerHTML 拍平状态栏，用户误以为胜率被系统撤回。
+    // 分析/对局结束后下一轮检查会正常刷新，无需在忙碌态打扰。
+    if (window.QJ_BUSY && window.QJ_BUSY()) return;
     var sc = share();
     var url = 'version.json?t=' + Date.now() + (sc ? '&sharecode=' + encodeURIComponent(sc) : '');
     fetch(url, { cache: 'no-store' })
@@ -996,24 +1018,35 @@ window.QJ_APP_VERSION = '282';
       .then(function (j) {
         if (!j || !j.build) return;
         var wantScript = (j.resources && j.resources['app.js']) || '';
-        // 涓夊鏍￠獙锛欻TML 鍐?BUILD銆乻cript 鐗堟湰鍙枫€佸疄闄呭凡鎵ц鐨?app.js 鏋勫缓鍙枫€?        // 杩囧幓鍙湅 sessionStorage 鏍囪锛氱涓€娆″埛鏂拌缂撳瓨鐨勬棫 HTML 鍛戒腑鍚庢爣璁板凡鍐欙紝
-        // 涔嬪悗姘歌繙涓嶄細鍐嶅埛鏂扳€斺€旂敤鎴峰洜姝よ繛缁嚑杞兘璺戝湪鏃ц剼鏈笂锛屾敼浜嗙瓑浜庢病鏀广€?        var stale = BUILD !== j.build || (wantScript && scriptVersion() !== wantScript) ||
+        // 三处校验：HTML 内 BUILD、script 版本号、实际已执行的 app.js 构建号。
+        // 过去只看 sessionStorage 标记：第一次刷新被缓存的旧 HTML 命中后标记已写，
+        // 之后永远不会再刷新——用户因此连续几轮都跑在旧脚本上，改了等于没改。
+        var stale = BUILD !== j.build || (wantScript && scriptVersion() !== wantScript) ||
           (window.QJ_BUILD && window.QJ_BUILD !== j.build);
         if (!stale) {
           try { sessionStorage.removeItem(KEY); } catch (e) {}
           return;
         }
-        // 闃插惊鐜叧閿細鍙湁褰撱€孶RL 宸插甫姝ｇ‘ _v 鍙傛暟銆嶄笖銆屾湰娆′細璇濆凡閽堝璇ユ瀯寤哄埛杩囥€嶆墠璺宠繃銆?        // 鏃ч€昏緫鍙湅 sessionStorage 鏍囪鈥斺€旂敤鎴蜂粠鍘嗗彶 URL(濡??t=1031)鍐嶆鎵撳紑鏃讹紝鏍囪杩樺湪锛?        // 鏄庢槑璺戠殑鏄棫 HTML 鍗磋鍒ゅ畾涓恒€屽凡鍒疯繃銆嶇洿鎺?return锛屼簬鏄張鍋滃湪鏃х増锛堝弽澶嶅嚭鐜扮殑闂锛夈€?        var wantV = j.build + '-' + (wantScript || 'x');
+        // 防循环关键：只有当「URL 已带正确 _v 参数」且「本次会话已针对该构建刷过」才跳过。
+        // 旧逻辑只看 sessionStorage 标记——用户从历史 URL(如 ?t=1031)再次打开时，标记还在，
+        // 明明跑的是旧 HTML 却被判定为「已刷过」直接 return，于是又停在旧版（反复出现的问题）。
+        var wantV = j.build + '-' + (wantScript || 'x');
         var curV = '';
         try { curV = new URLSearchParams(location.search).get('_v') || ''; } catch (e) {}
         var lastBuild = '';
         try { lastBuild = sessionStorage.getItem(KEY) || ''; } catch (e) {}
-        // 瀛樺偍琚鐢紙闅愮妯″紡 / 鍐呭祵 WebView锛夋椂鎷夸笉鍒版爣璁帮紝闂搁棬姘镐笉鎴愮珛浼氭瘡 120 绉掑埛涓€娆°€?        // 蹇呴』鏄惧紡鎺㈡祴鍙敤鎬э細瀛樺偍鍙敤浣嗘爣璁颁负绌烘槸銆屾湰浼氳瘽棣栨妫€鏌ャ€嶏紝浠嶇劧瑕佸埛銆?        var canStore = true;
+        // 存储被禁用（隐私模式 / 内嵌 WebView）时拿不到标记，闸门永不成立会每 120 秒刷一次。
+        // 必须显式探测可用性：存储可用但标记为空是「本会话首次检查」，仍然要刷。
+        var canStore = true;
         try { sessionStorage.setItem('__qj_probe', '1'); sessionStorage.removeItem('__qj_probe'); } catch (e) { canStore = false; }
         var mark = j.build + ':' + (wantScript || '');
-        // URL 灏氭湭甯︽纭瀯寤哄弬鏁?鈫?涓€瀹氳鍒凤紙杩欐槸浠庢棫閾炬帴/鍘嗗彶璁板綍鎵撳紑鐨勪富鍥狅級銆?        // URL 宸插甫姝ｇ‘鍙傛暟浣嗕粛 stale 鈫?鐪熺紦瀛橀棶棰橈紝鐢?mark 闃叉寰幆锛屽彧鍒蜂竴娆°€?        var gateOk = curV === wantV && lastBuild === mark;
-        // 瀛樺偍涓嶅彲鐢ㄦ椂鍙兘璁?_v锛歎RL 宸插甫姝ｇ‘鏋勫缓鍙傛暟璇存槑椤甸潰鏄寜鏂板弬鏁板彇鐨勶紝鍐嶅埛澶氬崐鏃犳晥銆?        if (gateOk || (curV === wantV && !canStore)) return;
-        // 甯︽瀯寤哄彿鏁翠綋鎹?URL锛屽己鍒剁粫杩?HTML/CDN 缂撳瓨锛涗繚鐣?sharecode 涓?hash 璺敱銆?        var u = new URL(location.href);
+        // URL 尚未带正确构建参数 → 一定要刷（这是从旧链接/历史记录打开的主因）。
+        // URL 已带正确参数但仍 stale → 真缓存问题，用 mark 防死循环，只刷一次。
+        var gateOk = curV === wantV && lastBuild === mark;
+        // 存储不可用时只能认 _v：URL 已带正确构建参数说明页面是按新参数取的，再刷多半无效。
+        if (gateOk || (curV === wantV && !canStore)) return;
+        // 带构建号整体换 URL，强制绕过 HTML/CDN 缓存；保留 sharecode 与 hash 路由。
+        var u = new URL(location.href);
         u.searchParams.set('_v', wantV);
         try { sessionStorage.setItem(KEY, mark); } catch (e) {}
         location.replace(u.href);
@@ -1022,7 +1055,8 @@ window.QJ_APP_VERSION = '282';
   }
   window.QJ_CHECK_UPDATE = check;
   setTimeout(check, 1200);
-  // 鍛ㄦ湡妫€鏌ョ缉鐭埌 20 绉掞細鐢ㄦ埛甯稿紑鏍囩椤垫椂锛屼慨澶嶈兘灏藉揩閫佽揪锛岃€屼笉鏄共绛?2 鍒嗛挓銆?  setInterval(check, 20000);
+  // 周期检查缩短到 20 秒：用户常开标签页时，修复能尽快送达，而不是干等 2 分钟。
+  setInterval(check, 20000);
 })();
 </script>
 </body>
