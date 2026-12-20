@@ -887,7 +887,51 @@
 <script src="sabaki-assets.js?v=1"></script>
 <script src="renju-search.js?v=3"></script>
 <script src="renju-main-fallback.js?v=2"></script>
-<script src="app.js?v=275"></script>
+<!-- app.js 多源异步加载：GitHub Pages 在国内拉 600KB 大文件常卡几分钟（整页同步脚本阻塞解析会白屏）。
+     改为并发超时竞速 jsDelivr 固定 commit 镜像，失败自动回退 Pages；加载成功后立即执行，不阻塞首屏渲染。 -->
+<script>
+window.QJ_APP_VERSION = '275';
+(function () {
+  var sha = '18ad983f288ecebfc8c6dee78163d46c06145d7c';
+  var srcs = [
+    'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@' + sha + '/app.js',
+    'https://fastly.jsdelivr.net/gh/lks524617/wuziqi-room@' + sha + '/app.js',
+    'https://gcore.jsdelivr.net/gh/lks524617/wuziqi-room@' + sha + '/app.js',
+    './app.js?v=275'
+  ];
+  var i = 0, done = false;
+  function next() {
+    if (done) return;
+    if (i >= srcs.length) {
+      window.__QJ_APP_LOAD_FAIL = true;
+      try { document.title = '加载失败 · 请刷新重试'; } catch (e) {}
+      var tip = document.createElement('div');
+      tip.id = 'qj-load-fail';
+      tip.style.cssText = 'position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:99999;background:#1f2933;color:#fff;padding:10px 16px;border-radius:10px;font:13px system-ui;box-shadow:0 8px 24px rgba(0,0,0,.25)';
+      tip.textContent = '脚本加载失败，请检查网络后刷新页面';
+      document.body && document.body.appendChild(tip);
+      return;
+    }
+    var url = srcs[i++];
+    var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timer = setTimeout(function () { try { ctl && ctl.abort(); } catch (e) {} next(); }, i === 1 ? 4500 : 5000);
+    var opts = { cache: 'force-cache' };
+    if (ctl) opts.signal = ctl.signal;
+    fetch(url, opts).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.text();
+    }).then(function (code) {
+      clearTimeout(timer);
+      if (done) return;
+      done = true;
+      window.__QJ_APP_LOADED = true;
+      try { (0, eval)(code + '\n//# sourceURL=' + url); }
+      catch (e) { done = false; window.__QJ_APP_LOAD_ERR = String(e); try { console.error(e); } catch (x) {} next(); }
+    }).catch(function () { clearTimeout(timer); next(); });
+  }
+  next();
+})();
+</script>
 <script>
 (function () {
   // 手机端顶部模式切换高亮：对局/洞察/棋谱，随 hash 路由同步（桌面端元素隐藏，无影响）。
@@ -924,6 +968,7 @@
     try { return new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) { return ''; }
   }
   function scriptVersion() {
+    if (window.QJ_APP_VERSION) return String(window.QJ_APP_VERSION);
     var el = document.querySelector('script[src*="app.js"]');
     var m = el && /app\.js\?v=(\d+)/.exec(String(el.src || el.getAttribute('src') || ''));
     return m ? m[1] : '';

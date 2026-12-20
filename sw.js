@@ -12,7 +12,7 @@
  */
 'use strict';
 
-var SW_VERSION = 'wzq-cache-20261220-1715';
+var SW_VERSION = 'wzq-cache-20261220-1715b';
 var CACHE = 'wzq-static-' + SW_VERSION;
 
 // 首屏核心资源：这些走缓存优先，命中即秒开。URL 带 ?v= 版本号，升级后自动失效。
@@ -75,12 +75,32 @@ function withIsolation(res, isNav) {
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
 }
 
+function precacheOne(cache, url, ms) {
+  return new Promise(function (resolve) {
+    var finished = false;
+    var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timer = setTimeout(function () {
+      if (finished) return; finished = true;
+      try { ctl && ctl.abort(); } catch (e) {}
+      resolve();
+    }, ms || 6000);
+    var opts = {};
+    if (ctl) opts.signal = ctl.signal;
+    fetch(url, opts).then(function (r) {
+      if (r && r.ok) return cache.put(url, r);
+    }).catch(function () {}).then(function () {
+      if (finished) return; finished = true;
+      clearTimeout(timer); resolve();
+    });
+  });
+}
 self.addEventListener('install', function (e) {
-  // 预缓存失败不阻断安装：某个资源 404/超时也不能让整个 SW 装不上。
+  // 预缓存失败/超时不阻断安装：GitHub Pages 大文件在国内可能卡几分钟，
+  // 单个资源最多等 6 秒，保证新 SW 能及时激活补 COOP/COEP 隔离头。
   e.waitUntil(
     caches.open(CACHE).then(function (c) {
       return Promise.all(PRECACHE.map(function (u) {
-        return c.add(u).catch(function () {});
+        return precacheOne(c, u, 6000);
       }));
     }).then(function () { return self.skipWaiting(); })
   );
