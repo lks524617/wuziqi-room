@@ -7,7 +7,7 @@
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261220-2018';
+  const QJ_BUILD = '20261220-2045';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -830,6 +830,8 @@
   let anToken = 0;             // 分析请求 token（区分新旧搜索）
   let anRunning = false;       // 分析/扫描进行中
   let anMode = 'analysis';     // analysis | scan
+  let anWarmTimer = 0, anWarmTries = 0, anWarmInProgress = false, anWarmCheckPending = false; // 静默预热引擎
+  let anBootLastStatus = '';   // 最近一次引擎启动进度文案（用户中途点击时立即显示）
   let anStats = null;          // 最近一帧的引擎统计
   let anCands = [];            // 最近一帧的候选 [{win,pv,...}]
   let anScanPoints = [];       // 扫描全盘的每点胜率 [{x,y,win}]
@@ -1386,7 +1388,8 @@
           : ((anMode === 'scan' && anScanPoints.length)
             ? ('扫描已停止 · 保留 ' + anScanPoints.length + ' 个点')
             : (anFocus ? '单点深算已停 · 焦点线保留（落子/重开即退出）'
-              : (insightBooted ? '引擎就绪 · 可分析' : (insightBootFailed ? '引擎加载失败' : '引擎待命 · 按需加载'))));
+              : (insightBooted ? '引擎就绪 · 可分析' : (insightBootFailed ? '引擎加载失败，点「计算分析」重试'
+                : ((anWarmInProgress && insightWorker) ? '引擎预热中 · 就绪后可直接分析' : '引擎待命 · 按需加载')))));
       }
       st.textContent = txt;
       st.classList.toggle('is-running', anRunning);
@@ -1816,10 +1819,11 @@
   function anEnsureEngineThen(cb) {
     anDiag('ensure: booted=' + !!insightBooted + ' worker=' + !!insightWorker + ' failed=' + !!insightBootFailed);
     if (insightBooted) { cb(); return; }
+    anCancelWarmEngine();
     anPendingStart = cb;
     if (!insightWorker) insightEnsureWorker();
     else if (insightBootFailed) rebuildInsightWorker('拆棋分析重新加载引擎');
-    const msg = insightBootFailed ? '引擎加载失败，正在重试…' : '正在加载引擎，就绪后自动开始…';
+    const msg = insightBootFailed ? '引擎加载失败，正在重试…' : (anBootLastStatus || '正在加载引擎，就绪后自动开始…');
     $('#analysis-status').textContent = msg;
     anSetBootMask(true, msg);
   }
@@ -2205,17 +2209,28 @@
         (() => { const b = $('#qj-banner'); return (b && !b.hidden && b.textContent) ? ' BNR=' + String(b.textContent).slice(0, 60) : ''; })());
     }
     if (m.evt==='booted') {
+      anWarmInProgress = false;
       if (anPendingStart) { const cb = anPendingStart; anPendingStart = null; setTimeout(() => { try { cb(); } catch (e) {} }, 40); }
+      else {
+        const as = $('#analysis-status');
+        const av = $('#view-analysis');
+        if (as && av && !av.classList.contains('hidden') && !anRunning) as.textContent = '引擎就绪 · 可分析';
+      }
       return;
     }
     if (m.evt==='bootfail') {
       // 脚本装载失败/多线程不可用时主线程会自动重建重试，保留挂起任务让 booted 后自动续上；
       // 不可重试的失败（如资产下载失败）才清掉并显示错误。
+      anWarmInProgress = false;
       const retryable = /装载失败|脚本加载失败/.test(m.message || '') || (insightAllowRealWorker && insightBootMulti);
       const st = $('#analysis-status');
       const failTxt = (retryable && anPendingStart) ? '引擎加载失败，正在重试…' : ('引擎加载失败：' + (m.message || ''));
-      if (st) st.textContent = failTxt;
-      anSetBootMask(true, failTxt);
+      if (anPendingStart) {
+        if (st) st.textContent = failTxt;
+        anSetBootMask(true, failTxt);
+      } else if (st) {
+        st.textContent = retryable ? '引擎预热遇到网络波动，正在自动重试…' : '引擎加载失败，点「计算分析」重试';
+      }
       if (!retryable) anPendingStart = null;
       return;
     }
@@ -2300,6 +2315,122 @@
     }
   }
 
+  // 自动预热引擎只在「隔离/单多线程状态已经稳定」后触发：
+  // 首次访问 GitHub Pages 时 SW 还没接管、页面尚未隔离，此时预热会先下错单线程 10MB 权重，
+  // 紧接着 SW 接管自动刷新又要重下多线程 38MB；因此未稳定前安静等待刷新，不做重复下载。
+  function anEngineStateSettled() {
+    try {
+      var coi = (typeof crossOriginIsolated !== 'undefined') ? !!crossOriginIsolated : false;
+      if (coi) return true;
+      if (!('serviceWorker' in navigator)) return true;
+      if (window.__qjSwFailed) return true;
+      if (navigator.serviceWorker.controller) {
+        if (sessionStorage.getItem('qj_sw_iso_reload') === '1') return true; // 已尝试隔离刷新仍未隔离（浏览器不支持）
+        return false;
+      }
+      return false;
+    } catch (e) { return true; }
+  }
+  function anCancelWarmEngine() {
+    if (anWarmTimer) { clearTimeout(anWarmTimer); anWarmTimer = 0; }
+  }
+  // 回访桌面端首页时先确认本机 IndexedDB 里确实已有对应版本的权重，避免缓存被清后
+  // 在首页静默触发 38MB 重新下载。只读 keys（不反序列化 40MB 值），开销毫秒级。
+  function anCheckCachedEngineAsset(cb) {
+    try {
+      var wantMulti = false;
+      try {
+        var caps = typeof anCaps === 'function' ? anCaps() : (insightCaps || (typeof detectInsightCaps === 'function' ? detectInsightCaps() : null));
+        wantMulti = !!(insightAllowRealWorker && caps && caps.isolated && caps.threadCap > 1);
+      } catch (e) {}
+      var wantKey = wantMulti ? 'rapfi-multi-simd128.data' : 'rapfi-single-simd128.data';
+      if (!window.indexedDB) { cb(false); return; }
+      var req = indexedDB.open('rapfi-assets');
+      req.onupgradeneeded = function () { try { req.transaction.abort(); } catch (e) {} };
+      req.onerror = function () { cb(false); };
+      req.onsuccess = function () {
+        var db = req.result;
+        try {
+          if (!db.objectStoreNames.contains('files')) { db.close(); cb(false); return; }
+          var tx = db.transaction('files', 'readonly');
+          var g = tx.objectStore('files').getAllKeys();
+          g.onsuccess = function () {
+            var ok = false;
+            try { ok = Array.isArray(g.result) && g.result.indexOf(wantKey) >= 0; } catch (e) {}
+            try { db.close(); } catch (e) {}
+            cb(ok);
+          };
+          g.onerror = function () { try { db.close(); } catch (e) {} cb(false); };
+        } catch (e) { try { db.close(); } catch (x) {} cb(false); }
+      };
+    } catch (e) { cb(false); }
+  }
+  function anBeginWarmEngine() {
+    anWarmInProgress = true;
+    anDiag('warm: auto preboot engine');
+    try {
+      if (!insightEnsureWorker()) { anWarmInProgress = false; return; }
+    } catch (e) { anWarmInProgress = false; return; }
+    var as = $('#analysis-status');
+    if (as && !anRunning) as.textContent = '引擎预热中 · 就绪后可直接分析';
+  }
+  function anWarmEngineTick() {
+    anWarmTimer = 0;
+    if (insightBooted || insightWorker || anRunning || anPendingStart || insightBootFailed) return;
+    var av = $('#view-analysis'), hv = $('#view-home');
+    var onAnalysis = !!(av && !av.classList.contains('hidden'));
+    var homePrewarm = false;
+    try {
+      homePrewarm = !onAnalysis && !!(hv && !hv.classList.contains('hidden')) &&
+        !document.documentElement.classList.contains('is-mobile') &&
+        localStorage.getItem('qj_engine_ready_once') === '1';
+    } catch (e) {}
+    if (!onAnalysis && !homePrewarm) return;
+    if (!anEngineStateSettled()) {
+      if (anWarmTries++ < 14) anWarmTimer = setTimeout(anWarmEngineTick, 500);
+      return;
+    }
+    if (homePrewarm) {
+      if (anWarmCheckPending) return;
+      anWarmCheckPending = true;
+      anCheckCachedEngineAsset(function (ok) {
+        anWarmCheckPending = false;
+        if (!ok || insightBooted || insightWorker || anRunning || anPendingStart) return;
+        var av2 = $('#view-analysis'), hv2 = $('#view-home');
+        if (!(av2 && !av2.classList.contains('hidden')) && !(hv2 && !hv2.classList.contains('hidden'))) return;
+        anBeginWarmEngine();
+      });
+      return;
+    }
+    anBeginWarmEngine();
+  }
+  function anScheduleWarmEngine(delay) {
+    if (anWarmTimer || anWarmTries >= 14 || insightBooted || insightWorker || anRunning || insightBootFailed) return;
+    anWarmTimer = setTimeout(anWarmEngineTick, delay == null ? 320 : delay);
+  }
+  function anPrewarmHomeSoon() {
+    try {
+      if (localStorage.getItem('qj_engine_ready_once') !== '1') return;
+      if (document.documentElement.classList.contains('is-mobile')) return;
+      anWarmTries = 0;
+      anScheduleWarmEngine(30);
+    } catch (e) {}
+  }
+  window.__qjResumeWarm = function () {
+    try {
+      var view = $('#view-analysis');
+      if (view && !view.classList.contains('hidden')) {
+        anWarmTries = 0;
+        anScheduleWarmEngine(120);
+        return;
+      }
+      var iv = $('#view-insight');
+      if (iv && !iv.classList.contains('hidden') && !insightWorker && anEngineStateSettled()) {
+        $('#insight-status').textContent = '引擎首次使用需下载权重与引擎文件并保存到本机（支持断点续传与 SHA-256 校验），请稍候。';
+        insightEnsureWorker();
+      }
+    } catch (e) {}
+  };
   function analysisEnter() {
     if (!anInited) {
       anInited = true;
@@ -2312,6 +2443,8 @@
     anRender(); renderAnPV();
     rjInit();
     requestAnimationFrame(anDraw);
+    if (!insightBootFailed) anWarmTries = 0;
+    anScheduleWarmEngine(80);
   }
   const AN_RULE_FALLBACK = [
     { key: 'freestyle', name: '无禁手', desc: '双方长连算胜，无禁手限制' },
@@ -2984,13 +3117,13 @@
       if (location.hash && location.hash !== '#/home') {
         window.history.replaceState(null, '', location.pathname + location.search + '#/home');
       }
-      showView('home'); renderHome(); return;
+      showView('home'); renderHome(); anPrewarmHomeSoon(); return;
     }
     if (!keepDeepLink) {
       if (head && head !== 'home') {
         window.history.replaceState(null, '', location.pathname + location.search + '#/home');
       }
-      showView('home'); renderHome(); return;
+      showView('home'); renderHome(); anPrewarmHomeSoon(); return;
     }
     route();
   }
@@ -3054,7 +3187,7 @@
       }
       showView('room'); enterRoom(code, requestedMode); return;
     }
-    showView('home'); renderHome();
+    showView('home'); renderHome(); anPrewarmHomeSoon();
   }
   function showView(name) {
     ['home', 'rules', 'room', 'records', 'game', 'analysis', 'insight', 'puzzle', 'library'].forEach(v => $('#view-' + v).classList.toggle('hidden', v !== name));
@@ -6496,6 +6629,7 @@
     try { if (insightWorkerObjectUrl) URL.revokeObjectURL(insightWorkerObjectUrl); } catch (e) {}
     insightWorkerObjectUrl = null;
     insightWorker = null; insightBooted = false; insightBootFailed = false;
+    anBootLastStatus = ''; anWarmInProgress = false;
     insightProgressAt = 0; insightBootStartedAt = 0;
     const retryText = '分析线程加载失败（' + String(detail || '未知原因').slice(0, 100) + '），正在自动重建重试（第 ' + insightWorkerRetries + ' 次）…';
     $('#insight-status').textContent = retryText;
@@ -6544,7 +6678,7 @@
     let shareCode = '';
     try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
     const engineBase = new URL('engine/', location.href).href;
-    const scriptUrl = new URL('insight-worker.js?v=79' + (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : ''), location.href).href;
+    const scriptUrl = new URL('insight-worker.js?v=80' + (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : ''), location.href).href;
     const bootSrc = [
       'self.__QJ_ENGINE_BASE__ = ' + JSON.stringify(engineBase) + ';',
       'self.__QJ_SHARECODE__ = ' + JSON.stringify(shareCode) + ';',
@@ -6692,7 +6826,7 @@
     var shareCode = '';
     try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
     // 重建时带 cache-buster（时间戳 + 重试次数），绕过损坏的缓存响应。
-    var scriptUrl = new URL('insight-worker.js?v=79' +
+    var scriptUrl = new URL('insight-worker.js?v=80' +
       (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : '') +
       (insightWorkerRetries > 0 ? '&r=' + Date.now() + '_' + insightWorkerRetries : ''), location.href).href;
     // 分析线程脚本候选源：GitHub Pages 原站 + jsDelivr 镜像并行竞速。
@@ -6703,7 +6837,7 @@
       var ghM = /^([^.]+)\.github\.io$/i.exec(locU.hostname || '');
       var ghParts = (locU.pathname || '').split('/').filter(Boolean);
       if (ghM && ghParts.length) {
-        var cdnBase = 'https://cdn.jsdelivr.net/gh/' + ghM[1] + '/' + ghParts[0] + '@main/insight-worker.js?v=79';
+        var cdnBase = 'https://cdn.jsdelivr.net/gh/' + ghM[1] + '/' + ghParts[0] + '@main/insight-worker.js?v=80';
         if (insightWorkerRetries > 0) cdnBase += '&r=' + Date.now() + '_' + insightWorkerRetries;
         workerScriptUrls.push(cdnBase);
         workerScriptUrls.push(cdnBase.replace('//cdn.jsdelivr.net/', '//fastly.jsdelivr.net/'));
@@ -6727,10 +6861,12 @@
     // 直接用注入的真实引擎目录 importScripts 引擎 JS，末尾 isPthread&&Rapfi() 自动接管子线程。
     try {
       var engineBase = new URL('engine/', location.href).href;
+      var workerCodeCacheUrl = new URL('__qj_worker_code__?v=80', location.href).href;
       bootstrapUrl = scriptUrl;
       var bootSrc = [
         'self.__QJ_ENGINE_BASE__ = ' + JSON.stringify(engineBase) + ';',
         'self.__QJ_SHARECODE__ = ' + JSON.stringify(shareCode) + ';',
+        'self.__QJ_WORKER_CODE_CACHE__ = ' + JSON.stringify(workerCodeCacheUrl) + ';',
         'if (self.name === "em-pthread") {',
         '  var _eu = self.__QJ_ENGINE_BASE__ + "rapfi-multi-simd128.js";',
         '  if (self.__QJ_SHARECODE__) _eu += "?sharecode=" + encodeURIComponent(self.__QJ_SHARECODE__);',
@@ -6739,21 +6875,52 @@
         'self.onmessage = function(e) {',
         '  if (!e.data || e.data.cmd !== "__qj_bootstrap") return;',
         '  var urls = (e.data.urls && e.data.urls.length) ? e.data.urls : [e.data.url];',
-        '  var settled = false, pending = urls.length, lastErr = null;',
-        '  urls.forEach(function(u) {',
-        '    function fail(err) { lastErr = err; if (--pending === 0 && !settled) self.postMessage({ evt: "bootfail", message: "引擎脚本装载失败：" + ((lastErr && lastErr.message) || lastErr) }); }',
-        '    fetch(u, { cache: "no-store" }).then(function(r) {',
-        '      if (!r.ok) throw new Error("HTTP " + r.status);',
-        '      return r.text();',
+        '  var cacheKey = self.__QJ_WORKER_CODE_CACHE__;',
+        '  var settled = false, running = false, pending = urls.length, lastErr = null;',
+        '  function accept(src) {',
+        '    if (settled || running) return;',
+        '    if (src.indexOf("棋间 · 棋局洞察引擎线程") < 0) throw new Error("响应不是引擎脚本");',
+        '    if (src.indexOf("QJ_WORKER_VERSION = 80") < 0) throw new Error("线程脚本版本不符");',
+        '    running = true;',
+        '    try { (0, eval)(src); } catch (err) { running = false; throw err; }',
+        '    settled = true;',
+        '    self.postMessage({ evt: "__qj_bootstrap_ok" });',
+        '  }',
+        '  function saveCode(src) {',
+        '    try {',
+        '      if (!self.caches || !self.Response) return;',
+        '      caches.open("wzq-worker-code").then(function(c) {',
+        '        return c.put(cacheKey, new Response(src, { headers: { "Content-Type": "text/javascript; charset=utf-8" } }));',
+        '      }).then(function() {',
+        '        return caches.open("wzq-worker-code").then(function(c) { return c.keys(); });',
+        '      }).then(function(keys) {',
+        '        return caches.open("wzq-worker-code").then(function(c) {',
+        '          keys.forEach(function(k) { if (k.url !== cacheKey) { try { c.delete(k); } catch (err) {} } });',
+        '        });',
+        '      }).catch(function() {});',
+        '    } catch (err) {}',
+        '  }',
+        '  function net() {',
+        '    urls.forEach(function(u) {',
+        '      function fail(err) { lastErr = err; if (--pending === 0 && !settled) self.postMessage({ evt: "bootfail", message: "引擎脚本装载失败：" + ((lastErr && lastErr.message) || lastErr) }); }',
+        '      fetch(u, { cache: "no-store" }).then(function(r) {',
+        '        if (!r.ok) throw new Error("HTTP " + r.status);',
+        '        return r.text();',
+        '      }).then(function(src) {',
+        '        if (settled) return;',
+        '        accept(src);',
+        '        saveCode(src);',
+        '      }).catch(fail);',
+        '    });',
+        '  }',
+        '  if (self.caches) {',
+        '    caches.open("wzq-worker-code").then(function(c) { return c.match(cacheKey); }).then(function(r) {',
+        '      return r ? r.text() : "";',
         '    }).then(function(src) {',
-        '      if (settled) return;',
-        '      if (src.indexOf("棋间 · 棋局洞察引擎线程") < 0) throw new Error("响应不是引擎脚本");',
-        '      if (src.indexOf("QJ_WORKER_VERSION = 79") < 0) throw new Error("线程脚本版本不符");',
-        '      settled = true;',
-        '      (0, eval)(src);',
-        '      self.postMessage({ evt: "__qj_bootstrap_ok" });',
-        '    }).catch(fail);',
-        '  });',
+        '      if (settled || !src) return;',
+        '      try { accept(src); } catch (err) { lastErr = err; }',
+        '    }).catch(function() {}).then(function() { if (!settled) net(); });',
+        '  } else { net(); }',
         '};',
         '}'
       ].join('\n');
@@ -6798,9 +6965,17 @@
       const setEngineBootStatus = (txt) => {
         // 只要在下载/校验/读缓存，就重置「2 分钟无响应」计时——慢网有进度不算卡死。
         insightBootStartedAt = Date.now();
+        anBootLastStatus = txt;
         const is = $('#insight-status'); if (is) is.textContent = txt;
-        if (anPendingStart) { const as = $('#analysis-status'); if (as) as.textContent = txt; }
-        anSetBootMask(true, txt);
+        const as = $('#analysis-status');
+        if (anPendingStart) {
+          if (as) as.textContent = txt;
+          anSetBootMask(true, txt);
+        } else if (anWarmInProgress && as && !anRunning) {
+          // 后台预热不弹棋盘遮罩，只在状态条显示进度，用户仍可正常摆子操作。
+          const av = $('#view-analysis');
+          if (av && !av.classList.contains('hidden')) as.textContent = txt;
+        }
       };
       if (m.evt === 'boot-status') {
         setEngineBootStatus(m.message || '正在加载引擎…');
@@ -6824,7 +6999,15 @@
         setEngineBootStatus(assetName + ' 已保存到本机，正在启动引擎…');
       } else if (m.evt === 'booted') {
         insightBooted = true; insightBootFailed = false;
+        anWarmInProgress = false;
+        anBootLastStatus = '';
+        try { localStorage.setItem('qj_engine_ready_once', '1'); } catch (e) {}
         anSetBootMask(false);
+        if (!anRunning && !anPendingStart) {
+          const as = $('#analysis-status');
+          const av = $('#view-analysis');
+          if (as && av && !av.classList.contains('hidden')) as.textContent = '引擎就绪 · 可分析';
+        }
         // 启动成功：清掉之前「正在重建重试/加载失败」的红条，恢复正常标题。
         try { qjClearBanner(/分析线程加载失败|引擎加载失败|正在自动重建|线程重建失败|分析线程发生错误/); } catch (e) {}
         if (insightLastBootFallback) {
@@ -7303,8 +7486,13 @@
     setupRender();
     if (autoResume) insightRestoreLastResult();
     if (!insightWorker) {
-      $('#insight-status').textContent = '引擎首次使用需下载权重与引擎文件并保存到本机（支持断点续传与 SHA-256 校验），请稍候。';
-      insightEnsureWorker();
+      if (anEngineStateSettled()) {
+        $('#insight-status').textContent = '引擎首次使用需下载权重与引擎文件并保存到本机（支持断点续传与 SHA-256 校验），请稍候。';
+        insightEnsureWorker();
+      } else {
+        // 首次访问尚未完成 SW 接管/隔离刷新：先不提前下错单线程权重，刷新后再预热。
+        $('#insight-status').textContent = '正在启用离线加速与多线程环境，稍后自动准备引擎…';
+      }
     }
     // v20：经导航/路由进入洞察页时，把被离开页面切断的任务自动续上；
     // 「一键导入棋局洞察」那条路径自己会 insightStart()，不能走这里，否则会重复下发。
@@ -10588,7 +10776,7 @@
   // 也能在浏览器端补写 COOP/COEP/CORP，保住 Rapfi 多线程所需的隔离环境。
   // 当前 server.js 已注入这些头，因此这里失败也不影响现有功能。
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js?v=8').then(function (reg) {
+    navigator.serviceWorker.register('sw.js?v=9').then(function (reg) {
       // 首次访问时页面在 SW 接管前已加载，没有 COOP/COEP 响应头 → crossOriginIsolated=false，
       // 会暂时降级单线程。SW 接管后自动刷新一次，拿到隔离头以启用多线程引擎；
       // 用 sessionStorage 防死循环（万一群晖不支持也只刷新一次）。
@@ -10607,12 +10795,28 @@
         navigator.serviceWorker.addEventListener('controllerchange', isoReload);
         reg.ready.then(function () { setTimeout(isoReload, 120); });
       }
-    }).catch(function () {});
+    }).catch(function () {
+      window.__qjSwFailed = true;
+      try { if (window.__qjResumeWarm) window.__qjResumeWarm(); } catch (e) {}
+    });
   }
   // 在线状态心跳与本地时效刷新（资源点治理：心跳 5s→8s，本地 UI 刷新保持 5s 不消耗云调用）
   setInterval(heartbeat, 8000);
   setInterval(refreshPresenceUI, 5000);
   restoreAuth().then(initialRoute);
+  // 之前成功加载过引擎的桌面回访用户：首页空闲时后台预热（不弹遮罩、不打扰操作），
+  // 点进拆棋/洞察/解题直接可用；确认本机还有权重缓存才启动，不会在首页偷偷重下 38MB。
+  setTimeout(function () {
+    try {
+      if (localStorage.getItem('qj_engine_ready_once') !== '1') return;
+      if (document.documentElement.classList.contains('is-mobile')) return;
+      var av = $('#view-analysis'), hv = $('#view-home');
+      if ((av && !av.classList.contains('hidden')) || (hv && !hv.classList.contains('hidden'))) {
+        anWarmTries = 0;
+        anScheduleWarmEngine(0);
+      }
+    } catch (e) {}
+  }, 350);
 
   // 自检入口（诊断用）：
   //   ?autotest=1 → 复现「连珠 RIF + 49 手全谱」（曾触发 b is not defined 的场景）

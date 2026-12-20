@@ -4,7 +4,7 @@
  * 与桌面复盘器相互独立：这里使用自己的消息协议与结果结构。
  */
 
-var QJ_WORKER_VERSION = 79;
+var QJ_WORKER_VERSION = 80;
 
 // Emscripten pthread 子工作线程会以 name="em-pthread" 加载本脚本。
 // 此时只需加载引擎脚本，其末尾的 `isPthread && Rapfi()` 会自动接管线程，
@@ -666,35 +666,91 @@ function engineScriptCandidates() {
   list.push(assetUrl(ENGINE_SCRIPT));
   return list.filter(function (u, i, a) { return u && a.indexOf(u) === i; });
 }
+// 引擎内核 JS（~50KB）本机缓存：之前每次打开都 fetch(cache:'no-store') 走网络/镜像，
+// 实测暖启动仍要 2 秒多；按引擎文件名存进同一个 IndexedDB，下次毫秒级读取。
+// 引擎文件有更新时同步递增 ENGINE_SCRIPT_CACHE_VER（清理旧缓存由覆盖同名键完成）。
+var ENGINE_SCRIPT_CACHE_VER = '20261220-1';
+function engineScriptCacheKey() { return '__engine_script__|' + ENGINE_SCRIPT; }
+function loadCachedEngineScript() {
+  return dbGet('files', engineScriptCacheKey()).then(function (rec) {
+    if (!rec || rec.version !== ENGINE_SCRIPT_CACHE_VER || typeof rec.source !== 'string' || rec.source.length < 500) return null;
+    if (rec.source.indexOf('var Rapfi') < 0) return null;
+    return rec.source;
+  }).catch(function () { return null; });
+}
+function saveCachedEngineScript(src) {
+  try {
+    dbPut('files', engineScriptCacheKey(), {
+      version: ENGINE_SCRIPT_CACHE_VER, source: src, savedAt: Date.now()
+    }).catch(function () {});
+  } catch (e) {}
+}
 function loadEngineScript() {
   var urls = engineScriptCandidates();
   self.postMessage({ evt: 'boot-status', message: '正在加载引擎内核…' });
-  var i = 0;
-  function tryNext() {
-    if (i >= urls.length) return Promise.reject(new Error('所有下载源均失败'));
-    var url = urls[i++];
-    var ctl = (typeof AbortController === 'function') ? new AbortController() : null;
-    var timer = 0;
-    var to = new Promise(function (_, reject) {
-      timer = setTimeout(function () {
-        try { ctl && ctl.abort(); } catch (e) {}
-        reject(new Error('请求超时'));
-      }, 7000);
-    });
-    var req = fetch(url, { cache: 'no-store', signal: ctl ? ctl.signal : undefined }).then(function (r) {
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return r.text();
-    });
-    return Promise.race([req, to]).then(function (src) {
-      clearTimeout(timer);
-      if (!src || src.indexOf('var Rapfi') < 0) throw new Error('响应不是引擎脚本');
-      (0, eval)(src);
-    }).catch(function () {
-      clearTimeout(timer);
-      return tryNext();
-    });
-  }
-  return tryNext();
+  return loadCachedEngineScript().then(function (cached) {
+    if (cached) {
+      try { (0, eval)(cached); return; } catch (e) {
+        dbDelete('files', engineScriptCacheKey()).catch(function () {});
+      }
+    }
+    var i = 0;
+    function tryNext() {
+      if (i >= urls.length) return Promise.reject(new Error('所有下载源均失败'));
+      var url = urls[i++];
+      var ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+      var timer = 0;
+      var to = new Promise(function (_, reject) {
+        timer = setTimeout(function () {
+          try { ctl && ctl.abort(); } catch (e) {}
+          reject(new Error('请求超时'));
+        }, 7000);
+      });
+      var req = fetch(url, { cache: 'no-store', signal: ctl ? ctl.signal : undefined }).then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.text();
+      });
+      return Promise.race([req, to]).then(function (src) {
+        clearTimeout(timer);
+        if (!src || src.indexOf('var Rapfi') < 0) throw new Error('响应不是引擎脚本');
+        (0, eval)(src);
+        saveCachedEngineScript(src);
+      }).catch(function () {
+        clearTimeout(timer);
+        return tryNext();
+      });
+    }
+    return tryNext();
+  });
+}
+
+// 引擎初始化预热：START/哈希表/NNUE 权重加载和线程池首次创建都发生在第一轮搜索里，
+// 旧实现 booted 后第一次分析还要白等 ~2 秒。boot 阶段先跑一轮极短搜索（64 节点），
+// 确保内核真正热起来再通知主线程 booted；配合进入拆棋页后的静默预热，点击即出结果。
+var bootWarmPending = false, bootWarmFinish = null, bootWarmTimer = 0;
+function warmupEngine() {
+  return new Promise(function (resolve) {
+    if (!engine) { resolve(); return; }
+    var done = false;
+    function finish() {
+      if (done) return; done = true;
+      bootWarmPending = false; bootWarmFinish = null;
+      clearTimeout(bootWarmTimer); bootWarmTimer = 0;
+      resolve();
+    }
+    bootWarmPending = true;
+    bootWarmFinish = finish;
+    clearLines();
+    bootWarmTimer = setTimeout(finish, 4000);
+    try {
+      cmd('YXBLOCKRESET');
+      cmd('YXBOARD DONE');
+      cmd('INFO MAX_NODE 64');
+      cmd('INFO TIMEOUT_TURN 3600000');
+      cmd('INFO TIME_LEFT 2147483647');
+      cmd('YXNBEST 1');
+    } catch (e) { finish(); }
+  });
 }
 
 async function boot(bootOpts) {
@@ -751,6 +807,8 @@ async function boot(bootOpts) {
       if (scanJob && !scanJob.done && (_isScanCoord || _isCoord)) {
         scanOnCoord(scanJob.token);
       }
+      // 启动预热搜索完成（吐坐标行）即认为内核已真正就绪，结束 warmupEngine 等待。
+      if (bootWarmPending && _isCoord && typeof bootWarmFinish === 'function') bootWarmFinish();
       // 被 STOP 中断的搜索最终一定会吐坐标行；这就是 Rapfi 已空闲的确认信号。
       if (anEngineDirty && _isCoord) anReleaseEngineIdle();
     },
@@ -767,7 +825,15 @@ async function boot(bootOpts) {
       : 1;
     var bootHash = clampInt(bootOpts.hashMb, 128, 1536, 256);
     applySetup(1, { caution: 5, threads: bootThreads, hashMb: bootHash, cutoff: 'nodes', nodesCap: 0, ttClear: 'game', strength: 100 }, true);
-    self.postMessage({ evt: 'booted', multi: !!ENGINE_MULTI, threads: bootThreads, hashMb: bootHash });
+    self.postMessage({ evt: 'boot-status', message: '正在预热引擎线程与权重…' });
+    warmupEngine().then(function () {
+      try {
+        cmd('INFO MAX_NODE 0');
+        cmd('YXBLOCKRESET');
+      } catch (e) {}
+      clearLines();
+      self.postMessage({ evt: 'booted', multi: !!ENGINE_MULTI, threads: bootThreads, hashMb: bootHash });
+    });
   }).catch(function (e) {
     bootFail = true;
     self.postMessage({ evt: 'bootfail', message: '引擎初始化失败：' + (e && e.message || e) });

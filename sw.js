@@ -12,7 +12,7 @@
  */
 'use strict';
 
-var SW_VERSION = 'wzq-cache-20261220-2018a';
+var SW_VERSION = 'wzq-cache-20261220-2045a';
 var CACHE = 'wzq-static-' + SW_VERSION;
 var MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/';
 
@@ -36,7 +36,7 @@ var PRECACHE = [
   './renju-search.js?v=3',
   './renju-search-worker.js?v=2',
   './renju-main-fallback.js?v=2',
-  './app.js?v=279'
+  './app.js?v=280'
 ];
 
 function isBigOrDynamic(url) {
@@ -126,7 +126,7 @@ self.addEventListener('install', function (e) {
   e.waitUntil(
     caches.open(CACHE).then(function (c) {
       return Promise.all(PRECACHE.map(function (u) {
-        return precacheOne(c, u, 7000);
+        return precacheOne(c, u, 4000);
       }));
     }).then(function () { return self.skipWaiting(); })
   );
@@ -148,34 +148,95 @@ self.addEventListener('activate', function (e) {
   );
 });
 
+function cacheIndexResponse(res) {
+  if (!res || !res.ok) return Promise.resolve(false);
+  var copy = res.clone();
+  return caches.open(CACHE).then(function (c) {
+    return c.put('./index.html', copy);
+  }).then(function () { return true; }).catch(function () { return false; });
+}
+
+// 取一份最新 HTML 写入当前版本缓存；原域超时/失败再走 jsDelivr 镜像。
+function fetchFreshIndex(ms) {
+  var wait = ms || 6000;
+  return fetchTimeout(self.registration.scope, wait, { cache: 'no-store' }).then(function (r) {
+    if (!r || !r.ok) throw new Error('HTTP ' + (r && r.status));
+    return cacheIndexResponse(r).then(function () { return r; });
+  }).catch(function () {
+    return fetchTimeout(MIRROR_BASE + 'index.html', wait + 1500, { cache: 'no-store' }).then(function (r) {
+      if (!r || !r.ok) throw new Error('HTTP ' + (r && r.status));
+      return cacheIndexResponse(r).then(function () { return r; });
+    });
+  });
+}
+
 self.addEventListener('fetch', function (e) {
   var req = e.request;
   if (req.method !== 'GET') return;
   var url;
   try { url = new URL(req.url); } catch (err) { return; }
 
-  // 导航请求：network-first（最多等 6 秒，避免原域抽风时一直白屏）；
-  // 失败回缓存首页，仍没有再试镜像。
+  // 导航请求：
+  //  - 带 _v / _uf（版本自检强刷）时 network-first，保证一次拿到新 HTML；
+  //  - 普通打开时缓存里的 HTML 立即参与 300ms 短竞速：网络快就用最新并刷新缓存，
+  //    网络慢/超时直接回缓存首页（不再每次打开都白等 6 秒）。
+  //  - 无缓存（首次访问）仍走原域 → 镜像兜底。
   if (req.mode === 'navigate') {
     e.respondWith((function () {
-      var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-      var timer = setTimeout(function () { try { ctl && ctl.abort(); } catch (x) {} }, 6000);
-      var live = fetch(req, { cache: 'no-store', signal: ctl ? ctl.signal : undefined }).then(function (r) {
-        clearTimeout(timer);
-        if (!r || !r.ok) throw new Error('HTTP');
-        var copy = r.clone();
-        caches.open(CACHE).then(function (c) { c.put('./index.html', copy); }).catch(function () {});
-        return withIsolation(r, true);
-      }).catch(function () {
-        clearTimeout(timer);
-        return caches.match('./index.html').then(function (hit) {
-          if (hit) return withIsolation(hit, true);
-          return fetchTimeout(MIRROR_BASE + 'index.html', 7000, { cache: 'no-store' })
-            .then(function (r) { return withIsolation(r, true); })
-            .catch(function () { return Response.error(); });
+      var forceFresh = false;
+      try { forceFresh = url.searchParams.has('_v') || url.searchParams.has('_uf'); } catch (x) {}
+      function fromCache() {
+        return caches.open(CACHE).then(function (c) { return c.match('./index.html'); }).then(function (hit) {
+          if (hit) return hit;
+          return caches.match('./index.html');
+        });
+      }
+      function fetchFreshTimeout() {
+        var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        var timer = setTimeout(function () { try { ctl && ctl.abort(); } catch (x) {} }, 6000);
+        return fetch(req, { cache: 'no-store', signal: ctl ? ctl.signal : undefined }).then(function (r) {
+          clearTimeout(timer);
+          if (!r || !r.ok) throw new Error('HTTP');
+          var copy = r.clone();
+          caches.open(CACHE).then(function (c) { c.put('./index.html', copy); }).catch(function () {});
+          return withIsolation(r, true);
+        }).catch(function () {
+          clearTimeout(timer);
+          return fromCache().then(function (hit) {
+            if (hit) return withIsolation(hit, true);
+            return fetchTimeout(MIRROR_BASE + 'index.html', 7000, { cache: 'no-store' })
+              .then(function (r) {
+                if (r && r.ok) cacheIndexResponse(r);
+                return withIsolation(r, true);
+              })
+              .catch(function () { return Response.error(); });
+          });
+        });
+      }
+      if (forceFresh) return fetchFreshTimeout();
+      return fromCache().then(function (hit) {
+        if (!hit) return fetchFreshTimeout();
+        return new Promise(function (resolve) {
+          var done = false;
+          var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+          function settle(res) {
+            if (done) return; done = true;
+            clearTimeout(timer);
+            resolve(res);
+          }
+          var timer = setTimeout(function () {
+            try { ctl && ctl.abort(); } catch (x) {}
+            settle(withIsolation(hit, true));
+          }, 300);
+          fetch(req.url, { cache: 'no-store', signal: ctl ? ctl.signal : undefined }).then(function (r) {
+            if (!r || !r.ok) throw new Error('HTTP');
+            cacheIndexResponse(r);
+            if (!done) settle(withIsolation(r, true));
+          }).catch(function () {
+            if (!done) settle(withIsolation(hit, true));
+          });
         });
       });
-      return live;
     })());
     return;
   }
@@ -190,7 +251,7 @@ self.addEventListener('fetch', function (e) {
       var ekey = staticCacheKey(url);
       e.respondWith(caches.match(ekey).then(function (hit) {
         if (hit) return hit;
-        return fetchWithMirror(ekey.url, 7000).then(function (r) {
+        return fetchWithMirror(ekey.url, 3500).then(function (r) {
           if (r && r.ok) {
             var copy = r.clone();
             caches.open(CACHE).then(function (c) { c.put(ekey, copy); }).catch(function () {});
@@ -207,18 +268,22 @@ self.addEventListener('fetch', function (e) {
     return;
   }
 
-  // 首屏静态资源：缓存优先 + 后台更新（stale-while-revalidate）。
+  // 首屏静态资源：缓存优先；资源 URL 都带 ?v= 版本号，命中缓存后无需每次打开都
+  // 回源并发下载一遍（旧实现即使命中也在后台同时发十几个网络请求，白占带宽拖慢启动）。
   if (isCacheable(url)) {
     var cacheKey = staticCacheKey(url);
-    e.respondWith(caches.match(cacheKey).then(function (hit) {
-      var network = fetchWithMirror(url.href, 7000).then(function (r) {
-        if (r && r.ok) {
-          var copy = r.clone();
-          caches.open(CACHE).then(function (c) { c.put(cacheKey, copy); }).catch(function () {});
-        }
-        return r;
-      }).catch(function () { return hit || Response.error(); });
-      return hit || network;
+    e.respondWith(caches.open(CACHE).then(function (c) { return c.match(cacheKey); }).then(function (hit) {
+      if (hit) return hit;
+      return caches.match(cacheKey).then(function (oldHit) {
+        if (oldHit) return oldHit;
+        return fetchWithMirror(url.href, 5000).then(function (r) {
+          if (r && r.ok) {
+            var copy = r.clone();
+            caches.open(CACHE).then(function (c) { c.put(cacheKey, copy); }).catch(function () {});
+          }
+          return r;
+        }).catch(function () { return Response.error(); });
+      });
     }));
   }
 });
