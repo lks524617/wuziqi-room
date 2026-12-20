@@ -7,7 +7,7 @@
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261220-0915';
+  const QJ_BUILD = '20261220-0940';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -9812,7 +9812,7 @@
   // 也能在浏览器端补写 COOP/COEP/CORP，保住 Rapfi 多线程所需的隔离环境。
   // 当前 server.js 已注入这些头，因此这里失败也不影响现有功能。
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js?v=3').catch(function () {});
+    navigator.serviceWorker.register('sw.js?v=4').catch(function () {});
   }
   // 在线状态心跳与本地时效刷新（资源点治理：心跳 5s→8s，本地 UI 刷新保持 5s 不消耗云调用）
   setInterval(heartbeat, 8000);
@@ -9839,6 +9839,9 @@
           inp.value = useRif ? RIF_CODE : 'H8H9J9I8J8I7H7J10I9J7K8I10';
           inp.dispatchEvent(new Event('input', { bubbles: true }));
         }
+        // 自检必须真跑引擎：清掉本机洞察缓存，否则命中缓存会直接「秒开」跳过分析，
+        // 并行探针停在 0、rows 无引擎数据，被误判成「多线程失效」。自检就是要测真实链路。
+        try { localStorage.removeItem(INSIGHT_CACHE_KEY); } catch (e) {}
         const btn = $('#insight-start');
         if (btn) btn.click();
         const report = function () {

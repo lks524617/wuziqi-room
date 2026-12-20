@@ -816,7 +816,7 @@
 <script src="sabaki-assets.js?v=1"></script>
 <script src="renju-search.js?v=3"></script>
 <script src="renju-main-fallback.js?v=2"></script>
-<script src="app.js?v=270"></script>
+<script src="app.js?v=271"></script>
 <script>
 (function () {
   // 手机端顶部模式切换高亮：对局/洞察/棋谱，随 hash 路由同步（桌面端元素隐藏，无影响）。
@@ -838,7 +838,7 @@
 /* 构建号自检：页面若跑的是旧缓存（HTML/JS 未更新），自动刷新一次拿到新版本。
    三处必须一致：本脚本 BUILD、app.js 的 QJ_BUILD、version.json 的 build。 */
 (function () {
-  var BUILD = '20261220-0915';
+  var BUILD = '20261220-0940';
   var KEY = 'qj_build_reload';
   // 全局强制更新入口：任何页面都能调用。刷新前把已分析好的洞察结果落盘，
   // 结果缓存跨构建号有效（键里只有评级协议+设置+棋谱，不含 BUILD），刷新后秒开恢复。
