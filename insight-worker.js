@@ -4,6 +4,8 @@
  * 与桌面复盘器相互独立：这里使用自己的消息协议与结果结构。
  */
 
+var QJ_WORKER_VERSION = 75;
+
 // Emscripten pthread 子工作线程会以 name="em-pthread" 加载本脚本。
 // 此时只需加载引擎脚本，其末尾的 `isPthread && Rapfi()` 会自动接管线程，
 // 绝不能继续执行下面的控制逻辑（否则 self.onmessage 会覆盖引擎的消息处理器）。
@@ -249,57 +251,72 @@ function getChunk(key, idx) { return dbGet('chunks', chunkKey(key, idx)); }
 // 关键：不再发 Range 请求——GitHub Pages 的 206 响应在部分网络下「头已到、正文永不来」，
 // 表现为进度永久停在 0%。改为一次 GET 拿整文件，用 ReadableStream 实时报进度，
 // 到达后本地切成 2MB 块写 IndexedDB；下次只补缺失块，仍然支持断点续传。
-// 多段资产（多线程权重）：逐段从镜像下载并流式报进度，全部到齐后拼回整包。
+// 多段资产（多线程权重）：3 段并发从镜像下载、流式报总进度；单段 15 秒无数据即
+// 中止并切换下一个镜像，避免某个慢/挂起的 CDN 拖死整个 38MB 下载。
 function downloadAssetParts(key) {
   var meta = ASSETS[key], parts = meta.parts, total = meta.size;
-  var loaded = 0, buffers = [];
+  var gotByPart = parts.map(function () { return 0; });
+  function sumGot() {
+    var s = 0;
+    for (var k = 0; k < gotByPart.length; k++) s += gotByPart[k];
+    return Math.min(total, s);
+  }
   self.postMessage({ evt: 'asset-download', name: key, loaded: 0, total: total, resumed: 0 });
-  function fetchPart(part) {
+  function fetchPart(part, idx) {
     var urls = assetUrlCandidates(part.file);
     var i = 0;
     function tryNext() {
       if (i >= urls.length) return Promise.reject(new Error('所有下载源均失败：' + part.file));
       var url = urls[i++];
-      return fetch(url, { cache: 'no-store' }).then(function (res) {
+      gotByPart[idx] = 0;
+      var ctrl = (typeof AbortController === 'function') ? new AbortController() : null;
+      var timer = 0;
+      function arm() {
+        if (!ctrl) return;
+        clearTimeout(timer);
+        timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 15000);
+      }
+      arm();
+      return fetch(url, { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined }).then(function (res) {
         if (!res.ok) throw new Error('HTTP ' + res.status + ' ' + part.file);
         if (!res.body || !res.body.getReader) {
           return res.arrayBuffer().then(function (buf) {
             if (buf.byteLength !== part.size) throw new Error(part.file + ' 大小不符（' + buf.byteLength + '/' + part.size + '）');
+            gotByPart[idx] = part.size;
+            self.postMessage({ evt: 'asset-download', name: key, loaded: sumGot(), total: total, resumed: 0 });
             return buf;
           });
         }
         var reader = res.body.getReader(), chunks = [], got = 0;
         function pump() {
+          arm();
           return reader.read().then(function (r) {
             if (r.done) {
+              clearTimeout(timer);
               if (got !== part.size) throw new Error(part.file + ' 大小不符（' + got + '/' + part.size + '）');
               var out = new Uint8Array(got), off = 0;
               for (var k = 0; k < chunks.length; k++) { out.set(chunks[k], off); off += chunks[k].byteLength; }
+              gotByPart[idx] = part.size;
+              self.postMessage({ evt: 'asset-download', name: key, loaded: sumGot(), total: total, resumed: 0 });
               return out.buffer;
             }
             chunks.push(r.value); got += r.value.byteLength;
-            self.postMessage({ evt: 'asset-download', name: key, loaded: Math.min(total, loaded + got), total: total, resumed: 0 });
+            gotByPart[idx] = Math.min(part.size, got);
+            self.postMessage({ evt: 'asset-download', name: key, loaded: sumGot(), total: total, resumed: 0 });
             return pump();
           });
         }
         return pump();
       }).catch(function (e) {
+        clearTimeout(timer);
+        gotByPart[idx] = 0;
         self.postMessage({ evt: 'asset-retry', name: key, message: '下载源失败，切换备用：' + ((e && e.message) || e) });
         return tryNext();
       });
     }
     return tryNext();
   }
-  var chain = Promise.resolve();
-  parts.forEach(function (part) {
-    chain = chain.then(function () {
-      return fetchPart(part).then(function (buf) {
-        buffers.push(buf); loaded += buf.byteLength;
-        self.postMessage({ evt: 'asset-download', name: key, loaded: Math.min(total, loaded), total: total, resumed: 0 });
-      });
-    });
-  });
-  return chain.then(function () {
+  return Promise.all(parts.map(function (part, idx) { return fetchPart(part, idx); })).then(function (buffers) {
     var out = new Uint8Array(total), off = 0;
     for (var k = 0; k < buffers.length; k++) { out.set(new Uint8Array(buffers[k]), off); off += buffers[k].byteLength; }
     if (off !== total) throw new Error(meta.file + ' 分段总大小不符（' + off + '/' + total + '）');

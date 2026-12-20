@@ -7,7 +7,7 @@
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261220-1000';
+  const QJ_BUILD = '20261220-1500';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -261,6 +261,15 @@
     if (!el) return;
     el.textContent = text;
     el.hidden = false;
+  }
+  // 分析线程自动恢复/回退成功后清掉旧的红色错误条，避免「已经能正常分析，红条却一直挂着」。
+  function qjClearBanner(re) {
+    const el = $('#qj-banner');
+    if (!el || el.hidden) return;
+    if (re && !re.test(el.textContent || '')) return;
+    el.textContent = '';
+    el.hidden = true;
+    if (/^⚠/.test(document.title)) document.title = '棋间 · 五子棋';
   }
   /* 未捕获异常可视化：任何脚本错误都写明到页面顶部红条 + toast，
      避免出现「点了没反应、也看不出原因」的黑箱。 */
@@ -5198,6 +5207,7 @@
   // 真实 Worker 若加载失败则回退 Blob 引导（单线程降级）。false 表示已回退，不再重试真实路径。
   let insightAllowRealWorker = true;
   let insightBootMulti = false, insightBootThreads = 1, insightBootHash = 256;
+  let insightLastBootFallback = ''; // 多线程启动失败回退单线程的实际原因（用于控制台诊断与提示）
   let insightMoves = [], insightRows = [], insightPos = 0, insightBusy = false, insightCurveDirty = false;
   let insightGameMeta = null; // 棋谱库导入时携带的对局元数据，展示在洞察页并写入导出的 PDF
   let insightRuleKey = 'freestyle', insightSkipOpening = false, insightCaps = null;
@@ -5803,7 +5813,7 @@
     let shareCode = '';
     try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
     const engineBase = new URL('engine/', location.href).href;
-    const scriptUrl = new URL('insight-worker.js?v=74' + (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : ''), location.href).href;
+    const scriptUrl = new URL('insight-worker.js?v=75' + (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : ''), location.href).href;
     const bootSrc = [
       'self.__QJ_ENGINE_BASE__ = ' + JSON.stringify(engineBase) + ';',
       'self.__QJ_SHARECODE__ = ' + JSON.stringify(shareCode) + ';',
@@ -5951,9 +5961,23 @@
     var shareCode = '';
     try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
     // 重建时带 cache-buster（时间戳 + 重试次数），绕过损坏的缓存响应。
-    var scriptUrl = new URL('insight-worker.js?v=74' +
+    var scriptUrl = new URL('insight-worker.js?v=75' +
       (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : '') +
       (insightWorkerRetries > 0 ? '&r=' + Date.now() + '_' + insightWorkerRetries : ''), location.href).href;
+    // 分析线程脚本候选源：GitHub Pages 原站 + jsDelivr 镜像并行竞速。
+    // 原站国内偶发 503/几十秒超时；只从原站取会偶发「引擎脚本装载失败」并被误判为多线程不可用。
+    var workerScriptUrls = [scriptUrl];
+    try {
+      var locU = new URL(location.href);
+      var ghM = /^([^.]+)\.github\.io$/i.exec(locU.hostname || '');
+      var ghParts = (locU.pathname || '').split('/').filter(Boolean);
+      if (ghM && ghParts.length) {
+        var cdnBase = 'https://cdn.jsdelivr.net/gh/' + ghM[1] + '/' + ghParts[0] + '@main/insight-worker.js?v=75';
+        if (insightWorkerRetries > 0) cdnBase += '&r=' + Date.now() + '_' + insightWorkerRetries;
+        workerScriptUrls.push(cdnBase);
+        workerScriptUrls.push(cdnBase.replace('//cdn.jsdelivr.net/', '//fastly.jsdelivr.net/'));
+      }
+    } catch (e) {}
     // 本次 boot 采用的引擎参数：跨源隔离 + 用户线程设置。
     const caps = typeof anCaps === 'function' ? anCaps() : (insightCaps || (typeof detectInsightCaps === 'function' ? detectInsightCaps() : { threadCap: 1, hashCap: 512, isolated: false }));
     const wantMulti = !!(insightAllowRealWorker && caps.isolated && caps.threadCap > 1);
@@ -5983,15 +6007,21 @@
         '} else {',
         'self.onmessage = function(e) {',
         '  if (!e.data || e.data.cmd !== "__qj_bootstrap") return;',
-        '  fetch(e.data.url, { cache: "no-store" }).then(function(r) {',
-        '    if (!r.ok) throw new Error("HTTP " + r.status);',
-        '    return r.text();',
-        '  }).then(function(src) {',
-        '    if (src.indexOf("棋间 · 棋局洞察引擎线程") < 0) throw new Error("响应不是引擎脚本");',
-        '    (0, eval)(src);',
-        '    self.postMessage({ evt: "__qj_bootstrap_ok" });',
-        '  }).catch(function(err) {',
-        '    self.postMessage({ evt: "bootfail", message: "引擎脚本装载失败：" + ((err && err.message) || err) });',
+        '  var urls = (e.data.urls && e.data.urls.length) ? e.data.urls : [e.data.url];',
+        '  var settled = false, pending = urls.length, lastErr = null;',
+        '  urls.forEach(function(u) {',
+        '    function fail(err) { lastErr = err; if (--pending === 0 && !settled) self.postMessage({ evt: "bootfail", message: "引擎脚本装载失败：" + ((lastErr && lastErr.message) || lastErr) }); }',
+        '    fetch(u, { cache: "no-store" }).then(function(r) {',
+        '      if (!r.ok) throw new Error("HTTP " + r.status);',
+        '      return r.text();',
+        '    }).then(function(src) {',
+        '      if (settled) return;',
+        '      if (src.indexOf("棋间 · 棋局洞察引擎线程") < 0) throw new Error("响应不是引擎脚本");',
+        '      if (src.indexOf("QJ_WORKER_VERSION = 75") < 0) throw new Error("线程脚本版本不符");',
+        '      settled = true;',
+        '      (0, eval)(src);',
+        '      self.postMessage({ evt: "__qj_bootstrap_ok" });',
+        '    }).catch(fail);',
         '  });',
         '};',
         '}'
@@ -6059,6 +6089,13 @@
         setEngineBootStatus(assetName + ' 已保存到本机，正在启动引擎…');
       } else if (m.evt === 'booted') {
         insightBooted = true; insightBootFailed = false;
+        // 启动成功：清掉之前「正在重建重试/加载失败」的红条，恢复正常标题。
+        try { qjClearBanner(/分析线程加载失败|引擎加载失败|正在自动重建|线程重建失败|分析线程发生错误/); } catch (e) {}
+        if (insightLastBootFallback) {
+          const fbReason = insightLastBootFallback; insightLastBootFallback = '';
+          try { console.warn('[QJ] 多线程引擎启动失败，已回退单线程：' + fbReason); } catch (e) {}
+          try { toast('多线程启动失败，已切换单线程；刷新页面可重试'); } catch (e) {}
+        }
         // worker 曾因加载失败重建过：这次 boot 成功后自动重跑被中断的任务，无需用户再点一次。
         if (insightPendingReplay) {
           const replay = insightPendingReplay;
@@ -6133,16 +6170,20 @@
       } else if (m.evt === 'bootfail') {
         insightBootFailed = true;
         insightBusy = false;
-        // 多线程引擎启动失败（40MB 权重下载失败/pthread 子线程起不来）→ 自动回退单线程，
-        // 保证拆棋分析/洞察在任何设备上都能用。
-        if (insightAllowRealWorker && insightBootMulti) {
+        const bmsg = String(m.message || '');
+        const scriptFail = /装载失败|脚本加载失败/.test(bmsg);
+        // 只有真正的多线程引擎失败（权重下载/初始化）才回退单线程；
+        // 线程脚本装载失败是网络问题，保持多线程配置重建重试，不能被误判成「多线程不可用」。
+        if (!scriptFail && insightAllowRealWorker && insightBootMulti) {
           insightAllowRealWorker = false;
+          insightLastBootFallback = bmsg || '多线程引擎启动失败';
+          try { console.warn('[QJ] 多线程引擎启动失败，回退单线程：' + bmsg); } catch (e) {}
           if (rebuildInsightWorker('多线程引擎不可用，已切换到单线程')) return;
         }
         // 引导脚本没装上 = 这具线程从未真正启动。留着它 insightEnsureWorker 会一直返回它，
         // 用户只能手动刷新。脚本类失败可以自愈重建；资产/WASM 失败重建只会反复重下 38MB，不重试。
-        if (/装载失败|脚本加载失败/.test(m.message || '') && rebuildInsightWorker(m.message)) return;
-        const text = '引擎加载失败：' + (m.message || '未知原因') + '（界面 ' + QJ_BUILD + '）';
+        if (scriptFail && rebuildInsightWorker(bmsg)) return;
+        const text = '引擎加载失败：' + (bmsg || '未知原因') + '（界面 ' + QJ_BUILD + '）';
         $('#insight-status').textContent = text;
         try { qjBanner(text); } catch (e) {}
         syncInsightControls();
@@ -9811,7 +9852,7 @@
   // 也能在浏览器端补写 COOP/COEP/CORP，保住 Rapfi 多线程所需的隔离环境。
   // 当前 server.js 已注入这些头，因此这里失败也不影响现有功能。
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js?v=6').then(function (reg) {
+    navigator.serviceWorker.register('sw.js?v=7').then(function (reg) {
       // 首次访问时页面在 SW 接管前已加载，没有 COOP/COEP 响应头 → crossOriginIsolated=false，
       // 会暂时降级单线程。SW 接管后自动刷新一次，拿到隔离头以启用多线程引擎；
       // 用 sessionStorage 防死循环（万一群晖不支持也只刷新一次）。

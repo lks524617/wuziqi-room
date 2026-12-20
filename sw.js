@@ -12,7 +12,7 @@
  */
 'use strict';
 
-var SW_VERSION = 'wzq-cache-20261220-1000';
+var SW_VERSION = 'wzq-cache-20261220-1500';
 var CACHE = 'wzq-static-' + SW_VERSION;
 
 // 首屏核心资源：这些走缓存优先，命中即秒开。URL 带 ?v= 版本号，升级后自动失效。
@@ -31,8 +31,10 @@ var PRECACHE = [
   './lizzie-assets.js?v=4',
   './sabaki-assets.js?v=1',
   './renju-search.js?v=3',
+  './renju-search-worker.js?v=2',
   './renju-main-fallback.js?v=2',
-  './app.js?v=273'
+  './app.js?v=274',
+  './insight-worker.js?v=75'
 ];
 
 // 大文件/动态文件不缓存：交给各自逻辑处理
@@ -52,6 +54,16 @@ function isCacheable(url) {
   if (isBigOrDynamic(url)) return false;
   return /\.(js|css|html)(\?|$)/.test(url.pathname) || url.pathname === '/' ||
     url.pathname.indexOf('/index.html') >= 0;
+}
+
+// 静态资源缓存键：保留 ?v= 版本号，但忽略分享码/重试 cache-buster，
+// 这样带 ?sharecode=... 的 worker 请求也能命中预缓存，不用每次回源慢站。
+function staticCacheKey(url) {
+  var q = new URLSearchParams(url.search);
+  q.delete('sharecode');
+  q.delete('r');
+  var qs = q.toString();
+  return new Request(url.origin + url.pathname + (qs ? '?' + qs : ''));
 }
 
 function withIsolation(res, isNav) {
@@ -121,11 +133,12 @@ self.addEventListener('fetch', function (e) {
   // 首屏静态资源：缓存优先 + 后台更新（stale-while-revalidate）。
   // ?v= 版本号变化即为新 URL，自动 miss 缓存走网络，无需手动清缓存。
   if (isCacheable(url)) {
-    e.respondWith(caches.match(req).then(function (hit) {
+    var cacheKey = staticCacheKey(url);
+    e.respondWith(caches.match(cacheKey).then(function (hit) {
       var network = fetch(req).then(function (r) {
         if (r && r.ok) {
           var copy = r.clone();
-          caches.open(CACHE).then(function (c) { c.put(req, copy); }).catch(function () {});
+          caches.open(CACHE).then(function (c) { c.put(cacheKey, copy); }).catch(function () {});
         }
         return r;
       }).catch(function () { return hit || Response.error(); });
