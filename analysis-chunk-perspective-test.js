@@ -20,9 +20,9 @@ check('续算每段重发 YXBOARD（重置盘面/行棋方）', /cmd\(anSession\
 check('续算重发 YXBOARD 在 YXNBEST 之前', body.indexOf('cmd(anSession.board)') >= 0 &&
   body.indexOf('cmd(anSession.board)') < body.indexOf("cmd('YXNBEST '"));
 check('续算不重发 YXBLOCKRESET（保留置换表）', !/cmd\('YXBLOCKRESET'\)/.test(body));
-check('普通候选入数据层换算黑方一次，显示层不再二次翻转',
-  /win: anRawWinToBlack\(c\.win\)/.test(appSrc) &&
-  /eval: anRawEvalToBlack\(c\.eval\)/.test(appSrc) &&
+check('普通候选保持轮到方原生视角（不再换算黑方），显示层只格式化不翻转',
+  /anCands = \(anMode === 'focus'\)[\s\S]{0,260}?anFocusCandsFrom\(rawCands, anFocus\)[\s\S]{0,260}?rawCands\.map\(c => Object\.assign\(\{\}, c, \{[\s\S]{0,420}?eval: anShownScore\(c\.eval\)/.test(appSrc) &&
+  !/anRawWinToBlack|anRawEvalToBlack/.test(appSrc) &&
   /function anShownWinText\(w\) \{[\s\S]{0,180}?return Math\.round\(Math\.max\(0, Math\.min\(1, Number\(w\)\)\) \* 100\) \+ '%';/.test(appSrc));
 
 console.log('\n=== 2. 真引擎实测（单线程 1 手黑 H8，轮白）===');

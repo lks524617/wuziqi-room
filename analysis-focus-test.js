@@ -82,48 +82,31 @@ console.log('=== 1. anAnalyzeFocus 运行时（假设首手 + count=1 + 不落�
   check('越界点不发起分析', posted === null);
 }
 
-console.log('=== 2. anFocusCandsFrom 运行时（对方视角→黑方绝对胜率）===');
+console.log('=== 2. anFocusCandsFrom 运行时（对方视角→焦点手方/轮到方视角）===');
 {
   const W = 2, B = 1;
-  const sb = {
-    W, B, Math, isFinite, Number, parseFloat, String, RegExp,
-    anScoreLabel: v => {
-      const s = String(v == null ? '' : v).trim();
-      if (!s) return '';
-      const mate = /^([+-]?)M(\d+)$/i.exec(s.replace(/\s+/g, ''));
-      if (mate) return (mate[1] === '-' ? '-M' : '+M') + mate[2];
-      const n = parseFloat(s);
-      return isFinite(n) ? (n > 0 ? '+' : '') + String(Math.round(n)) : '';
-    },
-    anNegScore: raw => {
-      const s = String(raw == null ? '' : raw).trim();
-      if (!s) return '';
-      const mate = /^([+-]?)M(\d+)$/i.exec(s.replace(/\s+/g, ''));
-      if (mate) return (mate[1] === '-' ? '+M' : '-M') + mate[2];
-      const n = parseFloat(s);
-      return isFinite(n) ? String(-n) : '';
-    }
-  };
+  const sb = { W, B, Math, isFinite, Number, parseFloat, String, RegExp };
   vm.createContext(sb);
-  vm.runInContext([grab('anFocusCandsFrom', appSrc), grab('anFocusWin', appSrc),
-    grab('anFocusBlackWin', appSrc), grab('anFocusBlackScore', appSrc)].join('\n'), sb);
+  vm.runInContext([grab('anScoreLabel', appSrc), grab('anNegScore', appSrc),
+    grab('anFocusCandsFrom', appSrc), grab('anFocusMoverWin', appSrc),
+    grab('anFocusMoverScore', appSrc)].join('\n'), sb);
 
   // 引擎：焦点手(H10)已落，轮到对方。对方候选 win=0.95（对方视角）、eval='+326'、pv 对方应手 G10...
-  // 焦点手 color=2(白) → 对方是黑 → win 0.95 就是黑方胜率；分数 +326 就是黑方分数。
+  // 焦点手 color=2(白，即当前轮到白) → 对方是黑 → 焦点手（白方）胜率 = 1-0.95 = 0.05，分数 -326。
   const raw = [{ win: 0.95, eval: '+326', depth: 18, nodes: 1234, nps: 999,
     pv: [{x:6,y:5},{x:7,y:6},{x:6,y:6}] }];
   const out = sb.anFocusCandsFrom(raw, { x: 7, y: 5, color: W });
   check('合成一条焦点候选', out.length === 1 && out[0].focus === true);
   check('pv 首点是焦点手', out[0].pv[0].x === 7 && out[0].pv[0].y === 5, JSON.stringify(out[0].pv[0]));
   check('pv 保留对方应手序列', out[0].pv.length === 4 && out[0].pv[1].x === 6 && out[0].pv[1].y === 5);
-  check('★焦点手白：黑方胜率=引擎原始 0.95（统一黑方口径）', Math.abs(out[0].win - 0.95) < 1e-9, String(out[0].win));
-  check('★焦点手白：黑方分数=引擎原始 +326', out[0].eval === '+326', out[0].eval);
+  check('★焦点手白（轮白）：白方胜率=1-0.95=0.05', Math.abs(out[0].win - 0.05) < 1e-9, String(out[0].win));
+  check('★焦点手白（轮白）：白方分数=-326', out[0].eval === '-326', out[0].eval);
   check('深度/节点保留', out[0].depth === 18 && out[0].nodes === 1234);
-  // 焦点手黑：对方是白 → 黑方胜率 = 1-0.3 = 0.7，分数取反。
+  // 焦点手黑（轮黑）：对方是白 → 焦点手（黑方）胜率 = 1-0.3 = 0.7，分数取反 = +50。
   const rawB = [{ win: 0.3, eval: '-50', pv: [{x:7,y:5},{x:8,y:5}] }];
   const outB = sb.anFocusCandsFrom(rawB, { x: 7, y: 5, color: B });
-  check('★焦点手黑：黑方胜率=1-win=0.7', Math.abs(outB[0].win - 0.7) < 1e-9, String(outB[0].win));
-  check('★焦点手黑：黑方分数=50（取反）', outB[0].eval === '50', outB[0].eval);
+  check('★焦点手黑（轮黑）：黑方胜率=1-0.3=0.7', Math.abs(outB[0].win - 0.7) < 1e-9, String(outB[0].win));
+  check('★焦点手黑（轮黑）：黑方分数=+50（取反）', outB[0].eval === '+50', outB[0].eval);
   // pv 里若引擎重复给焦点手，去重
   const raw2 = [{ win: 0.3, eval: '-50', pv: [{x:7,y:5},{x:8,y:5}] }];
   const out2 = sb.anFocusCandsFrom(raw2, { x: 7, y: 5, color: B });
@@ -132,10 +115,12 @@ console.log('=== 2. anFocusCandsFrom 运行时（对方视角→黑方绝对胜�
   const raw3 = [{ win: 0.4, pv: [{x:1,y:1}] }];
   check('无焦点时原样返回候选', sb.anFocusCandsFrom(raw3, null) === raw3);
   check('空候选时返回空数组', sb.anFocusCandsFrom([], { x: 1, y: 1 }).length === 0);
-  // anFocusWin 视角翻转
-  check('anFocusWin 0.95→0.05', Math.abs(sb.anFocusWin(0.95) - 0.05) < 1e-9);
-  check('anFocusWin 0.2→0.8', Math.abs(sb.anFocusWin(0.2) - 0.8) < 1e-9);
-  check('anFocusWin null→null', sb.anFocusWin(null) === null);
+  // anFocusMoverWin / anFocusMoverScore 视角翻转
+  check('anFocusMoverWin 0.95→0.05', Math.abs(sb.anFocusMoverWin(0.95) - 0.05) < 1e-9);
+  check('anFocusMoverWin 0.2→0.8', Math.abs(sb.anFocusMoverWin(0.2) - 0.8) < 1e-9);
+  check('anFocusMoverWin null→null', sb.anFocusMoverWin(null) === null);
+  check('anFocusMoverScore +326→-326', sb.anFocusMoverScore('+326') === '-326');
+  check('anFocusMoverScore -50→+50', sb.anFocusMoverScore('-50') === '+50');
 }
 
 console.log('=== 3. anClearFocus 退出焦点（汇聚到 anStopAnalysis）===');
@@ -182,8 +167,10 @@ console.log('=== 4. 滚轮循环 + 不下拉页面 ===');
 }
 
 console.log('=== 5. 主分发按键模式分流 ===');
-check('回包按 anMode===focus 分流到 anFocusCandsFrom（普通候选入层换算黑方）',
-  /anCands = \(anMode === 'focus'\)[\s\S]{0,120}?anFocusCandsFrom\(rawCands, anFocus\)[\s\S]{0,120}?rawCands\.map\(c => Object\.assign\(\{\}, c, \{\s*win: anRawWinToBlack\(c\.win\)/.test(appSrc));
+check('回包按 anMode===focus 分流到 anFocusCandsFrom（普通候选保留轮到方原生视角）',
+  /anCands = \(anMode === 'focus'\)[\s\S]{0,120}?anFocusCandsFrom\(rawCands, anFocus\)/.test(appSrc) &&
+  !/anRawWinToBlack|anRawEvalToBlack/.test(appSrc) &&
+  /rawCands\.map\(c => Object\.assign\(\{\}, c, \{[\s\S]{0,420}?eval: anShownScore\(c\.eval\)/.test(appSrc));
 check('STOP 收尾保留 focus 模式', /if \(anMode !== 'focus'\) anMode = 'analysis'/.test(appSrc));
 check('菜单「只分析此点」调用 anAnalyzeFocus', /if \(act === 'analyze-here'\)[\s\S]{0,180}anAnalyzeFocus\(p\.x, p\.y\)/.test(appSrc));
 check('analyze-here 提示改为算力集中此点', /label: '只分析此点', hint: '算力集中此点'/.test(appSrc));

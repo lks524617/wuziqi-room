@@ -47,7 +47,7 @@ check('缓存名带构建号（升级自动换缓存）', /SW_VERSION = 'wzq-cac
 check('activate 清理旧 wzq-static 缓存', /wzq-static-[\s\S]*?caches\.delete\(k\)/.test(sw));
 check('skipWaiting 让新 SW 立即接管', /self\.skipWaiting\(\)/.test(sw));
 check('clients.claim 立即控制页面', /self\.clients\.claim\(\)/.test(sw));
-check('app.js 注册 sw.js 且版本号已升级（触发新 SW 安装）', /sw\.js\?v=2/.test(app) && !/sw\.js\?v=1/.test(app));
+check('app.js 注册 sw.js 且版本号已升级（触发新 SW 安装）', /sw\.js\?v=[2-9]\d*/.test(app) && !/sw\.js\?v=1/.test(app));
 
 console.log('\n=== COOP/COEP 保留 ===');
 check('保留 Cross-Origin-Resource-Policy', /Cross-Origin-Resource-Policy/.test(sw));

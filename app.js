@@ -7,7 +7,7 @@
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261219-2345';
+  const QJ_BUILD = '20261220-0915';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -967,101 +967,18 @@
     const txt = String(Math.round(n));
     return (n > 0 ? '+' : '') + txt;
   }
-  // Rapfi 的 INFO WINRATE / EVAL 是「当前行棋方」视角。拆棋页统一展示黑方绝对胜率，
-  // 因此轮到白棋时必须翻转；拿不到 WINRATE 时保持 null，界面显示「—」而不是伪造 50%。
-  function anBlackWin(w) {
-    if (w === null || w === undefined || !isFinite(Number(w))) return null;
-    const v = Math.max(0, Math.min(1, Number(w)));
-    return anMoves.length % 2 === 0 ? v : 1 - v;
-  }
-  function anWinText(w) {
-    const b = anBlackWin(w);
-    return b === null ? '—' : Math.round(b * 100) + '%';
-  }
-  // 当前行棋方：走完偶数手轮黑、奇数手轮白。胜率/分数都以「轮到方」为引擎原始视角。
+  // ===== 拆棋分析页统一显示「轮到方（当前行棋方）」胜率/分数 =====
+  // 引擎 INFO WINRATE / EVAL 原生就是当前行棋方视角：轮到黑显示黑方，轮到白显示白方
+  // （用户 2026-12-20：白方落子时不要显示黑方胜率，整页换成轮到方口径）。
+  // 普通候选、扫描点都是「轮到方走这一手」的视角，原样显示，不再换算成黑方；
+  // 只有单点深算焦点模式引擎返回的是焦点手对方视角，需翻回焦点手方（＝轮到方）。
+  // 拿不到 WINRATE 时保持 null，界面显示「—」而不是伪造 50%。
   function anSideName() { return anMoves.length % 2 === 0 ? '黑' : '白'; }
+  function anToMoveName() { return anMoves.length % 2 === 0 ? '黑' : '白'; }
+  function anToMoveOther() { return anMoves.length % 2 === 0 ? '白' : '黑'; }
   // 开局极早期（可摆奇/偶任意手数）：引擎对自由规则的先手优势会给出接近 100% 的极端值，
   // 这是真实判断但极易被误读成「某一手必胜」。此阶段给出明确提示，不篡改数字。
   function anIsOpening() { return anMoves.length <= 2; }
-  function anScoreBlack(v) {
-    if (anMoves.length % 2 === 0) return anScoreLabel(v);
-    const raw = String(v == null ? '' : v).trim();
-    if (!raw) return '';
-    const mate = /^([+-]?)M(\d+)$/i.exec(raw.replace(/\s+/g, ''));
-    if (mate) return (mate[1] === '-' ? '+M' : '-M') + mate[2];
-    const n = parseFloat(raw);
-    return isFinite(n) ? anScoreLabel(-n) : '';
-  }
-  // ===== 落子方视角（用户口径：每一手显示「下这手那一方」的胜率）=====
-  // 引擎 WINRATE/EVAL 是「轮到方（下一手）」视角；最后一手落子方与轮到方恰好相反，
-  // 故落子方视角胜率 = 1 - 引擎原始胜率，落子方视角分数 = -引擎原始分数。
-  // 例：黑1白1（2手），最后一手白 → 引擎 0.95 是轮黑胜率 → 白方胜率 1-0.95=5%。
-  // 空盘无落子方时退回引擎原始值（轮黑=黑视角），避免出现莫名其妙的数字。
-  function anMoverName() { return anMoves.length === 0 ? '黑' : (anMoves.length % 2 === 1 ? '黑' : '白'); }
-  function anMoverLabel() {
-    const n = anMoves.length;
-    return n === 0 ? '轮黑方' : ('第 ' + n + ' 手 · ' + anMoverName() + '方视角');
-  }
-  function anViewWin(w) {
-    if (w === null || w === undefined || !isFinite(Number(w))) return null;
-    const v = Math.max(0, Math.min(1, Number(w)));
-    return anMoves.length > 0 ? 1 - v : v;
-  }
-  function anViewWinText(w) {
-    const b = anViewWin(w);
-    return b === null ? '—' : Math.round(b * 100) + '%';
-  }
-  // 单点深算焦点手方视角：焦点手是「刚假设落下的那一手」，其落子方胜率 = 1 - 引擎原始win，
-  // 与真实手数奇偶无关（即使空棋盘右键分析，焦点手也是第 1 手黑）。
-  function anFocusWin(w) {
-    if (w === null || w === undefined || !isFinite(Number(w))) return null;
-    return Math.max(0, Math.min(1, 1 - Number(w)));
-  }
-  // ===== 全页统一「黑方绝对胜率」口径（用户要求：整页只看黑方，不再混用落子方/轮到方）=====
-  // 引擎 WINRATE/EVAL 一律是「当前行棋方」视角：
-  //   普通局面：走完偶数手轮黑 → 原始值就是黑方；奇数手轮白 → 取反才是黑方（anBlackWin/anScoreBlack）。
-  //   焦点局面：焦点手是假设落下的一手，引擎返回的是「焦点手对方」视角；
-  //             焦点手为白 → 对方是黑 → 原始值就是黑方；焦点手为黑 → 对方是白 → 取反是黑方。
-  // 大卡、候选圈、候选列表、扫描点、变化卡、悬停气泡全部走这组函数，数字方向永远一致。
-  function anFocusBlackWin(w, focus) {
-    if (w === null || w === undefined || !isFinite(Number(w))) return null;
-    const v = Math.max(0, Math.min(1, Number(w)));
-    return (focus && focus.color === W) ? v : 1 - v;
-  }
-  function anFocusBlackScore(v, focus) {
-    return (focus && focus.color === W) ? anScoreLabel(v) : anNegScore(v);
-  }
-  // ===== 候选/扫描数据的唯一次换算：入数据层时就把引擎「轮到方视角」换算成黑方绝对口径 =====
-  // 之后候选圈、候选列表、变化卡、悬停气泡、扫描点只做格式化显示，绝不再翻第二次。
-  // （旧实现焦点模式先在 anFocusCandsFrom 翻过一次，显示层又按手数奇偶翻第二次，
-  //   导致单点深算的焦点手胜率/分数颠倒；普通模式也容易被后续改动再翻一遍。）
-  function anRawWinToBlack(w) {
-    if (w === null || w === undefined || !isFinite(Number(w))) return null;
-    const v = Math.max(0, Math.min(1, Number(w)));
-    return anMoves.length % 2 === 0 ? v : 1 - v;
-  }
-  function anRawEvalToBlack(v) { return anScoreBlack(v); }
-  // 显示层只格式化「已换算成黑方绝对口径」的数值（0–1 / 带符号分数字符串）。
-  function anShownWinText(w) {
-    if (w === null || w === undefined || !isFinite(Number(w))) return '—';
-    return Math.round(Math.max(0, Math.min(1, Number(w))) * 100) + '%';
-  }
-  function anShownScore(v) { return anScoreLabel(v); }
-  // 把引擎在「假设焦点手已落」局面下返回的对方视角候选，合成一条焦点变化线：
-  // pv 首点＝焦点手，其后是对方应手；win 直接翻成黑方绝对胜率，分数同步到黑方口径。
-  function anFocusCandsFrom(rawCands, focus) {
-    rawCands = rawCands || [];
-    if (!focus || !rawCands.length) return rawCands;
-    const top = rawCands[0];
-    const fp = { x: focus.x, y: focus.y };
-    const pv = [fp].concat((top.pv || []).filter(p => !(p.x === fp.x && p.y === fp.y)));
-    const fw = top.win == null ? null : anFocusBlackWin(top.win, focus);
-    return [{
-      idx: 0, x: fp.x, y: fp.y, focus: true, win: fw,
-      eval: anFocusBlackScore(top.eval, focus), depth: top.depth || 0,
-      nodes: top.nodes || 0, nps: top.nps || 0, pv: pv
-    }];
-  }
   function anNegScore(raw) {
     const s = String(raw == null ? '' : raw).trim();
     if (!s) return '';
@@ -1070,28 +987,34 @@
     const n = parseFloat(s);
     return isFinite(n) ? anScoreLabel(-n) : '';
   }
-  function anViewScore(v) { return anMoves.length > 0 ? anNegScore(v) : anScoreLabel(v); }
-  // ===== 轮到方（下一手）视角：候选圈 / 扫描点 / 候选列表专用 =====
-  // 关键区别：大卡描述的是「刚下完的这一手」（落子方视角，见 anViewWin），
-  // 而候选点描述的是「轮到方如果落在这里会怎样」——它的落子方就是轮到方，
-  // 与引擎 WINRATE/EVAL 的原生视角完全一致，**不能再翻转**。
-  // 旧实现把 anViewWin 也套在候选上：黑 H8 之后轮白，白方候选点被翻成黑的 94%，
-  // 页面上就成了「白棋要走的这手胜率九十多」。
-  function anToMoveName() { return anMoves.length % 2 === 0 ? '黑' : '白'; }
-  function anToMoveOther() { return anMoves.length % 2 === 0 ? '白' : '黑'; }
-  function anCandWin(w) {
+  // 单点深算焦点手方（＝当前轮到方）视角：焦点手是假设落下的一手，
+  // 引擎返回的是对手视角，因此胜率取 1-raw、分数取反；与真实手数奇偶无关。
+  function anFocusMoverWin(w) {
     if (w === null || w === undefined || !isFinite(Number(w))) return null;
-    return Math.max(0, Math.min(1, Number(w)));
+    const v = Math.max(0, Math.min(1, Number(w)));
+    return 1 - v;
   }
-  function anCandWinText(w) {
-    const v = anCandWin(w);
-    return v === null ? '—' : Math.round(v * 100) + '%';
+  function anFocusMoverScore(v) { return anNegScore(v); }
+  // 显示层只负责格式化：输入已经是「轮到方视角」的 0–1 胜率 / 带符号分数字符串。
+  function anShownWinText(w) {
+    if (w === null || w === undefined || !isFinite(Number(w))) return '—';
+    return Math.round(Math.max(0, Math.min(1, Number(w))) * 100) + '%';
   }
-  // 候选胜率换回黑方视角只用于「扫描点」的配色（红=黑优、绿=黑劣），不用于显示数字。
-  function anCandBlackWin(w) {
-    const v = anCandWin(w);
-    if (v === null) return null;
-    return anMoves.length % 2 === 0 ? v : 1 - v;
+  function anShownScore(v) { return anScoreLabel(v); }
+  // 把引擎在「假设焦点手已落」局面下返回的对方视角候选，合成一条焦点变化线：
+  // pv 首点＝焦点手，其后是对方应手；win/eval 翻回焦点手方（轮到方）视角。
+  function anFocusCandsFrom(rawCands, focus) {
+    rawCands = rawCands || [];
+    if (!focus || !rawCands.length) return rawCands;
+    const top = rawCands[0];
+    const fp = { x: focus.x, y: focus.y };
+    const pv = [fp].concat((top.pv || []).filter(p => !(p.x === fp.x && p.y === fp.y)));
+    const fw = top.win == null ? null : anFocusMoverWin(top.win);
+    return [{
+      idx: 0, x: fp.x, y: fp.y, focus: true, win: fw,
+      eval: anFocusMoverScore(top.eval), depth: top.depth || 0,
+      nodes: top.nodes || 0, nps: top.nps || 0, pv: pv
+    }];
   }
   // 候选 **次序配色**（参考 Meter-Gomoku calc 的 ANA 调色板）：
   // 第 1 选青蓝、第 2 选绿、第 3 选黄绿，第 4 选起沿黄绿逐级变淡。
@@ -1114,7 +1037,7 @@
   // 候选圈文字：浅色半透明底上用深墨字 + 白色描边晕（与 Meter 同款），木纹底上两级都读得清。
   const AN_CAND_INK = '#0b2530';
   // 胜率→颜色：颜色本身就是好坏信号，小屏不用堆文字也能读出强弱。
-  // 遵循站内红涨绿跌约定：偏红=黑方优势，偏绿=黑方劣势，近灰蓝=均势。
+  // 遵循站内红涨绿跌约定：偏红=轮到方优势，偏绿=轮到方劣势，近灰蓝=均势。
   // 色相固定在红/绿两侧，只让饱和度随「偏离 50% 的程度」增大，
   // 避免 HSL 从灰蓝线性插值到红色时穿过绿黄区间造成误读。
   function anHeatColor(bw) {
@@ -1163,11 +1086,12 @@
     return moves;
   }
 
-  // 扫描点入数据层时统一换算成黑方绝对胜率（与候选/大卡同口径）。
+  // 扫描点保持引擎原始的「轮到方视角」（每个点＝轮到方下在这里后的胜率），不做黑白换算。
   function anNormalizeScanPoints(points) {
     return (points || []).map(p => ({
       x: p.x, y: p.y, depth: p.depth || 0,
-      win: anRawWinToBlack(p.win)
+      win: (p.win === null || p.win === undefined || !isFinite(Number(p.win)))
+        ? null : Math.max(0, Math.min(1, Number(p.win)))
     }));
   }
 
@@ -1193,7 +1117,7 @@
     if (anMode === 'scan' && anScanPoints.length) {
       for (const p of anScanPoints) {
         const x = px(p.x), y = py(p.y);
-        // 扫描点数字与配色统一黑方绝对胜率（红=黑优），和大卡同口径。
+        // 扫描点数字与配色统一为轮到方胜率（红=轮到方优），和大卡同口径。
         const pctLabel = anShownWinText(p.win);
         const heat = anHeatColor(p.win);
         ctx.beginPath(); ctx.arc(x, y, R * .86, 0, Math.PI * 2);
@@ -1221,7 +1145,7 @@
         if (drawnPts.has(ptKey)) return; // 同点去重，避免圈圈相压
         drawnPts.add(ptKey);
         const x = px(p0.x), y = py(p0.y);
-        // 候选圈数字统一黑方绝对胜率（与大卡同口径）；颜色只表示次序（见 AN_CAND_PALETTE）。
+        // 候选圈数字统一为轮到方胜率（与大卡同口径）；颜色只表示次序（见 AN_CAND_PALETTE）。
         const pctTxt = anShownWinText(c.win);
         const pal = anCandPalette(i);
         // 手机屏幕小：候选圈只显示胜率一个数字；桌面端保留「胜率 + 评分」两行。
@@ -1245,7 +1169,7 @@
         ctx.fillStyle = AN_CAND_INK;
         ctx.fillText(pctTxt, x, compact ? y : y - cell * .04);
         if (!compact) {
-          // 第二行：评分也统一黑方口径，与胜率同向（黑优为正）。
+          // 第二行：评分同样为轮到方口径，与胜率同向（轮到方优为正）。
           const scoreTxt = anShownScore(c.eval);
           if (scoreTxt) {
             ctx.font = '700 ' + Math.max(7, cell * .16) + 'px system-ui';
@@ -1349,33 +1273,34 @@
     const analyzeBtn = $('#an-analyze'), stopBtn = $('#an-stop');
     if (analyzeBtn) analyzeBtn.disabled = anRunning;
     if (stopBtn) stopBtn.disabled = !anRunning;
-    // 评估卡：一律用「落子方视角」——显示最后一手那一方的胜率（用户口径）。
+    // 评估卡：统一显示「轮到方（当前行棋方）」胜率——轮到白就显示白方胜率（用户口径）。
     const inFocus = !!anFocus;
-    // 全页统一黑方绝对胜率：普通局面引擎原始 win 是轮到方视角，用 anBlackWin 翻成黑方；
-    // 焦点局面焦点手方视角再按焦点手颜色翻成黑方。两处都与候选圈同口径，不再互补打架。
-    const vWin = anStats ? (inFocus ? anFocusBlackWin(anStats.win, anFocus) : anBlackWin(anStats.win)) : null;
+    const mName = anToMoveName(), otherName = anToMoveOther();
+    // 普通局面引擎原始 win 就是轮到方视角；焦点模式引擎返回的是对手视角，翻回焦点手方（＝轮到方）。
+    const rawWin = anStats ? (inFocus ? anFocusMoverWin(anStats.win) : Number(anStats.win)) : null;
+    const vWin = (rawWin === null || rawWin === undefined || !isFinite(rawWin)) ? null : Math.max(0, Math.min(1, rawWin));
     const showWin = vWin === null ? 0.5 : vWin;
     const pct = Math.round(showWin * 100);
-    const mName = '黑', otherName = '白';
+    const titleEl = $('#an-eval-title'); if (titleEl) titleEl.textContent = mName + '方胜率';
     const big = $('#an-eval-big'); if (big) big.textContent = (vWin === null ? '—' : pct + '%');
     // 开局极端胜率：绝不藏数字（用户最恨「胜率变 —」），而是把「先手趋势、非实战胜率」
     // 做成醒目常驻标注——标题栏直接标明、大数字挂角标、副标题给完整解释，三重提醒。
     const opening = anIsOpening() && vWin !== null;
     const sideLabel = $('#an-eval-side');
     if (sideLabel) {
-      // 头部明确写「黑方绝对胜率」——整页只有一个口径，不再出现「落子方视角/轮到方视角」两套数字。
+      // 头部明确写「轮到白方 / 轮到黑方」，与标题的「白方胜率 / 黑方胜率」一致。
       // 单点深算时补充坐标，强调这是假设手、不进棋谱。
       sideLabel.textContent = inFocus
-        ? ('黑方胜率 · 单点深算 ' + G.coord(anFocus.x, anFocus.y))
-        : (opening ? '先手趋势 · ' : '') + '黑方绝对胜率';
+        ? (mName + '方胜率 · 单点深算 ' + G.coord(anFocus.x, anFocus.y))
+        : (opening ? '先手趋势 · ' : '') + '轮到' + mName + '方';
       sideLabel.classList.toggle('is-opening', opening && !inFocus);
     }
     if (big) big.classList.toggle('is-opening', opening);
     const sub = $('#an-eval-sub');
     if (sub) {
-      // 副标题固定黑方口径：黑 X% · 白 Y%，全页（含候选圈）都按这一个方向读。
+      // 副标题先写轮到方：轮白 → 白 X% · 黑 Y%，全页（含候选圈）都按这一个方向读。
       sub.textContent = vWin === null ? '等待引擎胜率'
-        : ('黑 ' + pct + '% · 白 ' + (100 - pct) + '%'
+        : (mName + ' ' + pct + '% · ' + otherName + ' ' + (100 - pct) + '%'
           + (inFocus ? '｜假设落子，不进棋谱' : (opening ? '｜开局先手趋势，非真实胜负概率' : '')));
       sub.classList.toggle('is-opening', opening && !inFocus);
     }
@@ -1386,9 +1311,9 @@
     const nps = $('#an-eval-nps'); if (nps) nps.textContent = anStats && anStats.nps ? anStats.nps.toLocaleString() : '—';
     const score = $('#an-eval-score');
     if (score) {
-      // 分数与胜率同为黑方口径：普通局面用 anScoreBlack 翻成黑方，焦点局面按焦点手颜色翻成黑方。
-      const sc = anStats && anStats.eval ? (inFocus ? anFocusBlackScore(anStats.eval, anFocus) : anScoreBlack(anStats.eval)) : '';
-      score.textContent = sc ? '黑方分数 ' + sc : '分数 —';
+      // 分数与胜率同为轮到方口径：普通局面原样显示，焦点局面取反回焦点手方。
+      const sc = anStats && anStats.eval ? (inFocus ? anFocusMoverScore(anStats.eval) : anShownScore(anStats.eval)) : '';
+      score.textContent = sc ? (mName + '方分数 ' + sc) : '分数 —';
     }
     // 候选列表
     renderAnCandidates();
@@ -1397,18 +1322,16 @@
   }
   function renderAnCandidates() {
     const box = $('#an-candidates'); if (!box) return;
-    // 标题动态写清「这是谁的胜率」，避免用户把轮到方的低胜率读成对方的数字
+    // 标题动态写清「轮到方胜率」：轮到白时整列都是白方下这一手的胜率
     const meta = $('#an-cand-meta');
     if (meta) meta.textContent = anFocus
-      ? ('黑方胜率 · 单点深算 ' + G.coord(anFocus.x, anFocus.y) + ' · 算力集中这一条线（假设落子，不进棋谱）')
-      : ('黑方绝对胜率 · 点选候选可在棋盘查看变化');
+      ? (anToMoveName() + '方胜率 · 单点深算 ' + G.coord(anFocus.x, anFocus.y) + ' · 算力集中这一条线（假设落子，不进棋谱）')
+      : ('轮到方胜率 · 点选候选可在棋盘查看变化');
     if (anMode === 'scan' && anScanPoints.length) {
-      // 扫描点：数值统一显示黑方绝对胜率，但排序仍按「轮到方最优」在前
-      // （轮黑=黑胜率从高到低；轮白=黑胜率从低到高，也就是白方最优点排第 1，
-      //   否则白棋局面会把白方最差的点排成 1 号，看起来像「推荐最差的一手」）。
+      // 扫描点数值本身就是轮到方胜率，按胜率从高到低排（轮到方最优在前）。
       const moverScore = p => {
         if (p.win === null || p.win === undefined || !isFinite(Number(p.win))) return -1;
-        return anMoves.length % 2 === 0 ? Number(p.win) : 1 - Number(p.win);
+        return Number(p.win);
       };
       const sorted = anScanPoints.slice().sort((a, b) => moverScore(b) - moverScore(a)).slice(0, 8);
       box.innerHTML = sorted.map((p, i) => '<button class="an-route-row' + (i === 0 ? ' is-sel' : '') + '" data-x="' + p.x + '" data-y="' + p.y + '"><span class="an-route-rank">' + (i + 1) + '</span><span class="an-route-moves"><span class="an-route-mv">' + G.coord(p.x, p.y) + '</span></span><span class="an-route-ev">' + anShownWinText(p.win) + '</span></button>').join('');
@@ -1416,7 +1339,7 @@
       box.innerHTML = anCands.slice(0, anCandCount()).map((c, i) => {
         if (!c.pv || !c.pv[0]) return '';
         const moves = c.pv.slice(0, 12).map(p => '<span class="an-route-mv">' + G.coord(p.x, p.y) + '</span>').join('');
-        // 候选胜率与分数统一黑方绝对胜率，与大卡同口径（候选圈/列表/变化卡三处一致）。
+        // 候选胜率与分数统一为轮到方视角，与大卡同口径（候选圈/列表/变化卡三处一致）。
         const pct = anShownWinText(c.win);
         const sc = anShownScore(c.eval);
         // 序号圆点用与棋盘候选圈完全相同的次序颜色（青蓝→绿→黄绿→渐淡），两边对得上号
@@ -1442,7 +1365,7 @@
     const idx = anHoverCand >= 0 ? anHoverCand : anSelCand;
     const sel = anCands[idx];
     if (sel && sel.pv && sel.pv.length) {
-      // 选中变化：胜率统一黑方绝对胜率，标签写清口径
+      // 选中变化：胜率统一为轮到方视角，标签写清哪一方
       const tag = sel.focus ? ('单点深算 ' + G.coord(sel.x, sel.y))
         : (anHoverCand >= 0 ? '悬停预览' : ('第 ' + (idx + 1) + ' 候选'));
       const max = Math.min(sel.pv.length, 19);
@@ -1450,7 +1373,7 @@
       const revealN = hovering ? Math.min(anHoverStep, max) : max; // 非悬停（锁定候选）时整条都算已显示
       const stepTxt = (hovering && sel.pv.length > 1)
         ? ' · 滚轮展开 ' + revealN + '/' + max + ' 手' : '';
-      $('#an-pv-meta').textContent = tag + ' · 黑方 ' + anShownWinText(sel.win) + ' · ' + (sel.depth || 0) + ' 层' + stepTxt;
+      $('#an-pv-meta').textContent = tag + ' · ' + anToMoveName() + '方 ' + anShownWinText(sel.win) + ' · ' + (sel.depth || 0) + ' 层' + stepTxt;
       box.innerHTML = sel.pv.map((p, i) => {
         if (i >= 19) return '';
         const cls = 'an-pv-step' + (i === 0 ? ' is-first' : '') + (i < revealN ? ' is-shown' : '');
@@ -1935,14 +1858,16 @@
     // analyze-frame / analyze-done
     anStats = m.stats || anStats;
     const rawCands = m.candidates || [];
+    // 普通模式：引擎原始候选就是「轮到方视角」，原样保留（win 归一到 0–1，eval 统一格式化），不换算成黑方。
     // 单点深算（「只分析此点」）：引擎收到的是「假设焦点手已落」的局面，返回的候选是
     // 对方应手、win/eval 是对方视角。这里合成一条焦点变化线并把胜率/分数翻回焦点手方
     // （＝轮到方）视角，伪装成一条候选，从而复用候选圈/悬停/滚轮/变化卡的全部逻辑。
     anCands = (anMode === 'focus')
       ? anFocusCandsFrom(rawCands, anFocus)
       : rawCands.map(c => Object.assign({}, c, {
-          win: anRawWinToBlack(c.win),
-          eval: anRawEvalToBlack(c.eval)
+          win: (c.win === null || c.win === undefined || !isFinite(Number(c.win)))
+            ? null : Math.max(0, Math.min(1, Number(c.win))),
+          eval: anShownScore(c.eval)
         }));
     const isDone = m.evt === 'analyze-done';
     if (isDone) {
@@ -9887,7 +9812,7 @@
   // 也能在浏览器端补写 COOP/COEP/CORP，保住 Rapfi 多线程所需的隔离环境。
   // 当前 server.js 已注入这些头，因此这里失败也不影响现有功能。
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js?v=2').catch(function () {});
+    navigator.serviceWorker.register('sw.js?v=3').catch(function () {});
   }
   // 在线状态心跳与本地时效刷新（资源点治理：心跳 5s→8s，本地 UI 刷新保持 5s 不消耗云调用）
   setInterval(heartbeat, 8000);

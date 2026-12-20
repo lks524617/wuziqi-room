@@ -29,20 +29,18 @@ function grab(name) {
   }
   return app.slice(start, i);
 }
-const funSrc = ['anScoreLabel', 'anCandWin', 'anCandWinText', 'anCandBlackWin',
-  'anViewWin', 'anViewWinText', 'anMoverName'].map(grab).join('\n');
+const funSrc = ['anScoreLabel', 'anNegScore', 'anShownWinText', 'anShownScore', 'anToMoveName'].map(grab).join('\n');
 
-// 用真实的 app.js 显示函数，在「已落 N 手」的上下文里算显示值
+// 用真实的 app.js 显示函数，在「已落 N 手」的上下文里算显示值（统一轮到方视角）
 function display(moveCount) {
   const sandbox = { anMoves: new Array(moveCount).fill({}), Math, isFinite, String, parseFloat, RegExp };
   vm.createContext(sandbox);
   vm.runInContext(funSrc, sandbox);
   return {
-    candText: w => vm.runInContext('anCandWinText(' + JSON.stringify(w) + ')', sandbox),
-    candVal: w => vm.runInContext('anCandWin(' + JSON.stringify(w) + ')', sandbox),
-    oldText: w => vm.runInContext('anViewWinText(' + JSON.stringify(w) + ')', sandbox),
-    cardText: w => vm.runInContext('anViewWinText(' + JSON.stringify(w) + ')', sandbox),
-    mover: () => sandbox.anMoverName()
+    candText: w => vm.runInContext('anShownWinText(' + JSON.stringify(w) + ')', sandbox),
+    cardText: w => vm.runInContext('anShownWinText(' + JSON.stringify(w) + ')', sandbox),
+    oldBlackText: w => vm.runInContext('anShownWinText(' + JSON.stringify(1 - w) + ')', sandbox),
+    mover: () => sandbox.anToMoveName()
   };
 }
 function pct(txt) { return parseFloat(String(txt).replace('%', '')); }
@@ -111,13 +109,14 @@ function stdoutBody() {
       const c1 = (f.candidates || [])[0];
       check('引擎主候选胜率 < 20%（白方劣）', c1 && c1.win < 0.2, 'win=' + (c1 && c1.win));
       const shownTxt = d.candText(c1.win);
-      check('★候选圈显示 = 引擎原始值（个位数），不是 90 多',
+      check('★轮白：候选圈显示 = 引擎原始值（白方胜率，个位数），不是 90 多',
         pct(shownTxt) < 20, shownTxt + ' (win=' + c1.win + ')');
-      check('★旧实现在同一数据上会显示 90 多（复现用户报的 bug）',
-        pct(d.oldText(c1.win)) > 80, d.oldText(c1.win));
+      check('★旧黑方绝对口径会显示 90 多（正是用户要求换掉的黑方胜率）',
+        pct(d.oldBlackText(c1.win)) > 80, d.oldBlackText(c1.win));
       check('显示值与引擎值相差 ≤ 1 个百分点',
         Math.abs(pct(shownTxt) - Math.round(c1.win * 100)) <= 1, shownTxt + ' vs ' + c1.win);
-      check('候选配色取黑方胜率（黑优=红）', d.candVal(c1.win) < 0.2);
+      check('大卡与候选同口径（都是轮到白方胜率）', d.cardText(c1.win) === shownTxt);
+      check('轮到方判定：1 手=白', d.mover() === '白', d.mover());
     }
   }
 
@@ -128,11 +127,10 @@ function stdoutBody() {
     else {
       const d = display(2);
       const c1 = (f.candidates || [])[0];
-      check('引擎主候选胜率 > 80%（黑方大优）', c1 && c1.win > 0.8, 'win=' + (c1 && c1.win));
+      check('引擎主候选胜率 > 80%（轮黑，黑方大优）', c1 && c1.win > 0.8, 'win=' + (c1 && c1.win));
       check('★候选圈显示 90 多（轮到黑，黑方候选，正确）', pct(d.candText(c1.win)) > 80, d.candText(c1.win));
-      check('大卡（上一手白）显示个位数，与候选不同口径但各自都标了视角',
-        pct(d.cardText(c1.win)) < 20, d.cardText(c1.win));
-      check('落子方判定：2 手=白', d.mover() === '白', d.mover());
+      check('大卡同为轮到黑方视角，与候选一致', pct(d.cardText(c1.win)) > 80, d.cardText(c1.win));
+      check('轮到方判定：2 手=黑', d.mover() === '黑', d.mover());
     }
   }
 
