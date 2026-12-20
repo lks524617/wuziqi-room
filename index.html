@@ -14,8 +14,8 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23dcb37b'/%3E%3Ccircle cx='32' cy='32' r='18' fill='%231b1b1b'/%3E%3C/svg%3E">
 <!-- 首屏资源走 jsDelivr 镜像：GitHub Pages 原域在国内常 20s+ 超时，导致标签狂转、棋盘空白。
      jsDelivr 带 cross-origin-resource-policy:cross-origin，COEP 页面可用；?v= 递增触发回源。 -->
-<link rel="stylesheet" href="styles.css?v=91">
-<link rel="stylesheet" href="mobile.css?v=60">
+<link rel="stylesheet" href="styles.css?v=92">
+<link rel="stylesheet" href="mobile.css?v=61">
 <script>
 /* 首屏就定好端侧：app.js 要等脚本下载完才切 is-mobile，
    中间会先按桌面米色样式画一帧再跳成手机深色版（闪屏）。
@@ -746,11 +746,16 @@
           <div class="an-modal-head"><h2 id="an-settings-title">引擎设置</h2><button class="an-modal-x" type="button" data-an-close="1" aria-label="关闭设置">×</button></div>
           <div class="an-modal-body">
             <div class="an-set-group">搜索与引擎</div>
-            <div class="an-set-row"><div class="an-set-label"><b>规则</b><span>禁手与连珠规则，切换后重新分析</span></div><select id="an-rule"></select></div>
+            <div class="an-set-row"><div class="an-set-label"><b>规则</b><span>无禁手 / 有禁手 / 六不胜，切换后重新分析</span></div>
+              <select id="an-rule" aria-label="规则">
+                <option value="freestyle" data-desc="双方长连算胜，无禁手限制">无禁手</option>
+                <option value="forbidden" data-desc="黑方三三、四四、长连禁手">有禁手</option>
+                <option value="standard" data-desc="双方恰好五连才胜，六连不算胜">六不胜</option>
+              </select></div>
             <div class="an-set-row"><div class="an-set-label"><b>计算线程</b><span>多线程并行，受设备自检上限约束</span></div><span class="time-input"><input type="number" id="an-threads" min="1" max="1" step="1" value="1"><span>线程</span></span></div>
             <div class="an-set-row"><div class="an-set-label"><b>哈希表</b><span>置换表越大，重复计算越少</span></div><span class="time-input"><input type="number" id="an-hash" min="128" max="512" step="128" value="256"><span>MB</span></span></div>
-            <div class="an-set-row"><div class="an-set-label"><b>选点范围</b><span>引擎候选点筛选的谨慎程度</span></div><select id="an-caution"><option value="5">标准（5）</option><option value="3">谨慎（3）</option></select></div>
-            <div class="an-set-row"><div class="an-set-label"><b>节点上限</b><span>0 表示不限；设上限可省电降温</span></div><select id="an-nodes"><option value="0">不限</option><option value="10000000">1000 万</option><option value="50000000">5000 万</option><option value="200000000">2 亿</option></select></div>
+            <div class="an-set-row"><div class="an-set-label"><b>选点范围</b><span>引擎候选点筛选的谨慎程度</span></div><select id="an-caution" aria-label="选点范围"><option value="5" data-desc="常规候选筛选，兼顾速度与覆盖">标准（5）</option><option value="3" data-desc="更保守，保留更多候选点">谨慎（3）</option></select></div>
+            <div class="an-set-row"><div class="an-set-label"><b>节点上限</b><span>0 表示不限；设上限可省电降温</span></div><select id="an-nodes" aria-label="节点上限"><option value="0" data-desc="持续搜索，不设节点上限">不限</option><option value="10000000" data-desc="约 1000 万节点后停止">1000 万</option><option value="50000000" data-desc="约 5000 万节点后停止">5000 万</option><option value="200000000" data-desc="约 2 亿节点后停止">2 亿</option></select></div>
             <div class="an-set-group">分析显示</div>
             <div class="an-set-row"><div class="an-set-label"><b>分析点数</b><span>棋盘候选圈与路线条数（1–20）</span></div><span class="time-input"><input type="number" id="an-count" min="1" max="20" step="1" value="6"><span>点</span></span></div>
             <div class="an-set-row"><div class="an-set-label"><b>扫描标记格式</b><span>扫描点里显示胜率或评分</span></div><span class="an-seg"><button type="button" data-an-fmt="win">胜率</button><button type="button" data-an-fmt="score">评分</button></span></div>
@@ -881,7 +886,7 @@
 <script src="peerjs.min.js?v=1"></script>
 <script src="peer-cloud.js?v=1"></script>
 <script src="renju-forbidden.js?v=1"></script>
-<script src="gomoku.js?v=30"></script>
+<script src="gomoku.js?v=31"></script>
 <script src="openings-data.js?v=2"></script>
 <!-- puzzles-data.js（约 1.9MB）由 app.js 在首次进入解题页时按需加载 -->
 <script src="ai-opening.js?v=7"></script>
@@ -893,15 +898,15 @@
 <!-- app.js 多源异步加载：GitHub Pages 在国内拉 600KB 大文件常卡几分钟（整页同步脚本阻塞解析会白屏）。
      改为并发超时竞速 jsDelivr 固定 commit 镜像，失败自动回退 Pages；加载成功后立即执行，不阻塞首屏渲染。 -->
 <script>
-window.QJ_APP_VERSION = '278';
+window.QJ_APP_VERSION = '279';
 (function () {
-  var sha = 'a1498ca90275a27953eb66876d68ed957b883402';
+  var sha = '5c4c4221be785ac227c228bb2359a3abb103db26';
   var cb = Date.now();
   var srcs = [
     'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@' + sha + '/app.js',
     'https://fastly.jsdelivr.net/gh/lks524617/wuziqi-room@' + sha + '/app.js',
     'https://gcore.jsdelivr.net/gh/lks524617/wuziqi-room@' + sha + '/app.js',
-    './app.js?v=278&cb=' + cb
+    './app.js?v=279&cb=' + cb
   ];
   var i = 0, done = false;
   function next() {
@@ -927,7 +932,7 @@ window.QJ_APP_VERSION = '278';
     }).then(function (code) {
       clearTimeout(timer);
       if (done) return;
-      if (code.indexOf("QJ_BUILD = '20261220-2005'") < 0) throw new Error('脚本版本不符');
+      if (code.indexOf("QJ_BUILD = '20261220-2018'") < 0) throw new Error('脚本版本不符');
       done = true;
       window.__QJ_APP_LOADED = true;
       try { (0, eval)(code + '\n//# sourceURL=' + url); }
@@ -958,7 +963,7 @@ window.QJ_APP_VERSION = '278';
 /* 构建号自检：页面若跑的是旧缓存（HTML/JS 未更新），自动刷新一次拿到新版本。
    三处必须一致：本脚本 BUILD、app.js 的 QJ_BUILD、version.json 的 build。 */
 (function () {
-  var BUILD = '20261220-2005';
+  var BUILD = '20261220-2018';
   var KEY = 'qj_build_reload';
   // 全局强制更新入口：任何页面都能调用。刷新前把已分析好的洞察结果落盘，
   // 结果缓存跨构建号有效（键里只有评级协议+设置+棋谱，不含 BUILD），刷新后秒开恢复。
