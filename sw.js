@@ -12,7 +12,7 @@
  */
 'use strict';
 
-var SW_VERSION = 'wzq-cache-20261220-2155a';
+var SW_VERSION = 'wzq-cache-20261220-2155b';
 var CACHE = 'wzq-static-' + SW_VERSION;
 var MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/';
 
@@ -273,14 +273,19 @@ self.addEventListener('fetch', function (e) {
   // 回源并发下载一遍（旧实现即使命中也在后台同时发十几个网络请求，白占带宽拖慢启动）。
   if (isCacheable(url)) {
     var cacheKey = staticCacheKey(url);
+    // 缓存命中也要补 CORP：跨源隔离（COEP require-corp）页面里用 new Worker() 加载
+    // 同源脚本时，Chrome 同样要求响应带 Cross-Origin-Resource-Policy；GitHub Pages
+    // 原域不返回这个头，若直接 return hit 会让 library-worker / 检索 worker 被
+    // ERR_BLOCKED_BY_RESPONSE(coep-frame-resource-needs-coep-header) 拦掉。
     e.respondWith(caches.open(CACHE).then(function (c) { return c.match(cacheKey); }).then(function (hit) {
-      if (hit) return hit;
+      if (hit) return withIsolation(hit, false);
       return caches.match(cacheKey).then(function (oldHit) {
-        if (oldHit) return oldHit;
+        if (oldHit) return withIsolation(oldHit, false);
         return fetchWithMirror(url.href, 5000).then(function (r) {
           if (r && r.ok) {
             var copy = r.clone();
             caches.open(CACHE).then(function (c) { c.put(cacheKey, copy); }).catch(function () {});
+            return withIsolation(r, false);
           }
           return r;
         }).catch(function () { return Response.error(); });
