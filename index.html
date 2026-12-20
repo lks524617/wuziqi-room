@@ -14,8 +14,8 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23dcb37b'/%3E%3Ccircle cx='32' cy='32' r='18' fill='%231b1b1b'/%3E%3C/svg%3E">
 <!-- 首屏资源走 jsDelivr 镜像：GitHub Pages 原域在国内常 20s+ 超时，导致标签狂转、棋盘空白。
      jsDelivr 带 cross-origin-resource-policy:cross-origin，COEP 页面可用；?v= 递增触发回源。 -->
-<link rel="stylesheet" href="styles.css?v=90">
-<link rel="stylesheet" href="mobile.css?v=59">
+<link rel="stylesheet" href="styles.css?v=91">
+<link rel="stylesheet" href="mobile.css?v=60">
 <script>
 /* 首屏就定好端侧：app.js 要等脚本下载完才切 is-mobile，
    中间会先按桌面米色样式画一帧再跳成手机深色版（闪屏）。
@@ -573,6 +573,9 @@
 
       <div class="an-board-shell">
         <div class="an-board-frame"><canvas id="analysis-board" role="img" aria-label="拆棋分析棋盘：点击落子、悬停看变化、右键出菜单"></canvas></div>
+        <div class="an-boot-mask hidden" id="an-boot-mask" role="status" aria-live="polite">
+          <div class="an-boot-card"><i class="an-boot-spin"></i><span id="an-boot-text">正在加载引擎…</span></div>
+        </div>
         <div class="an-board-foot">
           <div class="an-board-tip" id="an-board-tip">点击落子 · 悬停候选看后续变化，滚轮逐步展开 · 右键/长按菜单 · 圈内数字=轮到方胜率</div>
           <div class="board-pref-bar" data-pref-host></div>
@@ -890,14 +893,15 @@
 <!-- app.js 多源异步加载：GitHub Pages 在国内拉 600KB 大文件常卡几分钟（整页同步脚本阻塞解析会白屏）。
      改为并发超时竞速 jsDelivr 固定 commit 镜像，失败自动回退 Pages；加载成功后立即执行，不阻塞首屏渲染。 -->
 <script>
-window.QJ_APP_VERSION = '276';
+window.QJ_APP_VERSION = '277';
 (function () {
-  var sha = 'bfc092ac70d30c0c7e63683453e8148cf3cb0d06';
+  var sha = '4833f804777d02965a8136e2e69f40958e75b8cb';
+  var cb = Date.now();
   var srcs = [
     'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@' + sha + '/app.js',
     'https://fastly.jsdelivr.net/gh/lks524617/wuziqi-room@' + sha + '/app.js',
     'https://gcore.jsdelivr.net/gh/lks524617/wuziqi-room@' + sha + '/app.js',
-    './app.js?v=276'
+    './app.js?v=277&cb=' + cb
   ];
   var i = 0, done = false;
   function next() {
@@ -923,6 +927,7 @@ window.QJ_APP_VERSION = '276';
     }).then(function (code) {
       clearTimeout(timer);
       if (done) return;
+      if (code.indexOf("QJ_BUILD = '20261220-1945'") < 0) throw new Error('脚本版本不符');
       done = true;
       window.__QJ_APP_LOADED = true;
       try { (0, eval)(code + '\n//# sourceURL=' + url); }
@@ -953,7 +958,7 @@ window.QJ_APP_VERSION = '276';
 /* 构建号自检：页面若跑的是旧缓存（HTML/JS 未更新），自动刷新一次拿到新版本。
    三处必须一致：本脚本 BUILD、app.js 的 QJ_BUILD、version.json 的 build。 */
 (function () {
-  var BUILD = '20261220-1830';
+  var BUILD = '20261220-1945';
   var KEY = 'qj_build_reload';
   // 全局强制更新入口：任何页面都能调用。刷新前把已分析好的洞察结果落盘，
   // 结果缓存跨构建号有效（键里只有评级协议+设置+棋谱，不含 BUILD），刷新后秒开恢复。
