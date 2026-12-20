@@ -4,7 +4,7 @@
  * 与桌面复盘器相互独立：这里使用自己的消息协议与结果结构。
  */
 
-var QJ_WORKER_VERSION = 76;
+var QJ_WORKER_VERSION = 78;
 
 // Emscripten pthread 子工作线程会以 name="em-pthread" 加载本脚本。
 // 此时只需加载引擎脚本，其末尾的 `isPthread && Rapfi()` 会自动接管线程，
@@ -567,18 +567,65 @@ function applyLimits(opts) {
   }
 }
 
+// 引擎内核脚本只有 ~50KB，但 GitHub Pages 原域在国内经常 10~30 秒无响应甚至 503；
+// 旧实现用 importScripts 裸拉原域，既没有超时也没有 CDN 回退，表现为一直卡在
+// 「已从本机读取缓存（NNUE 权重），正在启动引擎…」。这里改成带超时的多源 fetch，
+// 拿到源码后 eval（Worker 本身是 Blob URL，引擎的 pthread 子线程由外层引导脚本接管，
+// 不依赖 importScripts 的脚本 URL）。
+function engineScriptCandidates() {
+  var list = [];
+  try {
+    var u = new URL(engineDir());
+    var m = /^([^.]+)\.github\.io$/i.exec(u.hostname || '');
+    var parts = (u.pathname || '').split('/').filter(Boolean);
+    if (m && parts.length) {
+      var base = 'https://cdn.jsdelivr.net/gh/' + m[1] + '/' + parts[0] + '@main/engine/' + ENGINE_SCRIPT;
+      list.push(base);
+      list.push(base.replace('//cdn.jsdelivr.net/', '//fastly.jsdelivr.net/'));
+      list.push(base.replace('//cdn.jsdelivr.net/', '//gcore.jsdelivr.net/'));
+    }
+  } catch (e) {}
+  list.push(assetUrl(ENGINE_SCRIPT));
+  return list.filter(function (u, i, a) { return u && a.indexOf(u) === i; });
+}
+function loadEngineScript() {
+  var urls = engineScriptCandidates();
+  self.postMessage({ evt: 'boot-status', message: '正在加载引擎内核…' });
+  var i = 0;
+  function tryNext() {
+    if (i >= urls.length) return Promise.reject(new Error('所有下载源均失败'));
+    var url = urls[i++];
+    var ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+    var timer = 0;
+    var to = new Promise(function (_, reject) {
+      timer = setTimeout(function () {
+        try { ctl && ctl.abort(); } catch (e) {}
+        reject(new Error('请求超时'));
+      }, 7000);
+    });
+    var req = fetch(url, { cache: 'no-store', signal: ctl ? ctl.signal : undefined }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.text();
+    });
+    return Promise.race([req, to]).then(function (src) {
+      clearTimeout(timer);
+      if (!src || src.indexOf('var Rapfi') < 0) throw new Error('响应不是引擎脚本');
+      (0, eval)(src);
+    }).catch(function () {
+      clearTimeout(timer);
+      return tryNext();
+    });
+  }
+  return tryNext();
+}
+
 async function boot(bootOpts) {
   if (booted || bootFail) return;
   bootOpts = bootOpts || {};
   // 按主线程传入的设备自检结果选择引擎：multi 需要跨源隔离，否则强制 single。
   chooseEngine(!!bootOpts.multi);
-  var dir = engineDir();
   try {
-    // 真实 Worker URL 下 self.location.href 就是 insight-worker.js?sharecode=...，
-    // 引擎脚本闭包内 _scriptName=self.location.href 会派生 em-pthread 子线程，
-    // 子线程加载 insight-worker.js 并走文件顶部的 em-pthread 分支 importScripts 引擎 JS。
-    // 外部改 _scriptName 改不到闭包变量（旧实现无效），故不再手动设置。
-    importScripts(assetUrl(ENGINE_SCRIPT));
+    await loadEngineScript();
   } catch (e) {
     bootFail = true;
     self.postMessage({ evt: 'bootfail', message: '引擎脚本加载失败：' + (e && e.message || e) });

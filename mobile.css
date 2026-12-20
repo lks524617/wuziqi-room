@@ -1387,3 +1387,12 @@ html.is-mobile #view-analysis .an-setting-note{border-color:var(--an-line-2); ba
 html.is-mobile #view-analysis .an-modal-foot{border-top-color:var(--an-line-2); background:#141c21}
 html.is-mobile #view-analysis .an-btn-ghost{border-color:var(--an-line); background:#1f2a31; color:var(--an-sub)}
 html.is-mobile #view-analysis .an-btn-primary{border-color:var(--an-accent); background:var(--an-accent); color:#1a1206}
+
+/* v277 引擎启动遮罩（深墨金） */
+html.is-mobile #view-analysis .an-board-shell{position:relative}
+html.is-mobile #view-analysis .an-boot-mask{position:absolute;inset:0;z-index:8;display:flex;align-items:center;justify-content:center;
+  background:rgba(12,18,22,.72);backdrop-filter:blur(2px);border-radius:11px;padding:14px;text-align:center}
+html.is-mobile #view-analysis .an-boot-mask.hidden{display:none}
+html.is-mobile #view-analysis .an-boot-card{display:flex;align-items:center;gap:9px;max-width:92%;padding:10px 15px;border-radius:999px;
+  background:#1d252b;border:1px solid rgba(227,178,106,.35);box-shadow:0 8px 22px -12px rgba(0,0,0,.8);color:#f2d9ac;font-size:12.5px;font-weight:600;line-height:1.45}
+html.is-mobile #view-analysis .an-boot-spin{flex:0 0 auto;width:14px;height:14px;border-radius:50%;border:2px solid rgba(227,178,106,.25);border-top-color:#e3b26a;animation:qjSpin .8s linear infinite}

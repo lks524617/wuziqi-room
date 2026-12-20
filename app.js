@@ -7,7 +7,7 @@
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261220-1830';
+  const QJ_BUILD = '20261220-1945';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -1802,13 +1802,26 @@
     anToken = ++insightToken;
   }
 
+  function anSetBootMask(show, text) {
+    const m = $('#an-boot-mask');
+    if (!m) return;
+    if (show) {
+      m.classList.remove('hidden');
+      const t = $('#an-boot-text');
+      if (t && text) t.textContent = text;
+    } else {
+      m.classList.add('hidden');
+    }
+  }
   function anEnsureEngineThen(cb) {
     anDiag('ensure: booted=' + !!insightBooted + ' worker=' + !!insightWorker + ' failed=' + !!insightBootFailed);
     if (insightBooted) { cb(); return; }
     anPendingStart = cb;
     if (!insightWorker) insightEnsureWorker();
     else if (insightBootFailed) rebuildInsightWorker('拆棋分析重新加载引擎');
-    $('#analysis-status').textContent = insightBootFailed ? '引擎加载失败，正在重试…' : '首次使用正在加载引擎权重（约 38MB），就绪后自动开始…';
+    const msg = insightBootFailed ? '引擎加载失败，正在重试…' : '正在加载引擎，就绪后自动开始…';
+    $('#analysis-status').textContent = msg;
+    anSetBootMask(true, msg);
   }
   let anPendingStart = null;
 
@@ -2200,7 +2213,9 @@
       // 不可重试的失败（如资产下载失败）才清掉并显示错误。
       const retryable = /装载失败|脚本加载失败/.test(m.message || '') || (insightAllowRealWorker && insightBootMulti);
       const st = $('#analysis-status');
-      if (st) st.textContent = (retryable && anPendingStart) ? '引擎加载失败，正在重试…' : ('引擎加载失败：' + (m.message || ''));
+      const failTxt = (retryable && anPendingStart) ? '引擎加载失败，正在重试…' : ('引擎加载失败：' + (m.message || ''));
+      if (st) st.textContent = failTxt;
+      anSetBootMask(true, failTxt);
       if (!retryable) anPendingStart = null;
       return;
     }
@@ -6270,7 +6285,7 @@
     let shareCode = '';
     try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
     const engineBase = new URL('engine/', location.href).href;
-    const scriptUrl = new URL('insight-worker.js?v=77' + (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : ''), location.href).href;
+    const scriptUrl = new URL('insight-worker.js?v=78' + (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : ''), location.href).href;
     const bootSrc = [
       'self.__QJ_ENGINE_BASE__ = ' + JSON.stringify(engineBase) + ';',
       'self.__QJ_SHARECODE__ = ' + JSON.stringify(shareCode) + ';',
@@ -6418,7 +6433,7 @@
     var shareCode = '';
     try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
     // 重建时带 cache-buster（时间戳 + 重试次数），绕过损坏的缓存响应。
-    var scriptUrl = new URL('insight-worker.js?v=77' +
+    var scriptUrl = new URL('insight-worker.js?v=78' +
       (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : '') +
       (insightWorkerRetries > 0 ? '&r=' + Date.now() + '_' + insightWorkerRetries : ''), location.href).href;
     // 分析线程脚本候选源：GitHub Pages 原站 + jsDelivr 镜像并行竞速。
@@ -6429,7 +6444,7 @@
       var ghM = /^([^.]+)\.github\.io$/i.exec(locU.hostname || '');
       var ghParts = (locU.pathname || '').split('/').filter(Boolean);
       if (ghM && ghParts.length) {
-        var cdnBase = 'https://cdn.jsdelivr.net/gh/' + ghM[1] + '/' + ghParts[0] + '@main/insight-worker.js?v=77';
+        var cdnBase = 'https://cdn.jsdelivr.net/gh/' + ghM[1] + '/' + ghParts[0] + '@main/insight-worker.js?v=78';
         if (insightWorkerRetries > 0) cdnBase += '&r=' + Date.now() + '_' + insightWorkerRetries;
         workerScriptUrls.push(cdnBase);
         workerScriptUrls.push(cdnBase.replace('//cdn.jsdelivr.net/', '//fastly.jsdelivr.net/'));
@@ -6474,7 +6489,7 @@
         '    }).then(function(src) {',
         '      if (settled) return;',
         '      if (src.indexOf("棋间 · 棋局洞察引擎线程") < 0) throw new Error("响应不是引擎脚本");',
-        '      if (src.indexOf("QJ_WORKER_VERSION = 76") < 0) throw new Error("线程脚本版本不符");',
+        '      if (src.indexOf("QJ_WORKER_VERSION = 78") < 0) throw new Error("线程脚本版本不符");',
         '      settled = true;',
         '      (0, eval)(src);',
         '      self.postMessage({ evt: "__qj_bootstrap_ok" });',
@@ -6489,6 +6504,7 @@
       const bootErr = '当前浏览器无法启动分析线程：' + (e && e.message || e);
       $('#insight-status').textContent = bootErr;
       if (anPendingStart) { anPendingStart = null; const as = $('#analysis-status'); if (as) as.textContent = bootErr; }
+      anSetBootMask(true, bootErr);
       return null;
     }
     insightWorker.onmessage = e => {
@@ -6525,8 +6541,11 @@
         insightBootStartedAt = Date.now();
         const is = $('#insight-status'); if (is) is.textContent = txt;
         if (anPendingStart) { const as = $('#analysis-status'); if (as) as.textContent = txt; }
+        anSetBootMask(true, txt);
       };
-      if (m.evt === 'asset-start') {
+      if (m.evt === 'boot-status') {
+        setEngineBootStatus(m.message || '正在加载引擎…');
+      } else if (m.evt === 'asset-start') {
         const sizeHint = m.name === 'wasm'
           ? (insightBootMulti ? '约 1.3MB' : '约 1.2MB')
           : (insightBootMulti ? '约 38MB' : '约 10MB');
@@ -6546,6 +6565,7 @@
         setEngineBootStatus(assetName + ' 已保存到本机，正在启动引擎…');
       } else if (m.evt === 'booted') {
         insightBooted = true; insightBootFailed = false;
+        anSetBootMask(false);
         // 启动成功：清掉之前「正在重建重试/加载失败」的红条，恢复正常标题。
         try { qjClearBanner(/分析线程加载失败|引擎加载失败|正在自动重建|线程重建失败|分析线程发生错误/); } catch (e) {}
         if (insightLastBootFallback) {

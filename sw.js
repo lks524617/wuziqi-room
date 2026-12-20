@@ -1,26 +1,29 @@
 /* 棋间五子棋 · Service Worker：首屏资源缓存 + COOP/COEP 兜底
  *
  * 两个职责：
- *  1) 首屏静态资源（HTML/CSS/核心 JS）缓存优先。GitHub Pages 原域在国内常 20s+
- *     超时，jsDelivr 也会抖动（同一文件 2s~30s 不定）；缓存命中后本地秒开，
- *     彻底摆脱网络抖动。资源 URL 带 ?v= 版本号，升级后自动走网络取新版本。
+ *  1) 首屏静态资源（HTML/CSS/核心 JS）缓存优先；GitHub Pages 原域在国内常 20s+
+ *     超时或 503，预缓存/回源失败时自动改用 jsDelivr 镜像；旧缓存不立即清空，
+ *     避免新版本某个资源预缓存失败后把上一份可用缓存也删掉。
  *  2) 同源响应补写 COOP/COEP/CORP，让 SharedArrayBuffer / Rapfi 多线程 WASM
  *     在无法自定义响应头的静态托管上仍可用。
  *
- * 大文件（renju-library.json 65MB、puzzles-data.js 1.9MB、engine/*）不预缓存，
+ * 大文件（renju-library.json 65MB、puzzles-data.js 1.9MB、engine/*.data）不预缓存，
  * 由各自逻辑按需下载并存 IndexedDB，避免撑爆 Cache Storage 配额。
  */
 'use strict';
 
-var SW_VERSION = 'wzq-cache-20261220-1835a';
+var SW_VERSION = 'wzq-cache-20261220-1945a';
 var CACHE = 'wzq-static-' + SW_VERSION;
+var MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/';
 
 // 首屏核心资源：这些走缓存优先，命中即秒开。URL 带 ?v= 版本号，升级后自动失效。
+// 注意：insight-worker.js 不在这里缓存——它由主线程多源竞速 + 版本号校验，
+// 若被 SW 按旧缓存命中会陷入「版本不符→重建→仍命中旧缓存」的死循环。
 var PRECACHE = [
   './',
   './index.html',
-  './styles.css?v=90',
-  './mobile.css?v=59',
+  './styles.css?v=91',
+  './mobile.css?v=60',
   './peerjs.min.js?v=1',
   './peer-cloud.js?v=1',
   './renju-forbidden.js?v=1',
@@ -33,11 +36,9 @@ var PRECACHE = [
   './renju-search.js?v=3',
   './renju-search-worker.js?v=2',
   './renju-main-fallback.js?v=2',
-  './app.js?v=276',
-  './insight-worker.js?v=77'
+  './app.js?v=277'
 ];
 
-// 大文件/动态文件不缓存：交给各自逻辑处理
 function isBigOrDynamic(url) {
   var p = url.pathname;
   if (p.indexOf('/engine/') >= 0) return true;
@@ -48,22 +49,29 @@ function isBigOrDynamic(url) {
   return false;
 }
 
-// 可缓存的静态资源（缓存优先）
 function isCacheable(url) {
   if (url.origin !== self.location.origin) return false;
+  if (/\/insight-worker\.js$/.test(url.pathname)) return false;
   if (isBigOrDynamic(url)) return false;
   return /\.(js|css|html)(\?|$)/.test(url.pathname) || url.pathname === '/' ||
     url.pathname.indexOf('/index.html') >= 0;
 }
 
-// 静态资源缓存键：保留 ?v= 版本号，但忽略分享码/重试 cache-buster，
-// 这样带 ?sharecode=... 的 worker 请求也能命中预缓存，不用每次回源慢站。
+// 静态资源缓存键：保留 ?v= 版本号，忽略分享码；保留 cb 作为主动绕过缓存的 cache-buster。
 function staticCacheKey(url) {
   var q = new URLSearchParams(url.search);
   q.delete('sharecode');
-  q.delete('r');
   var qs = q.toString();
   return new Request(url.origin + url.pathname + (qs ? '?' + qs : ''));
+}
+
+function mirrorUrl(urlOrPath) {
+  try {
+    var u = new URL(urlOrPath, self.registration.scope);
+    var scope = new URL(self.registration.scope);
+    var rel = u.href.indexOf(scope.href) === 0 ? u.href.slice(scope.href.length) : u.pathname.replace(/^\//, '');
+    return MIRROR_BASE + rel;
+  } catch (e) { return ''; }
 }
 
 function withIsolation(res, isNav) {
@@ -75,32 +83,50 @@ function withIsolation(res, isNav) {
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
 }
 
-function precacheOne(cache, url, ms) {
-  return new Promise(function (resolve) {
-    var finished = false;
-    var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+function fetchTimeout(url, ms, opts) {
+  var o = Object.assign({}, opts || {});
+  var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  if (ctl) o.signal = ctl.signal;
+  return new Promise(function (resolve, reject) {
+    var done = false;
     var timer = setTimeout(function () {
-      if (finished) return; finished = true;
+      if (done) return; done = true;
       try { ctl && ctl.abort(); } catch (e) {}
-      resolve();
-    }, ms || 6000);
-    var opts = {};
-    if (ctl) opts.signal = ctl.signal;
-    fetch(url, opts).then(function (r) {
-      if (r && r.ok) return cache.put(url, r);
-    }).catch(function () {}).then(function () {
-      if (finished) return; finished = true;
-      clearTimeout(timer); resolve();
+      reject(new Error('timeout'));
+    }, ms);
+    fetch(url, o).then(function (r) {
+      if (done) return; done = true; clearTimeout(timer); resolve(r);
+    }).catch(function (e) {
+      if (done) return; done = true; clearTimeout(timer); reject(e);
     });
   });
 }
+
+// 原域优先（带超时）→ jsDelivr 镜像兜底，避免单点 503/几十秒无响应。
+function fetchWithMirror(url, ms) {
+  return fetchTimeout(url, ms || 7000, { cache: 'no-store' }).then(function (r) {
+    if (!r || !r.ok) throw new Error('HTTP ' + (r && r.status));
+    return r;
+  }).catch(function () {
+    var m = mirrorUrl(url);
+    if (!m) return Response.error();
+    return fetchTimeout(m, (ms || 7000) + 1500, { cache: 'no-store' });
+  });
+}
+
+function precacheOne(cache, url, ms) {
+  return fetchWithMirror(url, ms || 7000).then(function (r) {
+    if (r && r.ok) return cache.put(url, r);
+  }).catch(function () {});
+}
+
 self.addEventListener('install', function (e) {
-  // 预缓存失败/超时不阻断安装：GitHub Pages 大文件在国内可能卡几分钟，
-  // 单个资源最多等 6 秒，保证新 SW 能及时激活补 COOP/COEP 隔离头。
+  // 预缓存单项失败不阻断安装：新 SW 仍会激活补 COOP/COEP；且 activate 不立即清旧缓存，
+  // 缺的静态资源仍可从上一版缓存或镜像兜底。
   e.waitUntil(
     caches.open(CACHE).then(function (c) {
       return Promise.all(PRECACHE.map(function (u) {
-        return precacheOne(c, u, 6000);
+        return precacheOne(c, u, 7000);
       }));
     }).then(function () { return self.skipWaiting(); })
   );
@@ -108,10 +134,15 @@ self.addEventListener('install', function (e) {
 
 self.addEventListener('activate', function (e) {
   e.waitUntil(
-    // 清掉旧版本缓存，避免多份缓存累积占配额。
+    // 保留最近 3 份 wzq-static 缓存（新版 + 上一版兜底），只清更老的。
     caches.keys().then(function (keys) {
+      var ours = keys.filter(function (k) { return k.indexOf('wzq-static-') === 0; })
+        .sort().reverse();
+      var keep = {};
+      keep[CACHE] = true;
+      for (var i = 0; i < ours.length && Object.keys(keep).length < 3; i++) keep[ours[i]] = true;
       return Promise.all(keys.map(function (k) {
-        if (k.indexOf('wzq-static-') === 0 && k !== CACHE) return caches.delete(k);
+        if (k.indexOf('wzq-static-') === 0 && !keep[k]) return caches.delete(k);
       }));
     }).then(function () { return self.clients.claim(); })
   );
@@ -123,39 +154,64 @@ self.addEventListener('fetch', function (e) {
   var url;
   try { url = new URL(req.url); } catch (err) { return; }
 
-  // 导航请求：network-first（保证拿到最新 HTML），失败回缓存首页；补 COOP/COEP。
-  // HTML 顶部有版本自检，拿到新 HTML 后会自动刷新到带 _v 的最新 URL。
+  // 导航请求：network-first（最多等 6 秒，避免原域抽风时一直白屏）；
+  // 失败回缓存首页，仍没有再试镜像。
   if (req.mode === 'navigate') {
-    e.respondWith(fetch(req, { cache: 'no-store' }).then(function (r) {
-      var copy = r.clone();
-      caches.open(CACHE).then(function (c) { c.put('./index.html', copy); }).catch(function () {});
-      return withIsolation(r, true);
-    }).catch(function () {
-      return caches.match('./index.html').then(function (hit) {
-        return hit ? withIsolation(hit, true) : Response.error();
+    e.respondWith((function () {
+      var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      var timer = setTimeout(function () { try { ctl && ctl.abort(); } catch (x) {} }, 6000);
+      var live = fetch(req, { cache: 'no-store', signal: ctl ? ctl.signal : undefined }).then(function (r) {
+        clearTimeout(timer);
+        if (!r || !r.ok) throw new Error('HTTP');
+        var copy = r.clone();
+        caches.open(CACHE).then(function (c) { c.put('./index.html', copy); }).catch(function () {});
+        return withIsolation(r, true);
+      }).catch(function () {
+        clearTimeout(timer);
+        return caches.match('./index.html').then(function (hit) {
+          if (hit) return withIsolation(hit, true);
+          return fetchTimeout(MIRROR_BASE + 'index.html', 7000, { cache: 'no-store' })
+            .then(function (r) { return withIsolation(r, true); })
+            .catch(function () { return Response.error(); });
+        });
       });
-    }));
+      return live;
+    })());
     return;
   }
 
   if (url.origin !== self.location.origin) return;
 
-  // 引擎目录：pthread 子线程脚本是 COEP 页面的子资源，必须带 CORP。
-  // 其余引擎资产由 Worker 自行下载并存 IndexedDB，不干预。
+  // 引擎目录：
+  //  - JS 内核/线程脚本（~50KB）缓存优先 + 镜像兜底，避免 pthread 子线程 importScripts 卡在原域；
+  //  - 其余 .data/.wasm 由 Worker 自行下载存 IndexedDB，不干预。
   if (url.pathname.indexOf('/engine/') >= 0) {
+    if (/\.js$/.test(url.pathname)) {
+      var ekey = staticCacheKey(url);
+      e.respondWith(caches.match(ekey).then(function (hit) {
+        if (hit) return hit;
+        return fetchWithMirror(ekey.url, 7000).then(function (r) {
+          if (r && r.ok) {
+            var copy = r.clone();
+            caches.open(CACHE).then(function (c) { c.put(ekey, copy); }).catch(function () {});
+          }
+          return r;
+        }).catch(function () { return Response.error(); });
+      }));
+      return;
+    }
     if (req.destination === 'worker' || req.destination === 'sharedworker') {
-      e.respondWith(fetch(req).then(function (r) { return withIsolation(r, false); })
+      e.respondWith(fetchTimeout(req.url, 8000, {}).then(function (r) { return withIsolation(r, false); })
         .catch(function () { return Response.error(); }));
     }
     return;
   }
 
   // 首屏静态资源：缓存优先 + 后台更新（stale-while-revalidate）。
-  // ?v= 版本号变化即为新 URL，自动 miss 缓存走网络，无需手动清缓存。
   if (isCacheable(url)) {
     var cacheKey = staticCacheKey(url);
     e.respondWith(caches.match(cacheKey).then(function (hit) {
-      var network = fetch(req).then(function (r) {
+      var network = fetchWithMirror(url.href, 7000).then(function (r) {
         if (r && r.ok) {
           var copy = r.clone();
           caches.open(CACHE).then(function (c) { c.put(cacheKey, copy); }).catch(function () {});
