@@ -7,7 +7,7 @@
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261220-2155';
+  const QJ_BUILD = '20261220-2225';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -3105,7 +3105,7 @@
     const parts = String(location.hash || '').replace(/^#\/?/, '').split('/').filter(Boolean);
     const head = parts[0] || '';
     // analysis 也纳入深链白名单：拆棋页用户常刷新/分享当前局面，若被规范化回首页会丢失分析现场。
-    const keepDeepLink = ['room', 'game', 'local', 'ai', 'insight', 'analysis'].includes(head);
+    const keepDeepLink = ['room', 'game', 'local', 'ai', 'insight', 'analysis', 'library'].includes(head);
     // 明确的分享/对局链接：新会话首次打开也直达目标（房间邀请、对局深链必须尊重）。
     const shareDeepLink = ['room', 'game', 'local', 'ai'].includes(head);
     // 会话首次落地标记：用 sessionStorage（刷新保留、新标签/新会话重置）。
