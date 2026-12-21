@@ -12,7 +12,7 @@
  */
 'use strict';
 
-var SW_VERSION = 'wzq-cache-20261221-2022a';
+var SW_VERSION = 'wzq-cache-20261221-2023a';
 var CACHE = 'wzq-static-' + SW_VERSION;
 var MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/';
 
@@ -171,14 +171,21 @@ function precacheOne(cache, url, ms) {
   }).catch(function () {});
 }
 
+// 首屏关键资源：安装时只等这几项就激活，其余资源激活后在后台补齐/按需走缓存。
+// 旧实现等全部 18 项（最慢 4 秒），导致坏页面刷新后新 SW 迟迟不接管。
+var CORE_PRECACHE = ['./', './index.html', './styles.css?v=94', './mobile.css?v=62', './app.js?v=289'];
+
 self.addEventListener('install', function (e) {
-  // 预缓存单项失败不阻断安装：新 SW 仍会激活补 COOP/COEP；且 activate 不立即清旧缓存，
-  // 缺的静态资源仍可从上一版缓存或镜像兜底。
   e.waitUntil(
     caches.open(CACHE).then(function (c) {
-      return Promise.all(PRECACHE.map(function (u) {
-        return precacheOne(c, u, 4000);
-      }));
+      return Promise.all(CORE_PRECACHE.map(function (u) {
+        return precacheOne(c, u, 2500);
+      })).then(function () {
+        // 其余资源不阻塞激活，后台慢慢补；单个失败也不影响安装。
+        PRECACHE.filter(function (u) { return CORE_PRECACHE.indexOf(u) < 0; }).forEach(function (u) {
+          precacheOne(c, u, 5000);
+        });
+      });
     }).then(function () { return self.skipWaiting(); })
   );
 });
@@ -187,15 +194,39 @@ self.addEventListener('activate', function (e) {
   e.waitUntil(
     // 保留最近 3 份 wzq-static 缓存（新版 + 上一版兜底），只清更老的。
     caches.keys().then(function (keys) {
-      var ours = keys.filter(function (k) { return k.indexOf('wzq-static-') === 0; })
-        .sort().reverse();
+      var oldKeys = keys.filter(function (k) { return k.indexOf('wzq-static-') === 0 && k !== CACHE; });
+      // 检查旧缓存里首页是否被 jsDelivr 的 text/plain 污染；只有确实被污染才自动刷新窗口。
+      var badCheck = Promise.all(oldKeys.map(function (k) {
+        return caches.open(k).then(function (c) { return c.match('./index.html'); }).then(function (r) {
+          if (!r) return '';
+          return (r.headers.get('content-type') || '').toLowerCase();
+        }).catch(function () { return ''; });
+      })).then(function (types) {
+        return types.some(function (t) { return t && t.indexOf('text/html') < 0; });
+      });
+      var ours = oldKeys.concat([CACHE]).sort().reverse();
       var keep = {};
       keep[CACHE] = true;
       for (var i = 0; i < ours.length && Object.keys(keep).length < 3; i++) keep[ours[i]] = true;
-      return Promise.all(keys.map(function (k) {
-        if (k.indexOf('wzq-static-') === 0 && !keep[k]) return caches.delete(k);
-      }));
-    }).then(function () { return self.clients.claim(); })
+      return badCheck.then(function (poisoned) {
+        return Promise.all(keys.map(function (k) {
+          if (k.indexOf('wzq-static-') === 0 && !keep[k]) return caches.delete(k);
+        })).then(function () { return poisoned; });
+      });
+    }).then(function (poisoned) {
+      return self.clients.claim().then(function () {
+        if (!poisoned) return;
+        // 老版本 SW 曾把 jsDelivr 的 text/plain HTML 存进缓存，页面停在源码状态。
+        // 升级激活后自动把受控窗口刷新一次，立刻走新版 SW 的 HTML 纠偏逻辑恢复界面。
+        return self.clients.matchAll({ type: 'window' }).then(function (list) {
+          list.forEach(function (c) {
+            try {
+              if (c.url && c.url.indexOf(self.registration.scope) === 0) c.navigate(c.url).catch(function () {});
+            } catch (err) {}
+          });
+        });
+      });
+    })
   );
 });
 
