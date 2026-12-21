@@ -16,6 +16,7 @@
      jsDelivr 带 cross-origin-resource-policy:cross-origin，COEP 页面可用；?v= 递增触发回源。 -->
 <link rel="stylesheet" href="styles.css?v=94">
 <link rel="stylesheet" href="mobile.css?v=62">
+<link rel="preload" as="script" href="./app.js?v=285">
 <script>
 /* 首屏就定好端侧：app.js 要等脚本下载完才切 is-mobile，
    中间会先按桌面米色样式画一帧再跳成手机深色版（闪屏）。
@@ -902,13 +903,14 @@
 <!-- app.js 多源异步加载：GitHub Pages 在国内拉 600KB 大文件常卡几分钟（整页同步脚本阻塞解析会白屏）。
      改为并发超时竞速 jsDelivr 固定 commit 镜像，失败自动回退 Pages；加载成功后立即执行，不阻塞首屏渲染。 -->
 <script>
-window.QJ_APP_VERSION = '284';
+window.QJ_APP_VERSION = '285';
 (function () {
-  var sha = 'cf644d0f5de701158535df54e86368543c2724ab';
+  var sha = 'f53c90f9c9992bae4b3819d04c83ff1ae61496b2';
   var cb = Date.now();
-  var local = './app.js?v=284';
-  // 已被 Service Worker 接管时，本地 ./app.js?v=284 就是 SW 预缓存命中（毫秒级），
-  // 优先走本地，避免每次打开都先等 jsDelivr 固定 commit 镜像超时；SW 未接管才走 CDN 优先。
+  var local = './app.js?v=285';
+  var wantBuild = "QJ_BUILD = '20261221-1407'";
+  // 已被 Service Worker 接管时，本地 ./app.js?v=285 就是 SW 预缓存命中（毫秒级）；
+  // 缓存缺失时 1.2 秒内切到多源并发竞速（旧实现逐个 CDN 顺序等，最坏会拖 13.5 秒）。
   var hasSwCtrl = false;
   try { hasSwCtrl = !!(navigator.serviceWorker && navigator.serviceWorker.controller); } catch (e) {}
   var cdnSrcs = [
@@ -916,43 +918,93 @@ window.QJ_APP_VERSION = '284';
     'https://fastly.jsdelivr.net/gh/lks524617/wuziqi-room@' + sha + '/app.js',
     'https://gcore.jsdelivr.net/gh/lks524617/wuziqi-room@' + sha + '/app.js'
   ];
-  var srcs = hasSwCtrl ? [local].concat(cdnSrcs, [local + '&cb=' + cb]) : cdnSrcs.concat([local + '&cb=' + cb]);
-  var i = 0, done = false;
-  function next() {
+  var done = false;
+  function showFail() {
     if (done) return;
-    if (i >= srcs.length) {
-      window.__QJ_APP_LOAD_FAIL = true;
-      try { document.title = '加载失败 · 请刷新重试'; } catch (e) {}
-      var tip = document.createElement('div');
-      tip.id = 'qj-load-fail';
-      tip.style.cssText = 'position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:99999;background:#1f2933;color:#fff;padding:10px 16px;border-radius:10px;font:13px system-ui;box-shadow:0 8px 24px rgba(0,0,0,.25)';
-      tip.textContent = '脚本加载失败，请检查网络后刷新页面';
-      document.body && document.body.appendChild(tip);
-      return;
+    window.__QJ_APP_LOAD_FAIL = true;
+    try { document.title = '加载失败 · 请刷新重试'; } catch (e) {}
+    var tip = document.getElementById('qj-load-fail');
+    if (tip) return;
+    tip = document.createElement('div');
+    tip.id = 'qj-load-fail';
+    tip.style.cssText = 'position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:99999;background:#1f2933;color:#fff;padding:10px 16px;border-radius:10px;font:13px system-ui;box-shadow:0 8px 24px rgba(0,0,0,.25)';
+    tip.textContent = '脚本加载失败，请检查网络后刷新页面';
+    document.body && document.body.appendChild(tip);
+  }
+  function accept(url, code) {
+    if (done) return true;
+    if (!code || code.indexOf(wantBuild) < 0) return false;
+    done = true;
+    window.__QJ_APP_LOADED = true;
+    try { (0, eval)(code + '\n//# sourceURL=' + url); return true; }
+    catch (e) { done = false; window.__QJ_APP_LOAD_ERR = String(e); try { console.error(e); } catch (x) {} return false; }
+  }
+  function race(urls, waitMs) {
+    var pending = urls.length, settled = false, ctrls = [];
+    function abortRest() { ctrls.forEach(function (c) { try { c && c.abort(); } catch (e) {} }); }
+    function failOne() {
+      if (settled) return;
+      if (--pending <= 0) { settled = true; if (!done) showFail(); }
     }
-    var url = srcs[i++];
-    var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-    var isLocalClean = url.indexOf('./app.js') === 0 && url.indexOf('cb=') < 0;
-    var waitMs = isLocalClean ? 1800 : (url.indexOf('cb=') >= 0 ? 4500 : 4500);
-    var timer = setTimeout(function () { try { ctl && ctl.abort(); } catch (e) {} next(); }, waitMs);
-    var opts = { cache: 'force-cache' };
-    if (ctl) opts.signal = ctl.signal;
-    fetch(url, opts).then(function (r) {
+    urls.forEach(function (url) {
+      var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      if (ctl) ctrls.push(ctl);
+      var finished = false;
+      var timer = setTimeout(function () {
+        if (finished || settled) return;
+        finished = true;
+        try { ctl && ctl.abort(); } catch (e) {}
+        failOne();
+      }, waitMs);
+      var opts = { cache: 'force-cache' };
+      if (ctl) opts.signal = ctl.signal;
+      fetch(url, opts).then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.text();
+      }).then(function (code) {
+        if (finished || settled) return;
+        finished = true; clearTimeout(timer);
+        if (code.indexOf(wantBuild) < 0) { failOne(); return; }
+        settled = true; abortRest();
+        if (!accept(url, code) && !done) showFail();
+      }).catch(function () {
+        if (finished || settled) return;
+        finished = true; clearTimeout(timer);
+        failOne();
+      });
+    });
+  }
+  function startFallback() {
+    if (done) return;
+    race(cdnSrcs.concat([local + '&cb=' + cb]), 4500);
+  }
+  if (hasSwCtrl) {
+    var localCtl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var localDone = false;
+    var localTimer = setTimeout(function () {
+      if (localDone) return; localDone = true;
+      try { localCtl && localCtl.abort(); } catch (e) {}
+      startFallback();
+    }, 1200);
+    var localOpts = { cache: 'force-cache' };
+    if (localCtl) localOpts.signal = localCtl.signal;
+    fetch(local, localOpts).then(function (r) {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return r.text();
     }).then(function (code) {
-      clearTimeout(timer);
-      if (done) return;
-      if (code.indexOf("QJ_BUILD = '20261221-1325'") < 0) throw new Error('脚本版本不符');
-      done = true;
-      window.__QJ_APP_LOADED = true;
-      try { (0, eval)(code + '\n//# sourceURL=' + url); }
-      catch (e) { done = false; window.__QJ_APP_LOAD_ERR = String(e); try { console.error(e); } catch (x) {} next(); }
-    }).catch(function () { clearTimeout(timer); next(); });
+      if (localDone) return;
+      localDone = true; clearTimeout(localTimer);
+      if (code.indexOf(wantBuild) < 0) throw new Error('脚本版本不符');
+      if (!accept(local, code)) throw new Error('脚本执行失败');
+    }).catch(function () {
+      if (localDone) return;
+      localDone = true; clearTimeout(localTimer);
+      startFallback();
+    });
+  } else {
+    startFallback();
   }
-  next();
-})();
-</script>
+})();</script>
 <script>
 (function () {
   // 手机端顶部模式切换高亮：对局/洞察/棋谱，随 hash 路由同步（桌面端元素隐藏，无影响）。
@@ -974,7 +1026,7 @@ window.QJ_APP_VERSION = '284';
 /* 构建号自检：页面若跑的是旧缓存（HTML/JS 未更新），自动刷新一次拿到新版本。
    三处必须一致：本脚本 BUILD、app.js 的 QJ_BUILD、version.json 的 build。 */
 (function () {
-  var BUILD = '20261221-1325';
+  var BUILD = '20261221-1407';
   var KEY = 'qj_build_reload';
   // 全局强制更新入口：任何页面都能调用。刷新前把已分析好的洞察结果落盘，
   // 结果缓存跨构建号有效（键里只有评级协议+设置+棋谱，不含 BUILD），刷新后秒开恢复。
