@@ -4,7 +4,7 @@
  * 与桌面复盘器相互独立：这里使用自己的消息协议与结果结构。
  */
 
-var QJ_WORKER_VERSION = 82;
+var QJ_WORKER_VERSION = 83;
 
 // Emscripten pthread 子工作线程会以 name="em-pthread" 加载本脚本。
 // 此时只需加载引擎脚本，其末尾的 `isPthread && Rapfi()` 会自动接管线程，
@@ -783,6 +783,12 @@ async function boot(bootOpts) {
   try {
     var assets = await Promise.all([ensureAsset('data'), ensureAsset('wasm')]);
     dataBuf = assets[0]; wasmBuf = assets[1];
+    if (!wasmBuf || !WebAssembly.validate(wasmBuf)) {
+      // 本机缓存的 wasm 损坏（极少见）：清掉缓存重新下载一次。
+      await dbDelete('files', ASSETS.wasm.file).catch(function () {});
+      wasmBuf = await ensureAsset('wasm');
+      if (!wasmBuf || !WebAssembly.validate(wasmBuf)) throw new Error('WASM 文件校验失败');
+    }
   } catch (e) {
     bootFail = true;
     self.postMessage({ evt: 'bootfail', message: '引擎资产下载失败：' + (e && e.message || e) });
@@ -790,6 +796,22 @@ async function boot(bootOpts) {
   }
   self.Rapfi({
     locateFile: function (p) { return assetUrl(p); },
+    // ★ 关键提速：Rapfi 这版 Emscripten 构建不读取 wasmBinary，仍会自己 fetch 一次
+    // rapfi-multi-simd128.wasm（~1.3MB，GitHub Pages 在国内常要几秒到几十秒，正是
+    // 「已从本机读取缓存（NNUE 权重），正在启动引擎…」久等的元凶）。这里用官方支持的
+    // instantiateWasm 钩子直接把本机 IndexedDB 里已校验的 wasmBuf 交给 WebAssembly，
+    // 暖启动完全不发 wasm 网络请求。
+    instantiateWasm: function (imports, successCallback) {
+      var fail = function (err) {
+        try { self.postMessage({ evt: 'workerfault', token: 0, message: 'WASM 初始化失败：' + ((err && err.message) || err) }); } catch (e) {}
+      };
+      try {
+        WebAssembly.instantiate(wasmBuf, imports).then(function (out) {
+          try { successCallback(out.instance, out.module); } catch (e) { fail(e); }
+        }, fail);
+      } catch (e) { fail(e); }
+      return {};
+    },
     // data 走 getPreloadedPackage：把设备上缓存的完整权重直接交给引擎。
     getPreloadedPackage: function (name, size) {
       // locateFile 会给文件名追加 ?sharecode=...，这里必须忽略查询串再判断，
