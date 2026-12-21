@@ -1,6 +1,7 @@
 /* 棋谱库检索 · 主线程兜底
  * Worker 可用时在 Worker 里跑；Worker 脚本/网络被拦或 fetch 失败时，
  * 由这里在主线程继续完成，避免用户体验到「Failed to fetch」红条。
+ * 加载棋谱库与 Worker 共用 RenjuLibraryLoader（同一份 gzip 缓存 + 三线路备用源）。
  * 查询期间给浏览器几次让帧机会，页面仍能滚动和重绘。
  */
 (function (root) {
@@ -16,42 +17,25 @@
       else setTimeout(resolve, 0);
     });
   }
-  function libraryUrl() {
-    var sc = '';
-    try { sc = new URLSearchParams(root.location.search).get('sharecode') || ''; } catch (e) {}
-    return 'renju-library.json' + (sc ? '?sharecode=' + encodeURIComponent(sc) : '');
-  }
-  function fetchText(onProgress) {
-    return fetch(libraryUrl(), { credentials: 'same-origin' }).then(function (res) {
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      if (!res.body || !res.body.getReader) return res.text();
-      var reader = res.body.getReader(), chunks = [], received = 0, total = Number(res.headers.get('content-length')) || 0;
-      function step() {
-        return reader.read().then(function (it) {
-          if (it.done) {
-            var all = new Uint8Array(received), off = 0;
-            for (var i = 0; i < chunks.length; i++) { all.set(chunks[i], off); off += chunks[i].length; }
-            return new TextDecoder('utf-8').decode(all);
-          }
-          chunks.push(it.value); received += it.value.length;
-          onProgress('load', received, total);
-          return step();
-        });
-      }
-      return step();
-    });
+  function sharecode() {
+    try { return new URLSearchParams(root.location.search).get('sharecode') || ''; }
+    catch (e) { return ''; }
   }
   function ensureLibrary(post) {
     if (games) return Promise.resolve(games);
     if (loading) return loading;
     loading = (async function () {
-      post({ evt: 'progress', phase: 'load', done: 0, total: 0 });
-      var text = await fetchText(function (phase, done, total) { post({ evt: 'progress', phase: phase, done: done, total: total }); });
-      post({ evt: 'progress', phase: 'parse', done: 0, total: 0 });
-      await yieldFrame();
-      var json = JSON.parse(text);
+      var LL = root.RenjuLibraryLoader;
+      if (!LL || typeof LL.loadJson !== 'function') throw new Error('棋谱库加载器未载入');
+      post({ evt: 'progress', phase: 'cache', done: 0, total: 0 });
+      var out = await LL.loadJson(sharecode(), function (phase, done, total) {
+        post({ evt: 'progress', phase: phase, done: done || 0, total: total || 0 });
+      });
+      var json = out.json || {};
       var list = (json && json.games) || [];
+      if (!list.length) throw new Error('棋谱库数据格式异常');
       post({ evt: 'progress', phase: 'index', done: 0, total: list.length });
+      await yieldFrame();
       var table = new Array(list.length);
       for (var i = 0; i < list.length; i++) {
         table[i] = RS.normalizeCode(list[i].code);
@@ -61,7 +45,7 @@
         }
       }
       games = list; norms = table; loadedAt = Date.now();
-      post({ evt: 'ready', total: list.length, source: json.source || '', fetchedAt: json.fetchedAt || '' });
+      post({ evt: 'ready', total: list.length, source: json.source || '', fetchedAt: json.fetchedAt || '', fromCache: !!out.fromCache });
       return games;
     })();
     loading.then(function () { loading = null; }, function () { loading = null; });

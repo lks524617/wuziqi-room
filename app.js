@@ -7,7 +7,7 @@
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261221-1407';
+  const QJ_BUILD = '20261221-1847';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -1984,7 +1984,8 @@
     if (rjFallback) return null;
     if (rjWorker) return rjWorker;
     const sc = rjShare();
-    let url = 'renju-search-worker.js?v=' + encodeURIComponent(QJ_BUILD);
+    // 固定脚本版本号，Service Worker 预缓存可直接命中（不再拼构建号导致缓存键对不上）。
+    let url = 'renju-search-worker.js?v=3';
     if (sc) url += '&sharecode=' + encodeURIComponent(sc);
     try { rjWorker = new Worker(url); } catch (e) { rjUseFallback('worker-new'); return null; }
     rjWorker.onmessage = e => rjOnMessage(e.data || {});
@@ -2017,10 +2018,11 @@
     });
   }
   function rjProgressText(phase, done, total) {
+    if (phase === 'cache') return '正在读取本地棋谱库缓存…';
     if (phase === 'load') {
       if (!total) return '正在载入棋谱库 ' + (done / 1048576).toFixed(1) + 'MB…';
       const pct = Math.max(1, Math.min(99, Math.round(done / total * 100)));
-      return '正在载入棋谱库 ' + pct + '%（' + (done / 1048576).toFixed(1) + ' / ' + (total / 1048576).toFixed(1) + 'MB，仅首次）';
+      return '正在载入棋谱库 ' + pct + '%（' + (done / 1048576).toFixed(1) + ' / ' + (total / 1048576).toFixed(1) + 'MB，仅首次；已自动备用线路）';
     }
     if (phase === 'parse') return '正在解析棋谱库（约 68MB）…';
     if (phase === 'index') return '正在建立局面索引…' + (total ? ' ' + Math.round(done / total * 100) + '%' : '');
@@ -2040,8 +2042,9 @@
     }
     if (m.evt === 'error') {
       if (m.token && m.token !== rjToken) return;
-      // Worker 里 fetch 68MB 库失败时，主线程往往仍能取到同一 URL（缓存/权限差异）。
-      if (!rjFallback && /Failed to fetch|NetworkError|load failed/i.test(String(m.message || ''))) {
+      // Worker 里加载失败（三条线路都不通/被浏览器拦截/缓存差异）时，主线程用同一份
+      // 共享加载器再试一次；主线程也失败才展示错误，避免直接给用户红字。
+      if (!rjFallback) {
         rjUseFallback('worker-fetch');
         return;
       }

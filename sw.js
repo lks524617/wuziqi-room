@@ -12,7 +12,7 @@
  */
 'use strict';
 
-var SW_VERSION = 'wzq-cache-20261221-1407a';
+var SW_VERSION = 'wzq-cache-20261221-1847a';
 var CACHE = 'wzq-static-' + SW_VERSION;
 var MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/';
 
@@ -34,9 +34,10 @@ var PRECACHE = [
   './lizzie-assets.js?v=4',
   './sabaki-assets.js?v=1',
   './renju-search.js?v=3',
-  './renju-search-worker.js?v=2',
-  './renju-main-fallback.js?v=2',
-  './app.js?v=285',
+  './renju-lib-loader.js?v=1',
+  './renju-search-worker.js?v=3',
+  './renju-main-fallback.js?v=3',
+  './app.js?v=286',
   './library-worker.js?v=1'
 ];
 
