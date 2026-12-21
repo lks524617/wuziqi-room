@@ -7,7 +7,7 @@
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261221-1948';
+  const QJ_BUILD = '20261221-2052';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -6792,7 +6792,7 @@
     let shareCode = '';
     try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
     const engineBase = new URL('engine/', location.href).href;
-    const scriptUrl = new URL('insight-worker.js?v=83' + (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : ''), location.href).href;
+    const scriptUrl = new URL('insight-worker.js?v=84' + (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : ''), location.href).href;
     const bootSrc = [
       'self.__QJ_ENGINE_BASE__ = ' + JSON.stringify(engineBase) + ';',
       'self.__QJ_SHARECODE__ = ' + JSON.stringify(shareCode) + ';',
@@ -6940,7 +6940,7 @@
     var shareCode = '';
     try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
     // 重建时带 cache-buster（时间戳 + 重试次数），绕过损坏的缓存响应。
-    var scriptUrl = new URL('insight-worker.js?v=83' +
+    var scriptUrl = new URL('insight-worker.js?v=84' +
       (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : '') +
       (insightWorkerRetries > 0 ? '&r=' + Date.now() + '_' + insightWorkerRetries : ''), location.href).href;
     // 分析线程脚本候选源：GitHub Pages 原站 + jsDelivr 镜像并行竞速。
@@ -6951,7 +6951,7 @@
       var ghM = /^([^.]+)\.github\.io$/i.exec(locU.hostname || '');
       var ghParts = (locU.pathname || '').split('/').filter(Boolean);
       if (ghM && ghParts.length) {
-        var cdnBase = 'https://cdn.jsdelivr.net/gh/' + ghM[1] + '/' + ghParts[0] + '@main/insight-worker.js?v=83';
+        var cdnBase = 'https://cdn.jsdelivr.net/gh/' + ghM[1] + '/' + ghParts[0] + '@main/insight-worker.js?v=84';
         if (insightWorkerRetries > 0) cdnBase += '&r=' + Date.now() + '_' + insightWorkerRetries;
         workerScriptUrls.push(cdnBase);
         workerScriptUrls.push(cdnBase.replace('//cdn.jsdelivr.net/', '//fastly.jsdelivr.net/'));
@@ -6975,7 +6975,7 @@
     // 直接用注入的真实引擎目录 importScripts 引擎 JS，末尾 isPthread&&Rapfi() 自动接管子线程。
     try {
       var engineBase = new URL('engine/', location.href).href;
-      var workerCodeCacheUrl = new URL('__qj_worker_code__?v=83', location.href).href;
+      var workerCodeCacheUrl = new URL('__qj_worker_code__?v=84', location.href).href;
       bootstrapUrl = scriptUrl;
       var bootSrc = [
         'self.__QJ_ENGINE_BASE__ = ' + JSON.stringify(engineBase) + ';',
@@ -6994,7 +6994,7 @@
         '  function accept(src) {',
         '    if (settled || running) return;',
         '    if (src.indexOf("棋间 · 棋局洞察引擎线程") < 0) throw new Error("响应不是引擎脚本");',
-        '    if (src.indexOf("QJ_WORKER_VERSION = 83") < 0) throw new Error("线程脚本版本不符");',
+        '    if (src.indexOf("QJ_WORKER_VERSION = 84") < 0) throw new Error("线程脚本版本不符");',
         '    running = true;',
         '    try { (0, eval)(src); } catch (err) { running = false; throw err; }',
         '    settled = true;',
@@ -7090,7 +7090,10 @@
         // 只要在下载/校验/读缓存，就重置「2 分钟无响应」计时——慢网有进度不算卡死。
         insightBootStartedAt = Date.now();
         anBootLastStatus = txt;
-        const is = $('#insight-status'); if (is) is.textContent = txt;
+        const is = $('#insight-status');
+        // 洞察页已经秒开显示本机缓存结果时，后台引擎预热进度不要再把结果状态文案顶掉。
+        const preserveInsightStatus = !!(is && !insightBusy && insightCacheHasEngineData({ rows: insightRows }));
+        if (is && !preserveInsightStatus) is.textContent = txt;
         const as = $('#analysis-status');
         if (anPendingStart) {
           if (as) as.textContent = txt;
@@ -7161,7 +7164,11 @@
           }
           return;
         }
-        $('#insight-status').textContent = '引擎 v22 已就绪，可以开始洞察。 · 界面 ' + QJ_BUILD;
+        // 洞察页已有结果/正在分析时，booted 只报告引擎就绪，绝不能覆盖
+        // 缓存恢复文案或逐手分析状态（否则重进页面会看到「已完成」却写「可以开始洞察」）。
+        const insightWorkVisible = $('#insight-work') && !$('#insight-work').classList.contains('hidden');
+        const hasInsightState = insightWorkVisible && (insightBusy || insightPaused || (insightRows && insightRows.length > 0));
+        if (!hasInsightState) $('#insight-status').textContent = '引擎 v22 已就绪，可以开始洞察。 · 界面 ' + QJ_BUILD;
         if (mode === 'ai') {
           if (aiCandidatePending && aiCandidateCtx) {
             const ctx = aiCandidateCtx;
@@ -7577,8 +7584,8 @@
       const store = loadInsightCache();
       let best = null;
       Object.keys(store).forEach(k => {
-        const rec = store[k];
-        if (!insightCacheHasEngineData(rec) || !rec.code || !String(rec.code).trim()) return;
+        const rec = getInsightCache(k);
+        if (!rec || !rec.code || !String(rec.code).trim()) return;
         if (!best || (rec.ts || 0) > (best.rec.ts || 0)) best = { k: k, rec: rec };
       });
       if (!best) return false;
@@ -7588,16 +7595,17 @@
         if (Array.prototype.some.call(ruleSel.options, o => o.value === want)) ruleSel.value = want;
       }
       // 缓存键末段是 [协议, 规则, 预算, 档位, 线程, 哈希, 棋谱]，回填设置才能命中同一份结果。
+      // 从末尾取 [预算, 档位, 线程, 哈希]，兼容旧格式多一段构建号的缓存键。
       const parts = String(best.k).split('|');
       const setVal = (sel, val) => {
         const el = $(sel);
         if (el && val !== undefined && val !== null && val !== '') el.value = String(val);
       };
       if (parts.length >= 6) {
-        setVal('#insight-budget', parts[2]);
-        setVal('#insight-profile', parts[3]);
-        setVal('#insight-threads', parts[4]);
-        setVal('#insight-hash', parts[5]);
+        setVal('#insight-budget', parts[parts.length - 5]);
+        setVal('#insight-profile', parts[parts.length - 4]);
+        setVal('#insight-threads', parts[parts.length - 3]);
+        setVal('#insight-hash', parts[parts.length - 2]);
       }
       inp.value = String(best.rec.code).trim().toUpperCase();
       insightStart();
@@ -7608,12 +7616,12 @@
   function insightEnter(autoResume) {
     setupBind();
     setupRender();
-    if (autoResume) insightRestoreLastResult();
+    const restoredFromCache = !!(autoResume && insightRestoreLastResult());
     if (!insightWorker) {
       if (anEngineStateSettled()) {
-        $('#insight-status').textContent = '引擎首次使用需下载权重与引擎文件并保存到本机（支持断点续传与 SHA-256 校验），请稍候。';
+        if (!restoredFromCache) $('#insight-status').textContent = '引擎首次使用需下载权重与引擎文件并保存到本机（支持断点续传与 SHA-256 校验），请稍候。';
         insightEnsureWorker();
-      } else {
+      } else if (!restoredFromCache) {
         // 首次访问尚未完成 SW 接管/隔离刷新：先不提前下错单线程权重，刷新后再预热。
         $('#insight-status').textContent = '正在启用离线加速与多线程环境，稍后自动准备引擎…';
       }
@@ -7722,13 +7730,27 @@
       insightRows = cached.rows;
       insightTerminal = cached.terminal || null;
       insightLastNodesCap = cached.nodesCap || 0;
-      insightPos = insightSkipOpening ? Math.min(5, insightMoves.length) : 0;
-      insightBusy = false;
+      // 恢复结果时直接落在最后一手有效引擎评估上：旧逻辑落在前 5 手定式占位，
+      // 右侧必然显示「— / 等待评估 / 无引擎推荐」，看起来像分析结果丢了。
+      let resumePos = insightSkipOpening ? Math.min(5, insightMoves.length) : 0;
+      for (let k = insightRows.length; k >= 1; k--) {
+        const r = insightRows[k - 1];
+        if (r && !r.opening && !r.terminal && !r.postTerminal &&
+            (Number(r.nodes) > 0 || (r.blackWin !== null && r.blackWin !== undefined) ||
+             (r.pv && r.pv.length) || r.best)) { resumePos = k; break; }
+      }
+      insightPos = resumePos;
+      insightBusy = false; insightPaused = false; insightPausedAt = 0;
       insightToken++;
       insightSetProgress(insightRows.length, insightMoves.length, true);
+      const cachedDeep = insightRows.filter(r => r && !r.opening && Number(r.nodes) > 0);
+      const cachedMaxDepth = cachedDeep.reduce((a, r) => Math.max(a, r.depth || 0), 0);
+      setInsightLastMove('已从本机缓存载入完整结果：' + cachedDeep.length + ' 手真实引擎计算 · 最高深度 ' +
+        cachedMaxDepth + ' · 当前第 ' + insightPos + ' 手（改设置后可重新分析）');
       $('#insight-status').textContent = '已从本机缓存载入完整结果（同棋谱 + 同设置秒开；改设置后会自动重算）。' +
         (insightTerminal ? ' · 规则终局：第 ' + insightTerminal.ply + ' 手 ' + insightTerminal.winner : '') +
         (openingWarn ? ' · 开局校验：' + openingWarn + '（定式期按摆子处理，请核对棋谱）' : '');
+      syncInsightControls();
       insightRender();
       return;
     }

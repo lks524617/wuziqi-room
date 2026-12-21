@@ -4,7 +4,7 @@
  * 与桌面复盘器相互独立：这里使用自己的消息协议与结果结构。
  */
 
-var QJ_WORKER_VERSION = 83;
+var QJ_WORKER_VERSION = 84;
 
 // Emscripten pthread 子工作线程会以 name="em-pthread" 加载本脚本。
 // 此时只需加载引擎脚本，其末尾的 `isPthread && Rapfi()` 会自动接管线程，
@@ -2137,7 +2137,8 @@ async function scan(token, moves, budgetMs, ruleId, skipOpening, rawOptions, sta
   var watchdogHits = 0;
   // 分片模式（显式 endPly）里每个 worker 虽是新实例，但 boot 时按 ruleId=1 做过 setup；
   // 强制重置保证规则/哈希按本片参数生效，绝不继承 boot 的口径。
-  var isShard = endPly !== undefined && endPly !== null && endPly > 0;
+  var hasEndPly = endPly !== undefined && endPly !== null && Number(endPly) > 0;
+  var isShard = hasEndPly;
   applySetup(ruleId, scanOptions, isShard || clampInt(startPly, 1, moves.length, 1) <= 1);
   // 只有连珠规则（Rapfi ruleId=4）才跳过开局前 5 手的胜率统计
   var skip = !!skipOpening && Number(ruleId) === 4;
@@ -2157,7 +2158,10 @@ async function scan(token, moves, budgetMs, ruleId, skipOpening, rawOptions, sta
   // 这里先把已完成的手摆回内部棋盘；没有权威终局时才用 makesFive 兜底检测。
   var begin = clampInt(startPly, 1, total, 1);
   // 多 Worker 分片：只算 [begin, finish]，缺省仍到末尾（单线程/断点续算路径完全不变）。
-  var finish = clampInt(endPly, begin, total, total);
+  // 单 worker 整局扫描不会传 endPly（handleMessage 会归一到 0），
+  // 旧写法把 0 当成合法数字 clamp 成 begin，导致每次只扫到起始手：
+  // 连珠前 5 手被跳过时整局 0 手真实引擎计算，0.1 秒就“完成”。
+  var finish = hasEndPly ? clampInt(endPly, begin, total, total) : total;
   for (var p = 1; p < begin; p++) {
     var pm = moves[p - 1], pc = colorOfPly(p);
     boardArr[pm.y * 15 + pm.x] = pc;
@@ -2407,7 +2411,7 @@ function handleMessage(msg) {
     var rule = msg.ruleId === undefined || msg.ruleId === null ? 0 : Number(msg.ruleId);
     Promise.resolve(scan(scanToken, msg.moves || [], budget, rule, !!msg.skipOpening, msg.options,
       clampInt(msg.startPly, 1, (msg.moves || []).length, 1), clampInt(msg.watchdogMs, 500, 1800000, 15000),
-      msg.endPly == null ? 0 : Number(msg.endPly), Number(msg.shard) || 0, Number(msg.shardCount) || 1))
+      msg.endPly == null ? null : Number(msg.endPly), Number(msg.shard) || 0, Number(msg.shardCount) || 1))
       .catch(function (err) { reportFault('scanfault', msg.token, err); })
       .then(function () { if (scanInflightKey === scanKey) scanInflightKey = ''; });
     return;
