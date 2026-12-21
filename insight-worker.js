@@ -10,7 +10,7 @@
  *   上游开源项目 Rapfi（作者 dhbloo，GPLv3）：https://github.com/dhbloo/rapfi
  */
 
-var QJ_WORKER_VERSION = 85;
+var QJ_WORKER_VERSION = 86; // v292: 内核脚本已内嵌进 app.js，零网络直启
 
 // Emscripten pthread 子工作线程会以 name="em-pthread" 加载本脚本。
 // 此时只需加载引擎脚本，其末尾的 `isPthread && Rapfi()` 会自动接管线程，
@@ -692,6 +692,14 @@ function saveCachedEngineScript(src) {
   } catch (e) {}
 }
 function loadEngineScript() {
+  // v292：044 引擎内核脚本已随 app.js 内嵌注入 Worker，直接本机 eval，
+  // 彻底消除 GitHub Pages / jsDelivr 抖动导致的「引擎脚本装载失败：请求超时」。
+  try {
+    var emb = self.__QJ_ENGINE_SRCS__ && self.__QJ_ENGINE_SRCS__[ENGINE_SCRIPT];
+    if (typeof emb === 'string' && emb.indexOf('var Rapfi') >= 0) {
+      try { (0, eval)(emb); return Promise.resolve(); } catch (eEmb) {}
+    }
+  } catch (e) {}
   var urls = engineScriptCandidates();
   self.postMessage({ evt: 'boot-status', message: '正在加载引擎内核…' });
   return loadCachedEngineScript().then(function (cached) {
@@ -718,7 +726,7 @@ function loadEngineScript() {
           if (done) return; done = true;
           try { ctl && ctl.abort(); } catch (e) {}
           fail(new Error('请求超时'));
-        }, 6000);
+        }, 10000);
         fetch(url, { cache: 'no-store', signal: ctl ? ctl.signal : undefined }).then(function (r) {
           if (!r.ok) throw new Error('HTTP ' + r.status);
           return r.text();
