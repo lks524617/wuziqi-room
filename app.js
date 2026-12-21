@@ -7,7 +7,7 @@
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261221-1856';
+  const QJ_BUILD = '20261221-1908';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -1984,8 +1984,9 @@
     if (rjFallback) return null;
     if (rjWorker) return rjWorker;
     const sc = rjShare();
-    // 固定脚本版本号，Service Worker 预缓存可直接命中（不再拼构建号导致缓存键对不上）。
-    let url = 'renju-search-worker.js?v=4';
+    // 固定脚本版本号 + 构建号 cache-buster：每次发版都是全新缓存键，SW 不会把
+    // 发版瞬间抓到的旧版检索 worker 锁在缓存里；旧缓存自然绕过。
+    let url = 'renju-search-worker.js?v=5&cb=' + encodeURIComponent(QJ_BUILD);
     if (sc) url += '&sharecode=' + encodeURIComponent(sc);
     try { rjWorker = new Worker(url); } catch (e) { rjUseFallback('worker-new'); return null; }
     rjWorker.onmessage = e => rjOnMessage(e.data || {});

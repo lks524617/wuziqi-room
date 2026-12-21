@@ -12,7 +12,7 @@
  */
 'use strict';
 
-var SW_VERSION = 'wzq-cache-20261221-1856a';
+var SW_VERSION = 'wzq-cache-20261221-1908a';
 var CACHE = 'wzq-static-' + SW_VERSION;
 var MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/';
 
@@ -35,9 +35,8 @@ var PRECACHE = [
   './sabaki-assets.js?v=1',
   './renju-search.js?v=3',
   './renju-lib-loader.js?v=1',
-  './renju-search-worker.js?v=4',
   './renju-main-fallback.js?v=3',
-  './app.js?v=287',
+  './app.js?v=288',
   './library-worker.js?v=1'
 ];
 
@@ -246,7 +245,11 @@ self.addEventListener('fetch', function (e) {
           });
         });
       }
-      if (forceFresh) return fetchFreshTimeout();
+      if (forceFresh) return fetchFreshIndex(6500).then(function (r) {
+        return withIsolation(r, true);
+      }).catch(function () {
+        return fromCache().then(function (hit) { return hit ? withIsolation(hit, true) : Response.error(); });
+      });
       return fromCache().then(function (hit) {
         if (!hit) return fetchFreshTimeout();
         return new Promise(function (resolve) {
