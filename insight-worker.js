@@ -2,16 +2,22 @@
  * 基于开源 Rapfi WASM（Gomocup 协议），在 Web Worker 中逐手评估局面。
  * 使用多线程 pthread 版引擎（需站点提供 COOP/COEP + SharedArrayBuffer）。
  * 与桌面复盘器相互独立：这里使用自己的消息协议与结果结构。
+ *
+ * 引擎来源（v291 起全部接入点统一替换）：
+ *   Rapfi 0.44.1 WebAssembly 调试构建（single / multi simd128 + 统一 40MB NNUE 权重）
+ *   由 Meter-Gomoku 网页版专门调试提供：
+ *   https://github.com/xiaoxu4452/Meter-Gomoku/tree/main/calc/engine
+ *   上游开源项目 Rapfi（作者 dhbloo，GPLv3）：https://github.com/dhbloo/rapfi
  */
 
-var QJ_WORKER_VERSION = 84;
+var QJ_WORKER_VERSION = 85;
 
 // Emscripten pthread 子工作线程会以 name="em-pthread" 加载本脚本。
 // 此时只需加载引擎脚本，其末尾的 `isPthread && Rapfi()` 会自动接管线程，
 // 绝不能继续执行下面的控制逻辑（否则 self.onmessage 会覆盖引擎的消息处理器）。
 if (self.name === 'em-pthread') {
   // 子线程上下文不经过下方函数声明的初始化，必须内联构造 URL（含 sharecode）。
-  var _eu = new URL('./engine/rapfi-multi-simd128.js', self.location.href);
+  var _eu = new URL('./engine/rapfi-multi-044-simd128.js', self.location.href);
   var _sc = new URLSearchParams(self.location.search).get('sharecode');
   if (_sc) _eu.searchParams.set('sharecode', _sc);
   importScripts(_eu.href);
@@ -121,7 +127,7 @@ function assetUrlCandidates(file) {
 // 外部赋值改不到。所以多线程必须走真实 Worker URL（带 sharecode），
 // 让 em-pthread 分支从真实 insight-worker.js 派生；Blob Worker 的 blob: 地址会失败。
 var ENGINE_MULTI = false;
-var ENGINE_SCRIPT = 'rapfi-single-simd128.js';
+var ENGINE_SCRIPT = 'rapfi-single-044-simd128.js';
 var ASSET_VERSION = 'mix9svq-single-20261219-1';
 var CHUNK_BYTES = 2 * 1024 * 1024;
 var ASSETS = null;
@@ -129,36 +135,34 @@ function chooseEngine(multi) {
   var isolated = (typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated) &&
     (typeof SharedArrayBuffer !== 'undefined');
   ENGINE_MULTI = !!multi && !!isolated;
-  ENGINE_SCRIPT = ENGINE_MULTI ? 'rapfi-multi-simd128.js' : 'rapfi-single-simd128.js';
-  ASSET_VERSION = ENGINE_MULTI ? 'mix9svq-multi-20261212-2' : 'mix9svq-single-20261219-1';
+  // 统一使用 Meter-Gomoku 专门调试的 Rapfi 0.44.1 Web 构建：
+  // single / multi 共用同一份 40MB 权重（rapfi-044.data）。
+  // 权重在仓库里拆成 3 个 <20MB 的分段（jsDelivr 单文件上限 20MB），下载后拼回并做 SHA-256。
+  ENGINE_SCRIPT = ENGINE_MULTI ? 'rapfi-multi-044-simd128.js' : 'rapfi-single-044-simd128.js';
+  ASSET_VERSION = 'rapfi044-20261221-1';
+  var DATA_044 = {
+    file: 'rapfi-044.data',
+    size: 40264694,
+    parts: [
+      { file: 'rapfi-044.data.p1', size: 13500000 },
+      { file: 'rapfi-044.data.p2', size: 13500000 },
+      { file: 'rapfi-044.data.p3', size: 13264694 }
+    ],
+    sha256: 'f40f4c110b5c678683e0eafbd60047ea73922cfc288409d707e558a6dff8a759'
+  };
   ASSETS = ENGINE_MULTI ? {
-    data: {
-      file: 'rapfi-multi-simd128.data',
-      size: 40265721,
-      // 38MB 权重拆成 3 个 <20MB 分段，才能走 jsDelivr 镜像（单文件上限 20MB）。
-      // 下载后按原顺序拼回并做整文件 SHA-256 校验，与官方包完全一致。
-      parts: [
-        { file: 'rapfi-multi-simd128.data.p1', size: 13500000 },
-        { file: 'rapfi-multi-simd128.data.p2', size: 13500000 },
-        { file: 'rapfi-multi-simd128.data.p3', size: 13265721 }
-      ],
-      sha256: '1f5eb161f324d8fa3c020e828bc6f24e20efdde8439bd1c7b34d771f946ed587'
-    },
+    data: DATA_044,
     wasm: {
-      file: 'rapfi-multi-simd128.wasm',
-      size: 1296650,
-      sha256: 'd25283ce1c11afa8871269c8182731dc5ddff9b95c92136aad0b3541a38f1429'
+      file: 'rapfi-multi-044-simd128.wasm',
+      size: 1228469,
+      sha256: 'b0be2080d83b144686e01d0e6c4065a8debb1d76f3d158348d1435fdcf83740a'
     }
   } : {
-    data: {
-      file: 'rapfi-single-simd128.data',
-      size: 10375692,
-      sha256: '65bdcb710e5dd1d8d1f924035adc7d06b8d2bf8b0f7615e62fc37033b4299f26'
-    },
+    data: DATA_044,
     wasm: {
-      file: 'rapfi-single-simd128.wasm',
-      size: 1187682,
-      sha256: 'd15ffd72b5bd1c49d16f9a978a15a9614462e34473be5635303f853c43ed3c25'
+      file: 'rapfi-single-044-simd128.wasm',
+      size: 1198861,
+      sha256: '1aa6a4e095785a289fdb071a8c8a0abc96476856ae69dddba9575f3a49fef689'
     }
   };
 }
@@ -671,7 +675,7 @@ function engineScriptCandidates() {
 // 引擎内核 JS（~50KB）本机缓存：之前每次打开都 fetch(cache:'no-store') 走网络/镜像，
 // 实测暖启动仍要 2 秒多；按引擎文件名存进同一个 IndexedDB，下次毫秒级读取。
 // 引擎文件有更新时同步递增 ENGINE_SCRIPT_CACHE_VER（清理旧缓存由覆盖同名键完成）。
-var ENGINE_SCRIPT_CACHE_VER = '20261220-1';
+var ENGINE_SCRIPT_CACHE_VER = '20261221-rapfi044-1';
 function engineScriptCacheKey() { return '__engine_script__|' + ENGINE_SCRIPT; }
 function loadCachedEngineScript() {
   return dbGet('files', engineScriptCacheKey()).then(function (rec) {
@@ -795,9 +799,20 @@ async function boot(bootOpts) {
     return;
   }
   self.Rapfi({
-    locateFile: function (p) { return assetUrl(p); },
+    // 044 版 Emscripten 运行时不再自动回退 self.location.href 作为 pthread 主脚本地址；
+    // 本线程由 Blob 引导脚本 eval 起来，必须显式告知 pthread 子线程加载同一个引导脚本
+    // （引导脚本里的 em-pthread 分支会 importScripts 044 multi 内核）。
+    mainScriptUrlOrBlob: self.location.href,
+    locateFile: function (p) {
+      // 044 版脚本内部仍写着旧的默认资源名（rapfi-*-simd128.wasm/.data）；
+      // 这里统一映射到本机缓存的 044 资产名，避免请求到仓库里遗留的旧版文件。
+      var s = String(p || '');
+      if (/\.wasm(\?|$)/.test(s)) return assetUrl(ASSETS.wasm.file);
+      if (/\.data(\?|$)/.test(s)) return assetUrl(ASSETS.data.file);
+      return assetUrl(s);
+    },
     // ★ 关键提速：Rapfi 这版 Emscripten 构建不读取 wasmBinary，仍会自己 fetch 一次
-    // rapfi-multi-simd128.wasm（~1.3MB，GitHub Pages 在国内常要几秒到几十秒，正是
+    // rapfi-*-044-simd128.wasm（~1.2MB，GitHub Pages 在国内常要几秒到几十秒，正是
     // 「已从本机读取缓存（NNUE 权重），正在启动引擎…」久等的元凶）。这里用官方支持的
     // instantiateWasm 钩子直接把本机 IndexedDB 里已校验的 wasmBuf 交给 WebAssembly，
     // 暖启动完全不发 wasm 网络请求。
@@ -1501,14 +1516,20 @@ function waitForMove(timeoutMs, needEval, watchdogMs, waitFullBudget) {
         cmd('STOP');
       }, watchdogMs);
     }
+    var firstMvAt = 0;
     var timer = setInterval(function () {
       var mv = parseLine();
       // ★ 必须等「INFO PV DONE + 独立坐标行」完整落地才结算。
       // Rapfi 在一次搜索里每个迭代都会输出一组 EVAL/WINRATE/BESTLINE/PV DONE，
       // 曾把 BESTLINE 当成提前完成信号，结果 0.5 秒就出一手（一秒十多手），
       // 评分取的是浅层迭代值，整盘乱评。BESTLINE 兜底只允许在超时后使用。
+      // 例外：044 版在空盘/定式一手等“直接给坐标”的局面上不会输出任何 INFO PV DONE，
+      // 只吐一行坐标（如空盘 7,7）。若死等 PV DONE，AI 会在开局/提示时卡到看门狗超时。
+      if (mv && !firstMvAt) firstMvAt = Date.now();
       var elapsed = Date.now() - started;
-      var ready = !!mv && (!needEval || hasCompleteSearch());
+      var complete = hasCompleteSearch();
+      var coordOnly = !!mv && !!firstMvAt && !complete && (Date.now() - firstMvAt >= 100);
+      var ready = !!mv && (!needEval || complete || coordOnly);
       var expired = elapsed > timeoutMs;
       // STOP 之后引擎若仍不吐结果，必须有硬上限，否则 worker 永久卡在这手。
       // 硬上限只在 watchdog 触发后才生效，远大于正常预算，不影响正常结算。
@@ -1646,14 +1667,18 @@ function aiCandidates(b, moves, aiColor, primary, banned, limit) {
 
 function aiSearch(moves, budgetMs, opts, watchdogMs) {
   clearLines();
-  var board = 'BOARD';
+  var board = 'YXBOARD';
   for (var j = 0; j < moves.length; j++) {
     var m = moves[j];
     board += ' ' + m.x + ',' + m.y + ',' + (m.color === 2 ? 2 : 1);
   }
   board += ' DONE';
   applyLimits(opts);
+  // 044 版与 Meter-Gomoku 同序列：YXBLOCKRESET → YXBOARD → YXNBEST 才真正开始搜索；
+  // 旧 043 的 BOARD 兼容命令只摆盘不启动搜索，044 不再隐式触发。
+  cmd('YXBLOCKRESET');
   cmd(board);
+  cmd('YXNBEST 1');
   return waitForMove((watchdogMs || budgetMs) + 1200, true, watchdogMs).then(function (best) {
     var block = currentBlock();
     var wt = blockInfo('WINRATE', block);
@@ -1765,6 +1790,7 @@ async function aiSearchMulti(moves, budgetMs, n, opts, watchdogMs) {
   }
   board += ' DONE';
   applyLimits(opts);
+  cmd('YXBLOCKRESET');
   cmd(board);
   cmd('YXNBEST ' + Math.max(2, n));
   return waitForMove((watchdogMs || budgetMs) + 1200, true, watchdogMs).then(function (best) {
@@ -1833,13 +1859,15 @@ function puzzleReply(token, moves, aiColor, banned) {
   };
   applySetup(1, opts, false);
   clearLines();
-  var boardCmd = 'BOARD';
+  var boardCmd = 'YXBOARD';
   for (var j = 0; j < moves.length; j++) {
     var m = moves[j] || {};
     boardCmd += ' ' + (m.x | 0) + ',' + (m.y | 0) + ',' + (m.color === 2 ? 2 : 1);
   }
   boardCmd += ' DONE';
+  cmd('YXBLOCKRESET');
   cmd(boardCmd);
+  cmd('YXNBEST 1');
   return waitForMove(2600, false, 2200).then(function (best) {
     if (!best || best.x < 0 || best.y < 0 || best.x >= AI_N || best.y >= AI_N ||
         aiAt(board, best.x, best.y) !== 0 || ban[best.x + ',' + best.y]) {

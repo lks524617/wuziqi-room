@@ -7,7 +7,7 @@
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261221-2052';
+  const QJ_BUILD = '20261221-2110';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -1018,7 +1018,7 @@
       '（' + (caps.isolated ? '已启用多线程' : '降级单线程') + '）' +
       ' · 隔离 ' + (caps.coi ? '✓' : '✗') + ' / SAB ' + (caps.sab ? '✓' : '✗') +
       ' · 哈希上限 ' + caps.hashCap + 'MB（设备约 ' + caps.memGB + 'GB）· 当前 ' + t + ' 线程 / ' + h + 'MB。' +
-      why + '。首次分析需下载引擎权重（多线程约 38MB / 单线程约 10MB），支持断点续传。改线程或哈希后请点「停止」再重新分析。';
+      why + '。引擎为 Rapfi 0.44.1 网页调试构建（来源：Meter-Gomoku calc/engine）。首次分析需下载约 40MB 统一权重，支持断点续传。改线程或哈希后请点「停止」再重新分析。';
   }
   function anOptions() {
     const threadsEl = $('#an-threads'), hashEl = $('#an-hash');
@@ -2371,7 +2371,7 @@
         var caps = typeof anCaps === 'function' ? anCaps() : (insightCaps || (typeof detectInsightCaps === 'function' ? detectInsightCaps() : null));
         wantMulti = !!(insightAllowRealWorker && caps && caps.isolated && caps.threadCap > 1);
       } catch (e) {}
-      var wantKey = wantMulti ? 'rapfi-multi-simd128.data' : 'rapfi-single-simd128.data';
+      var wantKey = 'rapfi-044.data'; // v291 起 single/multi 共用 Rapfi 0.44.1 统一权重
       if (!window.indexedDB) { cb(false); return; }
       var req = indexedDB.open('rapfi-assets');
       req.onupgradeneeded = function () { try { req.transaction.abort(); } catch (e) {} };
@@ -3689,7 +3689,7 @@
     // 用户直接进解题页时 worker 从未创建，于是无限等待、CPU 完全不动。
     if (!puzzleEngineBooted()) {
       puzzleEnsureWorker();
-      $('#puzzle-status').textContent = '引擎首次加载中（需下载约 38MB 权重），就绪后自动应手…';
+      $('#puzzle-status').textContent = '引擎首次加载中（Rapfi 0.44.1，需下载约 40MB 权重），就绪后自动应手…';
     } else {
       send();
       return;
@@ -6792,7 +6792,7 @@
     let shareCode = '';
     try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
     const engineBase = new URL('engine/', location.href).href;
-    const scriptUrl = new URL('insight-worker.js?v=84' + (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : ''), location.href).href;
+    const scriptUrl = new URL('insight-worker.js?v=85' + (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : ''), location.href).href;
     const bootSrc = [
       'self.__QJ_ENGINE_BASE__ = ' + JSON.stringify(engineBase) + ';',
       'self.__QJ_SHARECODE__ = ' + JSON.stringify(shareCode) + ';',
@@ -6940,7 +6940,7 @@
     var shareCode = '';
     try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
     // 重建时带 cache-buster（时间戳 + 重试次数），绕过损坏的缓存响应。
-    var scriptUrl = new URL('insight-worker.js?v=84' +
+    var scriptUrl = new URL('insight-worker.js?v=85' +
       (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : '') +
       (insightWorkerRetries > 0 ? '&r=' + Date.now() + '_' + insightWorkerRetries : ''), location.href).href;
     // 分析线程脚本候选源：GitHub Pages 原站 + jsDelivr 镜像并行竞速。
@@ -6951,7 +6951,7 @@
       var ghM = /^([^.]+)\.github\.io$/i.exec(locU.hostname || '');
       var ghParts = (locU.pathname || '').split('/').filter(Boolean);
       if (ghM && ghParts.length) {
-        var cdnBase = 'https://cdn.jsdelivr.net/gh/' + ghM[1] + '/' + ghParts[0] + '@main/insight-worker.js?v=84';
+        var cdnBase = 'https://cdn.jsdelivr.net/gh/' + ghM[1] + '/' + ghParts[0] + '@main/insight-worker.js?v=85';
         if (insightWorkerRetries > 0) cdnBase += '&r=' + Date.now() + '_' + insightWorkerRetries;
         workerScriptUrls.push(cdnBase);
         workerScriptUrls.push(cdnBase.replace('//cdn.jsdelivr.net/', '//fastly.jsdelivr.net/'));
@@ -6975,14 +6975,14 @@
     // 直接用注入的真实引擎目录 importScripts 引擎 JS，末尾 isPthread&&Rapfi() 自动接管子线程。
     try {
       var engineBase = new URL('engine/', location.href).href;
-      var workerCodeCacheUrl = new URL('__qj_worker_code__?v=84', location.href).href;
+      var workerCodeCacheUrl = new URL('__qj_worker_code__?v=85', location.href).href;
       bootstrapUrl = scriptUrl;
       var bootSrc = [
         'self.__QJ_ENGINE_BASE__ = ' + JSON.stringify(engineBase) + ';',
         'self.__QJ_SHARECODE__ = ' + JSON.stringify(shareCode) + ';',
         'self.__QJ_WORKER_CODE_CACHE__ = ' + JSON.stringify(workerCodeCacheUrl) + ';',
         'if (self.name === "em-pthread") {',
-        '  var _eu = self.__QJ_ENGINE_BASE__ + "rapfi-multi-simd128.js";',
+        '  var _eu = self.__QJ_ENGINE_BASE__ + "rapfi-multi-044-simd128.js";',
         '  if (self.__QJ_SHARECODE__) _eu += "?sharecode=" + encodeURIComponent(self.__QJ_SHARECODE__);',
         '  importScripts(_eu);',
         '} else {',
@@ -6994,7 +6994,7 @@
         '  function accept(src) {',
         '    if (settled || running) return;',
         '    if (src.indexOf("棋间 · 棋局洞察引擎线程") < 0) throw new Error("响应不是引擎脚本");',
-        '    if (src.indexOf("QJ_WORKER_VERSION = 84") < 0) throw new Error("线程脚本版本不符");',
+        '    if (src.indexOf("QJ_WORKER_VERSION = 85") < 0) throw new Error("线程脚本版本不符");',
         '    running = true;',
         '    try { (0, eval)(src); } catch (err) { running = false; throw err; }',
         '    settled = true;',
@@ -7109,7 +7109,7 @@
       } else if (m.evt === 'asset-start') {
         const sizeHint = m.name === 'wasm'
           ? (insightBootMulti ? '约 1.3MB' : '约 1.2MB')
-          : (insightBootMulti ? '约 38MB' : '约 10MB');
+          : '约 40MB';
         setEngineBootStatus('正在下载 ' + assetName + '（' + sizeHint + '），首次使用会自动保存到本机…');
       } else if (m.evt === 'asset-download') {
         const mb = a => (a / 1048576).toFixed(1);
@@ -7168,7 +7168,7 @@
         // 缓存恢复文案或逐手分析状态（否则重进页面会看到「已完成」却写「可以开始洞察」）。
         const insightWorkVisible = $('#insight-work') && !$('#insight-work').classList.contains('hidden');
         const hasInsightState = insightWorkVisible && (insightBusy || insightPaused || (insightRows && insightRows.length > 0));
-        if (!hasInsightState) $('#insight-status').textContent = '引擎 v22 已就绪，可以开始洞察。 · 界面 ' + QJ_BUILD;
+        if (!hasInsightState) $('#insight-status').textContent = '引擎 Rapfi 0.44.1 已就绪，可以开始洞察。 · 界面 ' + QJ_BUILD;
         if (mode === 'ai') {
           if (aiCandidatePending && aiCandidateCtx) {
             const ctx = aiCandidateCtx;
@@ -7331,7 +7331,7 @@
             ratingNote = ' · 已归档 ' + ratingCommit.attributed + ' 名棋手（按姓名分别累计）';
           }
         }
-        $('#insight-status').textContent = '洞察完成 · 引擎 v22 · ' + rn + ' · 共录入 ' + insightMoves.length + ' 手' + terminalNote +
+        $('#insight-status').textContent = '洞察完成 · Rapfi 0.44.1 · ' + rn + ' · 共录入 ' + insightMoves.length + ' 手' + terminalNote +
           deterministicNote + watchdogNote + skipped +
           (forcedSkipped ? ' · ' + forcedSkipped + ' 手强制/成五手不计好手' : '') + hashNote + ratingNote + '。';
         if (insightActiveCacheKey && insightRows.length === insightMoves.length &&
@@ -10063,7 +10063,7 @@
       ctx.font = '600 22px ' + PDF_FONT; ctx.fillStyle = '#24292f'; ctx.textBaseline = 'top';
       ctx.fillText('个人深度分析库报告', M, y); y += 32;
       ctx.font = '11px ' + PDF_FONT; ctx.fillStyle = '#6b7280';
-      ctx.fillText('棋间 GOMOKU · 生成于 ' + d.dateStr + ' · 引擎 Rapfi · ' + d.famName, M, y); y += 26;
+      ctx.fillText('棋间 GOMOKU · 生成于 ' + d.dateStr + ' · 引擎 Rapfi 0.44.1 · ' + d.famName, M, y); y += 26;
 
       room(84);
       ctx.fillStyle = '#faf7f1'; ctx.fillRect(M, y, CW, 82);
@@ -10133,7 +10133,7 @@
     ctx.font = '600 22px ' + PDF_FONT; ctx.fillStyle = '#24292f'; ctx.textBaseline = 'top';
     ctx.fillText('棋局复盘分析报告', M, y); y += 32;
     ctx.font = '11px ' + PDF_FONT; ctx.fillStyle = '#6b7280';
-    ctx.fillText('棋间 GOMOKU · 生成于 ' + d.dateStr + ' · 引擎 Rapfi' + (d.gameMeta ? ' · RenjuNet 对局' : ''), M, y); y += 26;
+    ctx.fillText('棋间 GOMOKU · 生成于 ' + d.dateStr + ' · 引擎 Rapfi 0.44.1' + (d.gameMeta ? ' · RenjuNet 对局' : ''), M, y); y += 26;
 
     // 终局/禁手结果前置到首页最显眼位置，而不是埋在说明表里。
     if (d.a.terminalPly) {
