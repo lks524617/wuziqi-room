@@ -12,7 +12,7 @@
  */
 'use strict';
 
-var SW_VERSION = 'wzq-cache-20261220-2225a';
+var SW_VERSION = 'wzq-cache-20261221-1325a';
 var CACHE = 'wzq-static-' + SW_VERSION;
 var MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/';
 
@@ -22,7 +22,7 @@ var MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/';
 var PRECACHE = [
   './',
   './index.html',
-  './styles.css?v=93',
+  './styles.css?v=94',
   './mobile.css?v=62',
   './peerjs.min.js?v=1',
   './peer-cloud.js?v=1',
@@ -36,7 +36,7 @@ var PRECACHE = [
   './renju-search.js?v=3',
   './renju-search-worker.js?v=2',
   './renju-main-fallback.js?v=2',
-  './app.js?v=283',
+  './app.js?v=284',
   './library-worker.js?v=1'
 ];
 
