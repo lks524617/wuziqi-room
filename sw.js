@@ -12,7 +12,7 @@
  */
 'use strict';
 
-var SW_VERSION = 'wzq-cache-20261221-1948a';
+var SW_VERSION = 'wzq-cache-20261221-2022a';
 var CACHE = 'wzq-static-' + SW_VERSION;
 var MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/';
 
@@ -75,12 +75,35 @@ function mirrorUrl(urlOrPath) {
   } catch (e) { return ''; }
 }
 
+// HTML 响应强制纠正 Content-Type：jsDelivr 对 .html 返回 text/plain + nosniff，
+// 直接透传/缓存会让浏览器把首页显示成一整屏 HTML 源码。
+function htmlResponse(res) {
+  if (!res) return res;
+  var h = new Headers(res.headers);
+  h.set('Content-Type', 'text/html; charset=utf-8');
+  h.delete('Content-Length');
+  h.delete('Content-Encoding');
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
+}
+
+function isHtmlAsset(urlOrPath) {
+  try {
+    var u = new URL(urlOrPath, self.registration.scope);
+    return u.pathname === '/' || /\/$/.test(u.pathname) || /\/index\.html$/.test(u.pathname);
+  } catch (e) { return false; }
+}
+
 function withIsolation(res, isNav) {
   if (!res) return res;
   var h = new Headers(res.headers);
   h.set('Cross-Origin-Resource-Policy', 'same-origin');
   h.set('Cross-Origin-Embedder-Policy', 'require-corp');
-  if (isNav) h.set('Cross-Origin-Opener-Policy', 'same-origin');
+  if (isNav) {
+    h.set('Cross-Origin-Opener-Policy', 'same-origin');
+    h.set('Content-Type', 'text/html; charset=utf-8');
+    h.delete('Content-Length');
+    h.delete('Content-Encoding');
+  }
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
 }
 
@@ -142,7 +165,9 @@ function fetchWithMirror(url, ms) {
 
 function precacheOne(cache, url, ms) {
   return fetchWithMirror(url, ms || 7000).then(function (r) {
-    if (r && r.ok) return cache.put(url, r);
+    if (!r || !r.ok) return;
+    if (isHtmlAsset(url)) return cache.put(url, htmlResponse(r.clone()));
+    return cache.put(url, r);
   }).catch(function () {});
 }
 
@@ -176,7 +201,7 @@ self.addEventListener('activate', function (e) {
 
 function cacheIndexResponse(res) {
   if (!res || !res.ok) return Promise.resolve(false);
-  var copy = res.clone();
+  var copy = htmlResponse(res.clone());
   return caches.open(CACHE).then(function (c) {
     return c.put('./index.html', copy);
   }).then(function () { return true; }).catch(function () { return false; });
@@ -229,8 +254,7 @@ self.addEventListener('fetch', function (e) {
         return fetch(req, { cache: 'no-store', signal: ctl ? ctl.signal : undefined }).then(function (r) {
           clearTimeout(timer);
           if (!r || !r.ok) throw new Error('HTTP');
-          var copy = r.clone();
-          caches.open(CACHE).then(function (c) { c.put('./index.html', copy); }).catch(function () {});
+          caches.open(CACHE).then(function (c) { c.put('./index.html', htmlResponse(r.clone())); }).catch(function () {});
           return withIsolation(r, true);
         }).catch(function () {
           clearTimeout(timer);
