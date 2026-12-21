@@ -7,7 +7,7 @@
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261221-1325';
+  const QJ_BUILD = '20261221-1407';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -923,6 +923,27 @@
       btn.classList.toggle('is-on', Number(btn.dataset.anBudget) === cur);
     });
   }
+  // 拆棋分析哈希默认 128MB：Rapfi 首轮搜索会清零整张置换表，512MB 在部分电脑上要多等 1.5–2 秒；
+  // 128MB 对交互式持续分析已足够，启动明显更快。老版本默认留下的 512 做一次迁移。
+  const AN_HASH_DEFAULT = 128;
+  function anSavedHash() {
+    let raw = null;
+    try {
+      raw = localStorage.getItem('qj_analysis_hash');
+      // 与旧版兼容：洞察页曾单独存 qj_insight_hash_max，优先沿用用户显式设置。
+      if (raw === null || raw === '') raw = localStorage.getItem('qj_insight_hash_max');
+      const explicit = localStorage.getItem('qj_analysis_hash_explicit') === '1';
+      if (!explicit && String(raw) === '512') {
+        try {
+          localStorage.setItem('qj_analysis_hash', '128');
+          if (localStorage.getItem('qj_insight_hash_max')) localStorage.setItem('qj_insight_hash_max', '128');
+        } catch (e) {}
+        return AN_HASH_DEFAULT;
+      }
+    } catch (e) {}
+    const n = Number(raw);
+    return Number.isFinite(n) && n >= 128 ? n : AN_HASH_DEFAULT;
+  }
   function anFillPerformance() {
     const caps = anCaps();
     const tEl = $('#an-threads'), hEl = $('#an-hash'), cEl = $('#an-count');
@@ -947,11 +968,13 @@
     }
     if (hEl) {
       hEl.min = '128'; hEl.max = String(caps.hashCap); hEl.step = '128'; hEl.disabled = false;
-      const saved = Number(localStorage.getItem('qj_analysis_hash'));
-      hEl.value = String(anClampHash(Number.isFinite(saved) && saved >= 128 ? saved : Math.min(caps.hashCap, 512)));
+      hEl.value = String(anClampHash(anSavedHash()));
       hEl.onchange = () => {
         hEl.value = String(anClampHash(hEl.value));
-        localStorage.setItem('qj_analysis_hash', hEl.value);
+        try {
+          localStorage.setItem('qj_analysis_hash', hEl.value);
+          localStorage.setItem('qj_analysis_hash_explicit', '1');
+        } catch (e) {}
         anUpdateCapNote();
       };
     }
@@ -1000,7 +1023,7 @@
   function anOptions() {
     const threadsEl = $('#an-threads'), hashEl = $('#an-hash');
     const threads = threadsEl ? anClampThreads(threadsEl.value) : 1;
-    const hashMb = hashEl ? anClampHash(hashEl.value) : 256;
+    const hashMb = hashEl ? anClampHash(hashEl.value) : anSavedHash();
     const cautionEl = $('#an-caution');
     const caution = cautionEl && Number(cautionEl.value) === 3 ? 3 : 5;
     const nodesEl = $('#an-nodes');
@@ -6765,7 +6788,7 @@
     let shareCode = '';
     try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
     const engineBase = new URL('engine/', location.href).href;
-    const scriptUrl = new URL('insight-worker.js?v=81' + (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : ''), location.href).href;
+    const scriptUrl = new URL('insight-worker.js?v=82' + (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : ''), location.href).href;
     const bootSrc = [
       'self.__QJ_ENGINE_BASE__ = ' + JSON.stringify(engineBase) + ';',
       'self.__QJ_SHARECODE__ = ' + JSON.stringify(shareCode) + ';',
@@ -6913,7 +6936,7 @@
     var shareCode = '';
     try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
     // 重建时带 cache-buster（时间戳 + 重试次数），绕过损坏的缓存响应。
-    var scriptUrl = new URL('insight-worker.js?v=81' +
+    var scriptUrl = new URL('insight-worker.js?v=82' +
       (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : '') +
       (insightWorkerRetries > 0 ? '&r=' + Date.now() + '_' + insightWorkerRetries : ''), location.href).href;
     // 分析线程脚本候选源：GitHub Pages 原站 + jsDelivr 镜像并行竞速。
@@ -6924,7 +6947,7 @@
       var ghM = /^([^.]+)\.github\.io$/i.exec(locU.hostname || '');
       var ghParts = (locU.pathname || '').split('/').filter(Boolean);
       if (ghM && ghParts.length) {
-        var cdnBase = 'https://cdn.jsdelivr.net/gh/' + ghM[1] + '/' + ghParts[0] + '@main/insight-worker.js?v=81';
+        var cdnBase = 'https://cdn.jsdelivr.net/gh/' + ghM[1] + '/' + ghParts[0] + '@main/insight-worker.js?v=82';
         if (insightWorkerRetries > 0) cdnBase += '&r=' + Date.now() + '_' + insightWorkerRetries;
         workerScriptUrls.push(cdnBase);
         workerScriptUrls.push(cdnBase.replace('//cdn.jsdelivr.net/', '//fastly.jsdelivr.net/'));
@@ -6938,8 +6961,8 @@
     insightBootThreads = wantMulti
       ? Math.max(2, Math.min(caps.threadCap, Number.isFinite(threadsSaved) && threadsSaved >= 2 ? threadsSaved : Math.min(caps.threadCap, 4)))
       : 1;
-    const hashSaved = Number(localStorage.getItem('qj_insight_hash_max') || localStorage.getItem('qj_analysis_hash'));
-    insightBootHash = Math.max(128, Math.min(caps.hashCap, Number.isFinite(hashSaved) && hashSaved >= 128 ? hashSaved : Math.min(caps.hashCap, 512)));
+    const hashSaved = (typeof anSavedHash === 'function') ? anSavedHash() : Number(localStorage.getItem('qj_analysis_hash'));
+    insightBootHash = Math.max(128, Math.min(caps.hashCap, Number.isFinite(hashSaved) && hashSaved >= 128 ? hashSaved : AN_HASH_DEFAULT));
 
     // 统一走 Blob 引导：静态托管的 Worker URL 请求（Sec-Fetch-Dest=worker）在本站会失败，
     // 而 fetch(text/javascript) 正常，故用 Blob 引导脚本 fetch 源码再 eval（保留明确错误诊断）。
@@ -6948,7 +6971,7 @@
     // 直接用注入的真实引擎目录 importScripts 引擎 JS，末尾 isPthread&&Rapfi() 自动接管子线程。
     try {
       var engineBase = new URL('engine/', location.href).href;
-      var workerCodeCacheUrl = new URL('__qj_worker_code__?v=81', location.href).href;
+      var workerCodeCacheUrl = new URL('__qj_worker_code__?v=82', location.href).href;
       bootstrapUrl = scriptUrl;
       var bootSrc = [
         'self.__QJ_ENGINE_BASE__ = ' + JSON.stringify(engineBase) + ';',
@@ -6967,7 +6990,7 @@
         '  function accept(src) {',
         '    if (settled || running) return;',
         '    if (src.indexOf("棋间 · 棋局洞察引擎线程") < 0) throw new Error("响应不是引擎脚本");',
-        '    if (src.indexOf("QJ_WORKER_VERSION = 81") < 0) throw new Error("线程脚本版本不符");',
+        '    if (src.indexOf("QJ_WORKER_VERSION = 82") < 0) throw new Error("线程脚本版本不符");',
         '    running = true;',
         '    try { (0, eval)(src); } catch (err) { running = false; throw err; }',
         '    settled = true;',
@@ -10903,17 +10926,15 @@
   restoreAuth().then(initialRoute);
   // 之前成功加载过引擎的桌面回访用户：首页空闲时后台预热（不弹遮罩、不打扰操作），
   // 点进拆棋/洞察/解题直接可用；确认本机还有权重缓存才启动，不会在首页偷偷重下 38MB。
-  setTimeout(function () {
-    try {
-      if (localStorage.getItem('qj_engine_ready_once') !== '1') return;
-      if (document.documentElement.classList.contains('is-mobile')) return;
-      var av = $('#view-analysis'), hv = $('#view-home');
-      if ((av && !av.classList.contains('hidden')) || (hv && !hv.classList.contains('hidden'))) {
-        anWarmTries = 0;
-        anScheduleWarmEngine(0);
-      }
-    } catch (e) {}
-  }, 350);
+  // v285：应用脚本一就绪立刻在空闲时预热引擎（旧实现固定等 350ms），
+  // 回访桌面端用户点进拆棋页时多数已预热完成，不再干等引擎启动。
+  try {
+    if (localStorage.getItem('qj_engine_ready_once') === '1' &&
+        !document.documentElement.classList.contains('is-mobile')) {
+      anWarmTries = 0;
+      anScheduleWarmEngine(0);
+    }
+  } catch (e) {}
 
   // 自检入口（诊断用）：
   //   ?autotest=1 → 复现「连珠 RIF + 49 手全谱」（曾触发 b is not defined 的场景）

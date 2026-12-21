@@ -12,7 +12,7 @@
  */
 'use strict';
 
-var SW_VERSION = 'wzq-cache-20261221-1325a';
+var SW_VERSION = 'wzq-cache-20261221-1407a';
 var CACHE = 'wzq-static-' + SW_VERSION;
 var MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/';
 
@@ -36,7 +36,7 @@ var PRECACHE = [
   './renju-search.js?v=3',
   './renju-search-worker.js?v=2',
   './renju-main-fallback.js?v=2',
-  './app.js?v=284',
+  './app.js?v=285',
   './library-worker.js?v=1'
 ];
 
@@ -103,15 +103,40 @@ function fetchTimeout(url, ms, opts) {
   });
 }
 
-// 原域优先（带超时）→ jsDelivr 镜像兜底，避免单点 503/几十秒无响应。
+// 原域与 jsDelivr 镜像同时竞速：谁先成功用谁，避免原站 503/几十秒无响应把首屏拖死。
 function fetchWithMirror(url, ms) {
-  return fetchTimeout(url, ms || 7000, { cache: 'no-store' }).then(function (r) {
-    if (!r || !r.ok) throw new Error('HTTP ' + (r && r.status));
-    return r;
-  }).catch(function () {
-    var m = mirrorUrl(url);
-    if (!m) return Response.error();
-    return fetchTimeout(m, (ms || 7000) + 1500, { cache: 'no-store' });
+  var wait = ms || 7000;
+  var list = [url];
+  var m = mirrorUrl(url);
+  if (m && m !== String(url)) list.push(m);
+  return new Promise(function (resolve, reject) {
+    var pending = list.length, settled = false, ctrls = [];
+    function failOne() {
+      if (settled) return;
+      if (--pending <= 0) { settled = true; reject(new Error('all sources failed')); }
+    }
+    list.forEach(function (u) {
+      var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      if (ctl) ctrls.push(ctl);
+      var done = false;
+      var timer = setTimeout(function () {
+        if (done || settled) return;
+        done = true;
+        try { ctl && ctl.abort(); } catch (e) {}
+        failOne();
+      }, wait);
+      fetch(u, { cache: 'no-store', signal: ctl ? ctl.signal : undefined }).then(function (r) {
+        if (done || settled) return;
+        if (!r || !r.ok) throw new Error('HTTP ' + (r && r.status));
+        done = true; clearTimeout(timer); settled = true;
+        ctrls.forEach(function (c) { try { if (c !== ctl) c.abort(); } catch (e) {} });
+        resolve(r);
+      }).catch(function () {
+        if (done || settled) return;
+        done = true; clearTimeout(timer);
+        failOne();
+      });
+    });
   });
 }
 
@@ -157,16 +182,22 @@ function cacheIndexResponse(res) {
   }).then(function () { return true; }).catch(function () { return false; });
 }
 
-// 取一份最新 HTML 写入当前版本缓存；原域超时/失败再走 jsDelivr 镜像。
+// 取一份最新 HTML 写入当前版本缓存；原域与 jsDelivr 镜像并发竞速，先成功的用。
 function fetchFreshIndex(ms) {
   var wait = ms || 6000;
-  return fetchTimeout(self.registration.scope, wait, { cache: 'no-store' }).then(function (r) {
-    if (!r || !r.ok) throw new Error('HTTP ' + (r && r.status));
-    return cacheIndexResponse(r).then(function () { return r; });
-  }).catch(function () {
-    return fetchTimeout(MIRROR_BASE + 'index.html', wait + 1500, { cache: 'no-store' }).then(function (r) {
-      if (!r || !r.ok) throw new Error('HTTP ' + (r && r.status));
-      return cacheIndexResponse(r).then(function () { return r; });
+  var urls = [self.registration.scope, MIRROR_BASE + 'index.html'];
+  return new Promise(function (resolve, reject) {
+    var pending = urls.length, settled = false, lastErr = null;
+    urls.forEach(function (u) {
+      fetchTimeout(u, wait, { cache: 'no-store' }).then(function (r) {
+        if (!r || !r.ok) throw new Error('HTTP ' + (r && r.status));
+        if (settled) return;
+        settled = true;
+        cacheIndexResponse(r).then(function () { resolve(r); }).catch(function () { resolve(r); });
+      }).catch(function (e) {
+        lastErr = e;
+        if (--pending <= 0 && !settled) { settled = true; reject(lastErr || new Error('index failed')); }
+      });
     });
   });
 }

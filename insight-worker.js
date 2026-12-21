@@ -4,7 +4,7 @@
  * 与桌面复盘器相互独立：这里使用自己的消息协议与结果结构。
  */
 
-var QJ_WORKER_VERSION = 81;
+var QJ_WORKER_VERSION = 82;
 
 // Emscripten pthread 子工作线程会以 name="em-pthread" 加载本脚本。
 // 此时只需加载引擎脚本，其末尾的 `isPthread && Rapfi()` 会自动接管线程，
@@ -562,7 +562,7 @@ function normalizeOptions(raw) {
     // 单线程引擎仍固定 1，避免给 single build 下发 pthread 参数。
     // 旧实现这里硬编码 threads:1，导致界面设多少线程引擎都只跑 1 线程（速度只有几十 K nps）。
     threads: ENGINE_MULTI ? clampInt(raw.threads, 1, 16, 1) : 1,
-    hashMb: clampInt(raw.hashMb, 128, 1792, 1024),
+    hashMb: clampInt(raw.hashMb, 128, 1792, 128),
     // 评级档只走 nodes，绝不下发有效的 TIMEOUT_TURN；其它档按节点/时间先到为准。
     cutoff: cutoff,
     nodesCap: clampInt(raw.nodesCap, 0, 200000000, 0),
