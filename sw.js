@@ -12,7 +12,7 @@
  */
 'use strict';
 
-var SW_VERSION = 'wzq-cache-20261221-2225a';
+var SW_VERSION = 'wzq-cache-20261222-1340a';
 var CACHE = 'wzq-static-' + SW_VERSION;
 var MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/';
 
@@ -36,7 +36,7 @@ var PRECACHE = [
   './renju-search.js?v=3',
   './renju-lib-loader.js?v=1',
   './renju-main-fallback.js?v=3',
-  './app.js?v=293',
+  './app.js?v=294',
   './library-worker.js?v=1',
   './engine/rapfi-single-044-simd128.js',
   './engine/rapfi-multi-044-simd128.js'
@@ -175,7 +175,7 @@ function precacheOne(cache, url, ms) {
 
 // 首屏关键资源：安装时只等这几项就激活，其余资源激活后在后台补齐/按需走缓存。
 // 旧实现等全部 18 项（最慢 4 秒），导致坏页面刷新后新 SW 迟迟不接管。
-var CORE_PRECACHE = ['./', './index.html', './styles.css?v=95', './mobile.css?v=62', './app.js?v=293'];
+var CORE_PRECACHE = ['./', './index.html', './styles.css?v=95', './mobile.css?v=62', './app.js?v=294'];
 
 self.addEventListener('install', function (e) {
   e.waitUntil(

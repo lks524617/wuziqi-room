@@ -10,7 +10,7 @@
  *   上游开源项目 Rapfi（作者 dhbloo，GPLv3）：https://github.com/dhbloo/rapfi
  */
 
-var QJ_WORKER_VERSION = 86; // v292: 内核脚本已内嵌进 app.js，零网络直启
+var QJ_WORKER_VERSION = 87; // v292: 内核脚本已内嵌进 app.js，零网络直启
 
 // Emscripten pthread 子工作线程会以 name="em-pthread" 加载本脚本。
 // 此时只需加载引擎脚本，其末尾的 `isPthread && Rapfi()` 会自动接管线程，
@@ -2180,6 +2180,9 @@ async function scan(token, moves, budgetMs, ruleId, skipOpening, rawOptions, sta
   var skip = !!skipOpening && Number(ruleId) === 4;
   var rows = [];
   var total = moves.length;
+  // v87：引擎已判出必胜/必败或简单和棋后，剩余手数自动切换为短预算收尾，
+  // 不再按用户设定的每手大预算逐手空等；每手仍输出真实引擎评估供明细/评级使用。
+  var fastMode = false, fastDecisive = false;
   var boardArr = new Array(225).fill(0);
   var terminalPly = 0, terminalWinner = null;
   // ★ v19：权威终局由主线程用 G.winResult + forbiddenMove 判定后下发（options.authoritativeTerminal）。
@@ -2213,7 +2216,7 @@ async function scan(token, moves, budgetMs, ruleId, skipOpening, rawOptions, sta
     if (token !== scanToken) return;
     // 连珠定式前 5 手不进入胜率统计，也不浪费引擎时间逐手搜索。
     // 直接生成占位行让主线程立即摆出棋盘，并从第 6 手开始真正的洞察。
-    if (skip && i <= 5) {
+    if (skip && i <= 4) {
       var openingRow = {
         ply: i,
         color: colorOfPly(i),
@@ -2230,7 +2233,7 @@ async function scan(token, moves, budgetMs, ruleId, skipOpening, rawOptions, sta
         pv: [],
         best: null,
         protocolVersion: 4,
-        diag: { board: '连珠定式前 5 手，已直接摆出', raw: [] }
+        diag: { board: '连珠定式前 4 手，已直接摆出', raw: [] }
       };
       rows.push(openingRow);
       self.postMessage({ evt: 'scan-progress', token: token, done: i, total: total, row: openingRow, opening: true });
@@ -2271,9 +2274,16 @@ async function scan(token, moves, budgetMs, ruleId, skipOpening, rawOptions, sta
       continue;
     }
     clearLines();
+    var moveOpts = scanOptions;
+    if (fastMode) {
+      moveOpts = {};
+      for (var ok in scanOptions) moveOpts[ok] = scanOptions[ok];
+      if (moveOpts.cutoff !== 'nodes' && moveOpts.movetimeMs > 0) moveOpts.movetimeMs = Math.min(moveOpts.movetimeMs, 150);
+      moveOpts.nodesCap = moveOpts.nodesCap > 0 ? Math.min(moveOpts.nodesCap, 30000) : 30000;
+    }
     // 可复现档每手清哈希；复盘最强/快速预览整局保留置换表以多换 1–2 层深度。
-    if (scanOptions.ttClear === 'move') cmd('YXHASHCLEAR');
-    applyLimits(scanOptions);
+    if (moveOpts.ttClear === 'move') cmd('YXHASHCLEAR');
+    applyLimits(moveOpts);
     // 评级必须用「落子前同一轮搜索」的候选胜率。旧实现只取单 best，
     // 再把上一手行胜率当一选、下一手行胜率当实战，跨局面重新搜索会把
     // 引擎推荐手自己判成 100% 损失（报告里第 28/29/32/38/39 手）。
@@ -2285,8 +2295,13 @@ async function scan(token, moves, budgetMs, ruleId, skipOpening, rawOptions, sta
     board += ' DONE';
     cmd(board);
     cmd('YXNBEST 8');
-    var best = await waitForMove(waitFullBudget ? fullBudgetMs + 800 : safetyMs + 1200,
-      true, safetyMs, waitFullBudget);
+    var moveFullBudget = moveOpts.cutoff === 'nodes' ? 0 : (moveOpts.movetimeMs || fullBudgetMs || 0);
+    var moveWaitFull = moveFullBudget > 0;
+    var moveWatchdog = fastMode ? Math.min(safetyMs, 2500) : safetyMs;
+    var moveTimeout = moveWaitFull
+      ? (fastMode ? Math.min(moveFullBudget + 130, fullBudgetMs + 800) : fullBudgetMs + 800)
+      : moveWatchdog + 1200;
+    var best = await waitForMove(moveTimeout, true, moveWatchdog, moveWaitFull);
     if (token !== scanToken) return;
     // ★ v19：正常的时间档到期、看门狗安全截断是两件事。waitForMove 现在只在
     // 真正的安全计时器触发时才置 lastWatchdogFired；这里保留计数用于状态欄说明。
@@ -2372,6 +2387,9 @@ async function scan(token, moves, budgetMs, ruleId, skipOpening, rawOptions, sta
     var sideWin = Math.max(0, Math.min(1, rawWin));
     var blackWin = (sideToMove === 1) ? sideWin : 1 - sideWin;
     var opening = skip && i <= 5;
+    // v87：第 5 手仍需保持 opening（定式占位、不计分、不显示胜率），但必须保留真实
+    // 引擎评估与候选，供主线程用它评估第 6 手（落子前局面）并计入开局阶段。
+    var openingPlaceholder = opening && i < 5;
 
     rows.push({
       ply: i,
@@ -2379,8 +2397,8 @@ async function scan(token, moves, budgetMs, ruleId, skipOpening, rawOptions, sta
       side: sideToMove,
       opening: opening,
       counted: !opening,
-      blackWin: (!hasEvalData || opening) ? null : +blackWin.toFixed(4),
-      sideWin: (!hasEvalData || opening) ? null : +sideWin.toFixed(4),
+      blackWin: (!hasEvalData || openingPlaceholder) ? null : +blackWin.toFixed(4),
+      sideWin: (!hasEvalData || openingPlaceholder) ? null : +sideWin.toFixed(4),
       eval: evalText,
       score: evalScore,
       mate: evalMate,
@@ -2398,6 +2416,15 @@ async function scan(token, moves, budgetMs, ruleId, skipOpening, rawOptions, sta
       diag: diag
     });
     self.postMessage({ evt: 'scan-progress', token: token, done: i, total: total, row: rows[rows.length - 1] });
+    if (!opening) {
+      var mateNow = (typeof evalMate === 'number' && isFinite(evalMate) && evalMate !== 0);
+      var decisiveNow = hasEvalData && (rawWin >= 0.995 || rawWin <= 0.005);
+      var simpleDrawNow = !mateNow && !decisiveNow && evalScore !== null && isFinite(evalScore) && Math.abs(evalScore) < 1e-9 &&
+        Math.abs(rawWin - 0.5) <= 0.05 && depth >= 8 && i >= 20;
+      if (mateNow || decisiveNow) { fastMode = true; fastDecisive = true; }
+      else if (simpleDrawNow) { fastMode = true; }
+      else if (fastMode && !fastDecisive) { fastMode = false; }
+    }
   }
   self.postMessage({ evt: 'scan-done', token: token, rows: rows, skipOpening: skip, protocolVersion: 4,
     startPly: begin, endPly: finish, shard: shard || 0, shardCount: shardCount || 1,
