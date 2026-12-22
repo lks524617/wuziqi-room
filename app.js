@@ -15,7 +15,7 @@ window.__QJ_ENGINE_SRCS__ = {
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261222-1415';
+  const QJ_BUILD = '20261222-2106';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -2550,14 +2550,41 @@ window.__QJ_ENGINE_SRCS__ = {
       anSelectClose();
       if (tr) tr.focus();
     }, true);
-    window.addEventListener('resize', () => { if (anSelectActive) anSelectClose(); });
+    window.addEventListener('resize', () => { if (anSelectActive) anSelectPlace(anSelectActive); });
+    let scrollRaf = 0;
     window.addEventListener('scroll', e => {
       if (!anSelectActive) return;
       if (e.target === pop || (e.target && anSelectActive.wrap.contains(e.target))) return;
-      anSelectClose();
+      if (scrollRaf) return;
+      scrollRaf = requestAnimationFrame(() => {
+        scrollRaf = 0;
+        if (anSelectActive) anSelectPlace(anSelectActive);
+      });
     }, true);
     window.addEventListener('hashchange', () => { if (anSelectActive) anSelectClose(); });
     return pop;
+  }
+  function anSelectPlace(a) {
+    const pop = anSelectPop;
+    if (!a || !pop || pop.hidden) return;
+    const rect = a.trigger.getBoundingClientRect();
+    if (!a.trigger.isConnected || (rect.width === 0 && rect.height === 0)) { anSelectClose(); return; }
+    const hasDesc = a.options.some(o => o.desc);
+    const longest = a.options.reduce((m, o) => Math.max(m, (o.label || '').length), 0);
+    let w = Math.max(rect.width, hasDesc ? 250 : (longest > 11 ? 224 : 168));
+    w = Math.min(w, Math.min(380, Math.max(150, window.innerWidth - 16)));
+    let left = rect.left;
+    if (left + w > window.innerWidth - 8) left = Math.max(8, rect.right - w);
+    if (left < 8) left = 8;
+    pop.style.width = w + 'px';
+    pop.style.left = left + 'px';
+    pop.style.top = (rect.bottom + 6) + 'px';
+    pop.classList.remove('is-up');
+    const mh = pop.offsetHeight;
+    if (rect.bottom + 6 + mh > window.innerHeight - 8 && rect.top - 6 - mh >= 8) {
+      pop.style.top = (rect.top - 6 - mh) + 'px';
+      pop.classList.add('is-up');
+    }
   }
   function anSelectClose() {
     if (!anSelectActive) return;
@@ -2593,7 +2620,7 @@ window.__QJ_ENGINE_SRCS__ = {
   function anSelectChoose(a, idx) {
     if (!a) return;
     const opt = a.options[idx];
-    if (!opt) return;
+    if (!opt || opt.disabled) return;
     const desc = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
     desc.set.call(a.sel, opt.value);
     a.sync();
@@ -2605,6 +2632,11 @@ window.__QJ_ENGINE_SRCS__ = {
   function anSelectOpen(a, startKey) {
     if (!a) return;
     if (anSelectActive) anSelectClose();
+    try { a.sync(); } catch (e) {}
+    a.options = Array.from(a.sel.options).map(o => ({
+      value: o.value, label: (o.textContent || '').trim(), desc: o.dataset.desc || '', disabled: !!o.disabled
+    }));
+    if (!a.options.length) return;
     const pop = anSelectEnsurePop();
     pop.innerHTML = '';
     let selectedIdx = 0;
@@ -2614,6 +2646,7 @@ window.__QJ_ENGINE_SRCS__ = {
       btn.className = 'an-select-opt';
       btn.id = 'an-select-opt-' + i;
       btn.dataset.idx = String(i);
+      btn.disabled = !!o.disabled;
       btn.setAttribute('role', 'option');
       const isSel = o.value === a.sel.value;
       if (isSel) { btn.classList.add('is-selected'); selectedIdx = i; }
@@ -2637,24 +2670,9 @@ window.__QJ_ENGINE_SRCS__ = {
       btn.appendChild(check);
       pop.appendChild(btn);
     });
-    const rect = a.trigger.getBoundingClientRect();
-    const hasDesc = a.options.some(o => o.desc);
-    let w = Math.max(rect.width, hasDesc ? 238 : 144);
-    w = Math.min(w, Math.max(120, window.innerWidth - 16));
-    let left = rect.left;
-    if (left + w > window.innerWidth - 8) left = Math.max(8, rect.right - w);
-    if (left < 8) left = 8;
-    pop.style.width = w + 'px';
-    pop.style.left = left + 'px';
-    pop.style.top = (rect.bottom + 6) + 'px';
     pop.hidden = false;
-    pop.classList.remove('is-up');
     // 先量高度再决定是否向上展开，避免弹层被视口底部截断。
-    const mh = pop.offsetHeight;
-    if (rect.bottom + 6 + mh > window.innerHeight - 8 && rect.top - 6 - mh >= 8) {
-      pop.style.top = (rect.top - 6 - mh) + 'px';
-      pop.classList.add('is-up');
-    }
+    anSelectPlace(a);
     a.trigger.setAttribute('aria-expanded', 'true');
     a.wrap.classList.add('is-open');
     a.trigger.setAttribute('aria-controls', pop.id);
@@ -2665,15 +2683,20 @@ window.__QJ_ENGINE_SRCS__ = {
   }
   function anEnhanceSelect(sel) {
     if (!sel || sel.dataset.anEnhanced === '1') return null;
-    const options = Array.from(sel.options).map(o => ({
-      value: o.value, label: o.textContent.trim(), desc: o.dataset.desc || ''
+    if (sel.multiple || (sel.size && sel.size > 1)) return null;
+    const readOptions = () => Array.from(sel.options).map(o => ({
+      value: o.value, label: (o.textContent || '').trim(), desc: o.dataset.desc || '', disabled: !!o.disabled
     }));
+    let options = readOptions();
     if (!options.length) return null;
     sel.dataset.anEnhanced = '1';
     sel.classList.add('an-native-select');
     sel.setAttribute('tabindex', '-1');
+    const compact = !!sel.closest('.an-search-filters,.ai-row,.puzzle-filters,.rating-toolbar,.deep-lib-bar,.lt-row,.lib-filters,.ie-row,.ip-grid');
+    const inline = sel.id === 'local-rule-select';
     const wrap = document.createElement('span');
-    wrap.className = 'an-select' + (sel.closest('.an-search-filters') ? ' an-select--sm' : '');
+    wrap.className = 'an-select' + (sel.closest('.an-search-filters') ? ' an-select--sm' : '') +
+      (compact ? ' an-select--compact' : '') + (inline ? ' an-select--inline' : '');
     const trigger = document.createElement('button');
     trigger.type = 'button';
     trigger.className = 'an-select-trigger';
@@ -2700,10 +2723,24 @@ window.__QJ_ENGINE_SRCS__ = {
     wrap.appendChild(trigger);
     sel.parentNode.insertBefore(wrap, sel.nextSibling);
     const nativeDesc = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+    let api = null;
+    const optionSig = () => options.map(o => o.label + '\u0001' + (o.desc || '')).join('\u0002');
     const sync = () => {
+      options = readOptions();
       const cur = options.find(o => o.value === sel.value) || options[0];
       valSpan.textContent = cur ? cur.label : '';
       if (aria) trigger.setAttribute('aria-label', aria + '：' + (cur ? cur.label : ''));
+      const isHidden = !!sel.hidden || sel.style.display === 'none' || sel.classList.contains('hidden');
+      wrap.classList.toggle('hidden', isHidden);
+      wrap.classList.toggle('is-disabled', !!sel.disabled);
+      trigger.disabled = !!sel.disabled;
+      if (api && anSelectActive && anSelectActive.sel === sel) {
+        const nextSig = optionSig();
+        if (api.optionSig && api.optionSig !== nextSig) anSelectClose();
+        api.optionSig = nextSig;
+      } else if (api) {
+        api.optionSig = optionSig();
+      }
     };
     try {
       Object.defineProperty(sel, 'value', {
@@ -2713,8 +2750,12 @@ window.__QJ_ENGINE_SRCS__ = {
       });
     } catch (e) {}
     sel.addEventListener('change', sync);
-    const api = { sel, wrap, trigger, options, index: 0, sync };
+    api = { sel, wrap, trigger, options, index: 0, sync, optionSig: '' };
     sync();
+    try {
+      const mo = new MutationObserver(() => { sync(); });
+      mo.observe(sel, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'hidden', 'class', 'style'] });
+    } catch (e) {}
     trigger.addEventListener('click', e => {
       e.preventDefault();
       e.stopPropagation();
@@ -2732,6 +2773,15 @@ window.__QJ_ENGINE_SRCS__ = {
       }
     });
     return api;
+  }
+  function qjEnhanceSelects(root) {
+    const scope = root && root.querySelectorAll ? root : document;
+    const list = [];
+    if (scope.matches && scope.matches('select')) list.push(scope);
+    scope.querySelectorAll('select').forEach(s => list.push(s));
+    list.forEach(s => {
+      try { if (!s.closest('.an-select')) anEnhanceSelect(s); } catch (e) {}
+    });
   }
   function anEnhanceAnalysisSelects() {
     ['an-rule', 'an-caution', 'an-nodes', 'an-search-rule', 'an-search-result', 'an-search-sort', 'an-search-mode']
@@ -3238,7 +3288,8 @@ window.__QJ_ENGINE_SRCS__ = {
       (name === 'game' && a.dataset.nav === 'game') ||
       (name === 'room' && a.dataset.nav === 'game')));
     window.scrollTo({ top: 0, behavior: 'instant' });
-    requestAnimationFrame(redraw);
+    try { qjEnhanceSelects($('#view-' + name)); } catch (e) {}
+    requestAnimationFrame(() => { try { qjEnhanceSelects($('#view-' + name)); } catch (e) {} redraw(); });
     if (name === 'insight') requestAnimationFrame(() => requestAnimationFrame(insightDrawCurve));
     if (name === 'puzzle') requestAnimationFrame(() => requestAnimationFrame(puzzleRender));
   }
@@ -3420,6 +3471,7 @@ window.__QJ_ENGINE_SRCS__ = {
     $('#puzzle-next').onclick = puzzleNext;
     $('#puzzle-fav').onclick = puzzleToggleFav;
     $('#puzzle-unwrong').onclick = () => puzzleBookRemove('wrong');
+    try { qjEnhanceSelects($('#view-puzzle')); } catch (e) {}
     puzzleReady = true;
   }
 
@@ -5068,6 +5120,7 @@ window.__QJ_ENGINE_SRCS__ = {
       yearSel.insertAdjacentHTML('beforeend', Object.keys(years).sort().reverse().map(y => '<option value="' + y + '">' + y + '</option>').join(''));
       yearSel.dataset.filled = '1';
     }
+    try { qjEnhanceSelects($('.lib-filters')); } catch (e) {}
   }
   function bindLibraryEvents() {
     const wrap = $('.lib-filters');
@@ -6152,6 +6205,7 @@ window.__QJ_ENGINE_SRCS__ = {
       '</div><div class="modal-actions"><button class="btn btn-secondary" id="lt-cancel">取消</button><button class="btn btn-primary" id="lt-save">保存并重新开局</button></div>';
     $('#modal').classList.remove('hidden');
     document.body.classList.add('modal-open');
+    try { qjEnhanceSelects($('#modal')); } catch (e) {}
     $('#lt-enabled').value = cfg.timerEnabled ? '1' : '0';
     $('#lt-mode').value = cfg.timeMode === 'increment' ? 'increment' : 'cumulative';
     const syncRows = () => {
@@ -6253,6 +6307,7 @@ window.__QJ_ENGINE_SRCS__ = {
     const sel = $('#insight-rule'); if (!sel || sel.options.length) return;
     sel.innerHTML = G.RULES.map(r => '<option value="' + r.key + '">' + r.name + '</option>').join('');
     if (game && INSIGHT_RULE_ID[game.rule] !== undefined) sel.value = game.rule;
+    try { qjEnhanceSelects($('#view-insight')); } catch (e) {}
     if (!sel.dataset.bound) {
       sel.dataset.bound = '1';
       sel.addEventListener('change', updateInsightRuleHint);
@@ -9499,6 +9554,7 @@ window.__QJ_ENGINE_SRCS__ = {
       '<button class="btn btn-secondary" id="deep-export-pdf">导出库 PDF</button>' +
       '<button class="btn btn-secondary" id="deep-clear">清空本库样本</button></div>';
     box.innerHTML = libBar + head + sampleNote + body + gameList + note + actions;
+    try { qjEnhanceSelects(box); } catch (e) {}
 
     const libSel = $('#deep-library-select');
     if (libSel) libSel.onchange = () => {
@@ -11328,6 +11384,8 @@ window.__QJ_ENGINE_SRCS__ = {
   }
 
   ensureWhiteCard(); bind(); renderHome();
+  try { qjEnhanceSelects(document); } catch (e) {}
+  setTimeout(() => { try { qjEnhanceSelects(document); } catch (e) {} }, 60);
 
   // 录入页版本印记：任何截图都能直接看出跑的是哪一版前端。
   (function stampBuild() {

@@ -1452,3 +1452,64 @@ html.is-mobile #view-analysis .an-boot-spin{flex:0 0 auto;width:14px;height:14px
 
 /* v279：设置弹窗打开时，遮罩覆盖底部固定导航栏 */
 html.is-mobile.an-modal-open main{z-index:70}
+
+/* ===== v63：全站自定义下拉（非拆棋页）统一深墨金质感 ===== */
+html.is-mobile .an-select-trigger{
+  height:44px;padding:0 10px 0 13px;border:1px solid var(--m-line);border-radius:12px;
+  background:linear-gradient(180deg,#222e36,#1a2329);color:var(--m-ink);font-size:14px;font-weight:600;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 4px 10px -7px rgba(0,0,0,.6);
+}
+html.is-mobile .an-select-trigger:hover:not(:disabled){border-color:rgba(227,178,106,.42);background:linear-gradient(180deg,#26343d,#1d272e)}
+html.is-mobile .an-select.is-open .an-select-trigger{border-color:var(--m-gold);background:#1d272e;box-shadow:0 0 0 3px rgba(227,178,106,.16),inset 0 1px 0 rgba(255,255,255,.05)}
+html.is-mobile .an-select-caret{width:24px;height:24px;border-radius:7px;background:rgba(227,178,106,.12);color:var(--m-gold)}
+html.is-mobile .an-select-trigger:hover .an-select-caret,html.is-mobile .an-select.is-open .an-select-caret{background:rgba(227,178,106,.2);color:#f0c98c}
+html.is-mobile .an-select--inline{width:auto;margin-left:6px}
+html.is-mobile .an-select--inline .an-select-trigger{height:36px;min-width:104px;padding:0 7px 0 10px;border-radius:10px;font-size:13px}
+html.is-mobile .ai-row .an-select-trigger{height:34px;padding:0 5px 0 9px;border-radius:9px;font-size:11.5px;background:var(--m-surface-2);border-color:var(--m-line);color:var(--m-ink);box-shadow:none}
+html.is-mobile .ai-row .an-select-caret{width:17px;height:17px;border-radius:5px}
+html.is-mobile .puzzle-filters .an-select-trigger,
+html.is-mobile .lib-filters .an-select-trigger,
+html.is-mobile .ie-row .an-select-trigger,
+html.is-mobile .ip-grid .an-select-trigger{height:44px;border-radius:11px;font-size:14px;background:linear-gradient(180deg,#222e36,#1a2329);border-color:var(--m-line);color:var(--m-ink)}
+html.is-mobile .lt-row .an-select-trigger{height:40px;border-radius:10px;font-size:14px}
+html.is-mobile .rating-toolbar .an-select-trigger,
+html.is-mobile .deep-lib-bar .an-select-trigger{height:32px;padding:0 6px 0 9px;border-radius:8px;font-size:11.5px;background:var(--m-surface-2);color:var(--m-ink);box-shadow:none}
+html.is-mobile .rating-toolbar .an-select-caret,
+html.is-mobile .deep-lib-bar .an-select-caret{width:17px;height:17px;border-radius:5px}
+html.is-mobile .an-select-opt{min-height:44px;border-radius:11px;font-size:14px}
+html.is-mobile .an-select-opt-check{background:linear-gradient(150deg,#efc27e,#d39b4d);color:#1a1206;box-shadow:0 2px 5px -2px rgba(0,0,0,.6)}
+
+/* ===== v63 补丁：防止桌面端新质感浅底泄漏到深墨金主题 ===== */
+html.is-mobile .pz-set{background:var(--m-surface);border-color:var(--m-line);box-shadow:none}
+html.is-mobile .pz-set:hover{background:var(--m-surface-2);border-color:rgba(227,178,106,.4);box-shadow:none;transform:none}
+html.is-mobile .pz-set.active{background:var(--m-gold-soft);border-color:var(--m-gold);box-shadow:inset 0 0 0 1px rgba(227,178,106,.2)}
+html.is-mobile .pz-set .pz-set-name{color:var(--m-ink)}
+html.is-mobile .pz-set .pz-set-meta{color:var(--m-muted)}
+html.is-mobile .pz-set .pz-set-badge{background:var(--m-gold-soft);border-color:rgba(227,178,106,.28);color:var(--m-gold)}
+html.is-mobile .pz-set.engine .pz-set-badge{background:rgba(111,192,164,.12);border-color:rgba(111,192,164,.25);color:var(--m-jade)}
+html.is-mobile .pz-set.book .pz-set-badge{background:rgba(196,152,220,.12);border-color:rgba(196,152,220,.25);color:#d3a7e6}
+html.is-mobile .pz-set.book.wrong .pz-set-name{color:#ff9e93}
+html.is-mobile .pz-set.book.fav .pz-set-name{color:var(--m-gold)}
+html.is-mobile .pz-card{background:var(--m-surface);border-color:var(--m-line);box-shadow:none}
+html.is-mobile .pz-card-title{color:var(--m-gold)}
+html.is-mobile .puzzle-status{background:var(--m-surface-2);border-color:var(--m-line);color:var(--m-ink-2);box-shadow:none}
+html.is-mobile .puzzle-status.ok{background:rgba(111,192,164,.12);border-color:rgba(111,192,164,.35);color:var(--m-jade)}
+html.is-mobile .puzzle-status.bad{background:rgba(236,122,108,.12);border-color:rgba(236,122,108,.35);color:var(--m-red)}
+html.is-mobile .puzzle-result{background:var(--m-bg-2);border-color:var(--m-line);color:var(--m-ink-2)}
+html.is-mobile .puzzle-result.ok{background:rgba(111,192,164,.12);color:var(--m-jade)}
+html.is-mobile .puzzle-result.bad{background:rgba(236,122,108,.12);color:var(--m-red)}
+html.is-mobile .puzzle-meta{color:var(--m-ink-2)}
+html.is-mobile .puzzle-count,html.is-mobile .puzzle-answer-line,html.is-mobile .puzzle-note{color:var(--m-muted)}
+html.is-mobile .puzzle-progress{background:var(--m-surface-3);box-shadow:none}
+html.is-mobile .puzzle-progress-bar{background:linear-gradient(90deg,#efc27e,#d39b4d);box-shadow:none}
+html.is-mobile .puzzle-filters label{color:var(--m-ink-2)}
+html.is-mobile .puzzle-filters .pz-check{color:var(--m-ink-2)}
+html.is-mobile .puzzle-tip{color:var(--m-muted)}
+html.is-mobile .insight-toolbar{background:var(--m-surface);border-color:var(--m-line);box-shadow:none}
+html.is-mobile .ie-budget-presets button{background:var(--m-surface-2);border-color:var(--m-line);color:var(--m-ink-2);box-shadow:none}
+html.is-mobile .ie-budget-presets button:hover{border-color:rgba(227,178,106,.4);color:var(--m-gold)}
+html.is-mobile .ie-budget-presets button.active{background:var(--m-gold-soft);border-color:var(--m-gold-deep);color:var(--m-gold)}
+html.is-mobile .lib-source{background:var(--m-surface);border-color:var(--m-line);color:var(--m-muted)}
+html.is-mobile .ie-row>label{width:100%;flex-wrap:wrap;row-gap:8px;white-space:nowrap}
+html.is-mobile .ie-row>label>.time-input{flex:0 0 auto}
+html.is-mobile .ie-budget-presets{flex:1 1 auto}
