@@ -611,6 +611,7 @@ function applySetup(ruleId, rawOptions, forceReset) {
   cmd('INFO SHOW_DETAIL 2');
   cmd('INFO SEARCH_TYPE alphabeta');
   cmd('INFO STRENGTH ' + opts.strength);
+  cmd('INFO MAX_DEPTH 64');
   cmd('INFO PONDERING 0');
   cmd('INFO USEDATABASE 0');
   cmd('INFO CAUTION_FACTOR ' + opts.caution);
