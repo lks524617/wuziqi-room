@@ -10,14 +10,14 @@
  *   上游开源项目 Rapfi（作者 dhbloo，GPLv3）：https://github.com/dhbloo/rapfi
  */
 
-var QJ_WORKER_VERSION = 87; // v292: 内核脚本已内嵌进 app.js，零网络直启
+var QJ_WORKER_VERSION = 88; // v292: 内核脚本已内嵌进 app.js，零网络直启
 
 // Emscripten pthread 子工作线程会以 name="em-pthread" 加载本脚本。
 // 此时只需加载引擎脚本，其末尾的 `isPthread && Rapfi()` 会自动接管线程，
 // 绝不能继续执行下面的控制逻辑（否则 self.onmessage 会覆盖引擎的消息处理器）。
 if (self.name === 'em-pthread') {
   // 子线程上下文不经过下方函数声明的初始化，必须内联构造 URL（含 sharecode）。
-  var _eu = new URL('./engine/rapfi-multi-044-simd128.js', self.location.href);
+  var _eu = new URL('./engine/rapfi-multi-464-simd128.js', self.location.href);
   var _sc = new URLSearchParams(self.location.search).get('sharecode');
   if (_sc) _eu.searchParams.set('sharecode', _sc);
   importScripts(_eu.href);
@@ -127,42 +127,42 @@ function assetUrlCandidates(file) {
 // 外部赋值改不到。所以多线程必须走真实 Worker URL（带 sharecode），
 // 让 em-pthread 分支从真实 insight-worker.js 派生；Blob Worker 的 blob: 地址会失败。
 var ENGINE_MULTI = false;
-var ENGINE_SCRIPT = 'rapfi-single-044-simd128.js';
-var ASSET_VERSION = 'mix9svq-single-20261219-1';
+var ENGINE_SCRIPT = 'rapfi-single-464-simd128.js';
+var ASSET_VERSION = 'rapfi464-20261224-1';
 var CHUNK_BYTES = 2 * 1024 * 1024;
 var ASSETS = null;
 function chooseEngine(multi) {
   var isolated = (typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated) &&
     (typeof SharedArrayBuffer !== 'undefined');
   ENGINE_MULTI = !!multi && !!isolated;
-  // 统一使用 Meter-Gomoku 专门调试的 Rapfi 0.44.1 Web 构建：
-  // single / multi 共用同一份 40MB 权重（rapfi-044.data）。
+  // 使用最新上游 Meter-Gomoku Rapfi 0.44.1 源码 + 本轮 WASM NNUE SIMD/多线程优化构建（-464-）。
+  // single / multi 共用同一份 40MB 权重（rapfi-464.data）。
   // 权重在仓库里拆成 3 个 <20MB 的分段（jsDelivr 单文件上限 20MB），下载后拼回并做 SHA-256。
-  ENGINE_SCRIPT = ENGINE_MULTI ? 'rapfi-multi-044-simd128.js' : 'rapfi-single-044-simd128.js';
-  ASSET_VERSION = 'rapfi044-20261221-1';
-  var DATA_044 = {
-    file: 'rapfi-044.data',
-    size: 40264694,
+  ENGINE_SCRIPT = ENGINE_MULTI ? 'rapfi-multi-464-simd128.js' : 'rapfi-single-464-simd128.js';
+  ASSET_VERSION = 'rapfi464-20261224-1';
+  var DATA_464 = {
+    file: 'rapfi-464.data',
+    size: 40264098,
     parts: [
-      { file: 'rapfi-044.data.p1', size: 13500000 },
-      { file: 'rapfi-044.data.p2', size: 13500000 },
-      { file: 'rapfi-044.data.p3', size: 13264694 }
+      { file: 'rapfi-464.data.p1', size: 13500000 },
+      { file: 'rapfi-464.data.p2', size: 13500000 },
+      { file: 'rapfi-464.data.p3', size: 13264098 }
     ],
-    sha256: 'f40f4c110b5c678683e0eafbd60047ea73922cfc288409d707e558a6dff8a759'
+    sha256: 'dfa9f49a9dfdad94aea0f913089a21a85acbf36c63981704c16e6457ae6c72fe'
   };
   ASSETS = ENGINE_MULTI ? {
-    data: DATA_044,
+    data: DATA_464,
     wasm: {
-      file: 'rapfi-multi-044-simd128.wasm',
-      size: 1228469,
-      sha256: 'b0be2080d83b144686e01d0e6c4065a8debb1d76f3d158348d1435fdcf83740a'
+      file: 'rapfi-multi-464-simd128.wasm',
+      size: 1179123,
+      sha256: '0c95d4c708ab4274fbf2adce1e4989ebf9ed066c4c6d333763dca4340bb9a495'
     }
   } : {
-    data: DATA_044,
+    data: DATA_464,
     wasm: {
-      file: 'rapfi-single-044-simd128.wasm',
-      size: 1198861,
-      sha256: '1aa6a4e095785a289fdb071a8c8a0abc96476856ae69dddba9575f3a49fef689'
+      file: 'rapfi-single-464-simd128.wasm',
+      size: 1195515,
+      sha256: '972ee5d2fb3d83978763744d3984c9d9c56663ebc72b4a7a0d7825f45f34f4c3'
     }
   };
 }
@@ -676,7 +676,7 @@ function engineScriptCandidates() {
 // 引擎内核 JS（~50KB）本机缓存：之前每次打开都 fetch(cache:'no-store') 走网络/镜像，
 // 实测暖启动仍要 2 秒多；按引擎文件名存进同一个 IndexedDB，下次毫秒级读取。
 // 引擎文件有更新时同步递增 ENGINE_SCRIPT_CACHE_VER（清理旧缓存由覆盖同名键完成）。
-var ENGINE_SCRIPT_CACHE_VER = '20261221-rapfi044-1';
+var ENGINE_SCRIPT_CACHE_VER = '20261224-rapfi464-1';
 function engineScriptCacheKey() { return '__engine_script__|' + ENGINE_SCRIPT; }
 function loadCachedEngineScript() {
   return dbGet('files', engineScriptCacheKey()).then(function (rec) {
@@ -808,6 +808,7 @@ async function boot(bootOpts) {
     return;
   }
   self.Rapfi({
+    arguments: [],
     // 044 版 Emscripten 运行时不再自动回退 self.location.href 作为 pthread 主脚本地址；
     // 本线程由 Blob 引导脚本 eval 起来，必须显式告知 pthread 子线程加载同一个引导脚本
     // （引导脚本里的 em-pthread 分支会 importScripts 044 multi 内核）。

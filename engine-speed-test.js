@@ -38,15 +38,23 @@ check('独立 worker 下发 MAX_DEPTH 64', /cmd\('INFO MAX_DEPTH 64'\)/.test(wor
 check('app.js 内嵌 worker 下发 MAX_DEPTH 64', app.includes('INFO MAX_DEPTH 64'));
 
 console.log('\n=== 版本链一致 ===');
-check('version.json build=2115', ver.build === '20261222-2115');
-check('version.json app.js=297', ver.resources['app.js'] === '297');
-check('app.js QJ_BUILD=2115', /QJ_BUILD = '20261222-2115'/.test(app));
-check('index.html BUILD=2115', /var BUILD = '20261222-2115'/.test(html));
-check('index.html wantBuild=2115', /QJ_BUILD = '20261222-2115'/.test(html));
-check('index.html app.js?v=297', /app\.js\?v=297/.test(html));
-check('index.html QJ_APP_VERSION=297', /QJ_APP_VERSION = '297'/.test(html));
-check('sw.js SW_VERSION 含 2115', /SW_VERSION = 'wzq-cache-20261222-2115/.test(sw));
-check('sw.js PRECACHE app.js?v=297', /app\.js\?v=297/.test(sw));
+check('version.json build=20261224-1530', ver.build === '20261224-1530');
+check('version.json app.js=298', ver.resources['app.js'] === '298');
+check('app.js QJ_BUILD=20261224-1530', /QJ_BUILD = '20261224-1530'/.test(app));
+check('index.html BUILD=20261224-1530', /var BUILD = '20261224-1530'/.test(html));
+check('index.html wantBuild=20261224-1530', /QJ_BUILD = '20261224-1530'/.test(html));
+check('index.html app.js?v=298', /app\.js\?v=298/.test(html));
+check('index.html QJ_APP_VERSION=298', /QJ_APP_VERSION = '298'/.test(html));
+check('sw.js SW_VERSION 含新构建号', /SW_VERSION = 'wzq-cache-20261224-1530/.test(sw));
+check('sw.js PRECACHE app.js?v=298', /app\.js\?v=298/.test(sw));
+
+console.log('\n=== 464 引擎接入与内嵌一致 ===');
+check('worker 使用 464 single/multi 内核', worker.includes('rapfi-single-464-simd128.js') && worker.includes('rapfi-multi-464-simd128.js'));
+check('worker 使用 rapfi-464.data 与新 SHA256', worker.includes('rapfi-464.data') && worker.includes('dfa9f49a9dfdad94aea0f913089a21a85acbf36c63981704c16e6457ae6c72fe'));
+check('worker QJ_WORKER_VERSION=88', /QJ_WORKER_VERSION = 88/.test(worker));
+check('worker 传 arguments: []', /arguments: \[\]/.test(worker));
+check('app.js 内嵌 worker v88', app.includes('window.__QJ_WORKER_EMBED_VERSION__ = 88'));
+check('app.js 内嵌 464 引擎键且无 044 键', app.includes('"rapfi-single-464-simd128.js":') && app.includes('"rapfi-multi-464-simd128.js":') && !app.includes('"rapfi-single-044-simd128.js":'));
 
 console.log('\n通过 ' + pass + ' 项，失败 ' + fail + ' 项');
 process.exit(fail ? 1 : 0);
