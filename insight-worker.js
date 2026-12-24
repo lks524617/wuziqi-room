@@ -10,7 +10,7 @@
  *   上游开源项目 Rapfi（作者 dhbloo，GPLv3）：https://github.com/dhbloo/rapfi
  */
 
-var QJ_WORKER_VERSION = 89; // v299: 内核脚本已内嵌进 app.js，零网络直启；修正 MAX_DEPTH 与哈希默认值
+var QJ_WORKER_VERSION = 90; // v300: NNUE 卷积增量路径加速（单线程正常局面约 2x），更新 wasm 校验元数据
 
 // Emscripten pthread 子工作线程会以 name="em-pthread" 加载本脚本。
 // 此时只需加载引擎脚本，其末尾的 `isPthread && Rapfi()` 会自动接管线程，
@@ -154,15 +154,15 @@ function chooseEngine(multi) {
     data: DATA_464,
     wasm: {
       file: 'rapfi-multi-464-simd128.wasm',
-      size: 1179123,
-      sha256: '0c95d4c708ab4274fbf2adce1e4989ebf9ed066c4c6d333763dca4340bb9a495'
+      size: 1178940,
+      sha256: '4ca43eb10d37ba6692f4f1ac5a1986ced8980da24b47d9eae6f8b333390de1e4'
     }
   } : {
     data: DATA_464,
     wasm: {
       file: 'rapfi-single-464-simd128.wasm',
-      size: 1195515,
-      sha256: '972ee5d2fb3d83978763744d3984c9d9c56663ebc72b4a7a0d7825f45f34f4c3'
+      size: 1195332,
+      sha256: '99613a7b50def13f620f49d274bafb1e695b059a1df41d147d6b3beda9114a95'
     }
   };
 }
@@ -676,7 +676,7 @@ function engineScriptCandidates() {
 // 引擎内核 JS（~50KB）本机缓存：之前每次打开都 fetch(cache:'no-store') 走网络/镜像，
 // 实测暖启动仍要 2 秒多；按引擎文件名存进同一个 IndexedDB，下次毫秒级读取。
 // 引擎文件有更新时同步递增 ENGINE_SCRIPT_CACHE_VER（清理旧缓存由覆盖同名键完成）。
-var ENGINE_SCRIPT_CACHE_VER = '20261224-rapfi464-1';
+var ENGINE_SCRIPT_CACHE_VER = '20261225-rapfi464-v300';
 function engineScriptCacheKey() { return '__engine_script__|' + ENGINE_SCRIPT; }
 function loadCachedEngineScript() {
   return dbGet('files', engineScriptCacheKey()).then(function (rec) {
