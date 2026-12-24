@@ -10,7 +10,7 @@
  *   上游开源项目 Rapfi（作者 dhbloo，GPLv3）：https://github.com/dhbloo/rapfi
  */
 
-var QJ_WORKER_VERSION = 88; // v292: 内核脚本已内嵌进 app.js，零网络直启
+var QJ_WORKER_VERSION = 89; // v299: 内核脚本已内嵌进 app.js，零网络直启；修正 MAX_DEPTH 与哈希默认值
 
 // Emscripten pthread 子工作线程会以 name="em-pthread" 加载本脚本。
 // 此时只需加载引擎脚本，其末尾的 `isPthread && Rapfi()` 会自动接管线程，
@@ -566,7 +566,7 @@ function normalizeOptions(raw) {
     // 单线程引擎仍固定 1，避免给 single build 下发 pthread 参数。
     // 旧实现这里硬编码 threads:1，导致界面设多少线程引擎都只跑 1 线程（速度只有几十 K nps）。
     threads: ENGINE_MULTI ? clampInt(raw.threads, 1, 16, 1) : 1,
-    hashMb: clampInt(raw.hashMb, 128, 1792, 128),
+    hashMb: clampInt(raw.hashMb, 128, 1792, 512),
     // 评级档只走 nodes，绝不下发有效的 TIMEOUT_TURN；其它档按节点/时间先到为准。
     cutoff: cutoff,
     nodesCap: clampInt(raw.nodesCap, 0, 200000000, 0),
@@ -611,7 +611,7 @@ function applySetup(ruleId, rawOptions, forceReset) {
   cmd('INFO SHOW_DETAIL 2');
   cmd('INFO SEARCH_TYPE alphabeta');
   cmd('INFO STRENGTH ' + opts.strength);
-  cmd('INFO MAX_DEPTH 64');
+  cmd('INFO MAX_DEPTH 99');
   cmd('INFO PONDERING 0');
   cmd('INFO USEDATABASE 0');
   cmd('INFO CAUTION_FACTOR ' + opts.caution);
@@ -884,7 +884,7 @@ async function boot(bootOpts) {
     var bootThreads = ENGINE_MULTI
       ? clampInt(bootOpts.threads, 1, 16, 2)
       : 1;
-    var bootHash = clampInt(bootOpts.hashMb, 128, 1536, 256);
+    var bootHash = clampInt(bootOpts.hashMb, 128, 1536, 512);
     applySetup(1, { caution: 5, threads: bootThreads, hashMb: bootHash, cutoff: 'nodes', nodesCap: 0, ttClear: 'game', strength: 100 }, true);
     self.postMessage({ evt: 'boot-status', message: '正在预热引擎线程与权重…' });
     warmupEngine().then(function () {
