@@ -15,7 +15,7 @@ window.__QJ_ENGINE_SRCS__ = {
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261225-1350';
+  const QJ_BUILD = '20261225-1410';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -1425,7 +1425,7 @@ window.__QJ_ENGINE_SRCS__ = {
     const POOL = skinPool(T);
     const useStoneTex = !!(T.stoneTex && POOL.ready && POOL.black && POOL.white &&
       POOL.black.complete && POOL.white.complete && POOL.black.naturalWidth && POOL.white.naturalWidth);
-    const max = Math.min(pv.length, 19);
+    const max = pv.length;
     const shown = Math.max(1, Math.min(typeof step === 'number' ? step : max, max));
     ctx.save();
     // 连接虚线：沿已揭示的 PV 依序相连（未揭示的手不画，保持「逐步展开」的干净画面）
@@ -1616,7 +1616,7 @@ window.__QJ_ENGINE_SRCS__ = {
     } else if (anCands.length) {
       box.innerHTML = anCands.slice(0, anCandCount()).map((c, i) => {
         if (!c.pv || !c.pv[0]) return '';
-        const moves = c.pv.slice(0, 12).map((p, k) => '<span class="an-route-mv" data-step="' + (k + 1) + '" title="点击预览到第 ' + (k + 1) + ' 手">' + G.coord(p.x, p.y) + '</span>').join('');
+        const moves = c.pv.map((p, k) => '<span class="an-route-mv" data-step="' + (k + 1) + '" title="点击预览到第 ' + (k + 1) + ' 手">' + G.coord(p.x, p.y) + '</span>').join('');
         const pct = anShownWinText(c.win);
         const sc = anShownScore(c.eval);
         const pal = anCandPalette(i);
@@ -1635,10 +1635,11 @@ window.__QJ_ENGINE_SRCS__ = {
           const mv = e.target && e.target.closest ? e.target.closest('.an-route-mv') : null;
           if (mv && mv.dataset.step) {
             anPinCand = idx;
-            anPinStep = Math.max(1, Math.min(19, +mv.dataset.step || 1));
+            anPinStep = Math.max(1, +mv.dataset.step || 1);
           } else {
             anPinCand = idx;
-            anPinStep = 19; // 整条路线钉在棋盘预览
+            const pvLen = (anCands[idx] && anCands[idx].pv) ? anCands[idx].pv.length : 1;
+            anPinStep = Math.max(1, pvLen); // 整条引擎主变化钉在棋盘预览（不截断）
           }
           anDraw(); renderAnCandidates(); renderAnPV();
         } else { // 扫描点：点击落子
@@ -1657,13 +1658,12 @@ window.__QJ_ENGINE_SRCS__ = {
       const pinned = !hovering && anPinCand === idx && anPinStep > 0;
       const tag = sel.focus ? ('单点深算 ' + G.coord(sel.x, sel.y))
         : (hovering ? '悬停预览' : (pinned ? '棋盘预览' : ('第 ' + (idx + 1) + ' 候选')));
-      const max = Math.min(sel.pv.length, 19);
+      const max = sel.pv.length;
       const revealN = hovering ? Math.min(anHoverStep, max) : (pinned ? Math.min(anPinStep, max) : max);
       const stepTxt = ((hovering || pinned) && sel.pv.length > 1)
-        ? ' · 已展开 ' + revealN + '/' + max + ' 手' : '';
+        ? ' · 已展开 ' + revealN + '/' + max + ' 手' : (' · 主变化 ' + max + ' 手');
       $('#an-pv-meta').textContent = tag + ' · ' + anToMoveName() + '方 ' + anShownWinText(sel.win) + ' · ' + (sel.depth || 0) + ' 层' + stepTxt;
       box.innerHTML = sel.pv.map((p, i) => {
-        if (i >= 19) return '';
         const cls = 'an-pv-step' + (i === 0 ? ' is-first' : '') + (i < revealN ? ' is-shown' : '');
         return '<span class="' + cls + '" data-idx="' + idx + '" data-step="' + (i + 1) + '" title="点击在棋盘预览到第 ' + (i + 1) + ' 手">' + G.coord(p.x, p.y) + '</span>';
       }).join('<span class="an-pv-arrow">→</span>');
@@ -2900,7 +2900,7 @@ window.__QJ_ENGINE_SRCS__ = {
     if (anHoverCand < 0) return false;
     const cand = anCands[anHoverCand];
     if (!cand || !cand.pv || cand.pv.length < 2) return false;
-    const max = Math.min(cand.pv.length, 19);
+    const max = cand.pv.length;
     const dir = deltaY > 0 ? 1 : (deltaY < 0 ? -1 : 0);
     if (!dir) return false;
     // 循环：((step-1+dir) mod max + max) mod max + 1。max>=2 时每次必变，不会停在边界。
@@ -3161,7 +3161,7 @@ window.__QJ_ENGINE_SRCS__ = {
       if (!st || st.dataset.idx === undefined) return;
       const idx = +st.dataset.idx;
       anSelCand = idx; anPinCand = idx;
-      anPinStep = Math.max(1, Math.min(19, +st.dataset.step || 1));
+      anPinStep = Math.max(1, +st.dataset.step || 1);
       anDraw(); renderAnCandidates(); renderAnPV();
     });
     const codeIn = $('#an-code-input');

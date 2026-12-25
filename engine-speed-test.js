@@ -44,15 +44,15 @@ check('独立 worker 下发 MAX_DEPTH 99', /cmd\('INFO MAX_DEPTH 99'\)/.test(wor
 check('app.js 内嵌 worker 下发 MAX_DEPTH 99', app.includes('INFO MAX_DEPTH 99'));
 
 console.log('\n=== 版本链一致 ===');
-check('version.json build=20261225-1350', ver.build === '20261225-1350');
-check('version.json app.js=303', ver.resources['app.js'] === '303');
-check('app.js QJ_BUILD=20261225-1350', /QJ_BUILD = '20261225-1350'/.test(app));
-check('index.html BUILD=20261225-1350', /var BUILD = '20261225-1350'/.test(html));
-check('index.html wantBuild=20261225-1350', /QJ_BUILD = '20261225-1350'/.test(html));
-check('index.html app.js?v=303', /app\.js\?v=303/.test(html));
-check('index.html QJ_APP_VERSION=303', /QJ_APP_VERSION = '303'/.test(html));
-check('sw.js SW_VERSION 含新构建号', /SW_VERSION = 'wzq-cache-20261225-1350/.test(sw));
-check('sw.js PRECACHE app.js?v=303', /app\.js\?v=303/.test(sw));
+check('version.json build=20261225-1410', ver.build === '20261225-1410');
+check('version.json app.js=304', ver.resources['app.js'] === '304');
+check('app.js QJ_BUILD=20261225-1410', /QJ_BUILD = '20261225-1410'/.test(app));
+check('index.html BUILD=20261225-1410', /var BUILD = '20261225-1410'/.test(html));
+check('index.html wantBuild=20261225-1410', /QJ_BUILD = '20261225-1410'/.test(html));
+check('index.html app.js?v=304', /app\.js\?v=304/.test(html));
+check('index.html QJ_APP_VERSION=304', /QJ_APP_VERSION = '304'/.test(html));
+check('sw.js SW_VERSION 含新构建号', /SW_VERSION = 'wzq-cache-20261225-1410/.test(sw));
+check('sw.js PRECACHE app.js?v=304', /app\.js\?v=304/.test(sw));
 
 console.log('\n=== 464 引擎接入与内嵌一致 ===');
 check('worker 使用 464 single/multi 内核', worker.includes('rapfi-single-464-simd128.js') && worker.includes('rapfi-multi-464-simd128.js'));
@@ -75,6 +75,12 @@ check('拆棋页有常驻规则条', html.includes('id="an-rulebar"') && html.in
 check('拆棋默认规则=有禁手（连珠）并迁移旧默认', /let saved = 'forbidden';/.test(app) && /qj_analysis_rule_v303_renju/.test(app) && app.includes("localStorage.setItem('qj_analysis_rule', 'forbidden')"));
 check('规则条点击切换规则并清旧结果', app.includes("btn.dataset.anRule") && app.includes("sel.dispatchEvent(new Event('change'"));
 check('SW 强刷原域优先且 ?v= 也走强刷', /forceFresh = url\.searchParams\.has\('_v'\) \|\| url\.searchParams\.has\('_uf'\) \|\| url\.searchParams\.has\('v'\)/.test(sw) && /return one\(urls\[0\]\)\.catch/.test(sw));
+
+console.log('\n=== v304 前瞻变化图不截断 ===');
+check('棋盘悬停变化不限制 19 手', !/Math\.min\(pv\.length,\s*19\)/.test(app) && !/Math\.min\(cand\.pv\.length,\s*19\)/.test(app));
+check('PV 面板渲染整条主变化', !/if \(i >= 19\) return ''/.test(app) && /const max = sel\.pv\.length;/.test(app));
+check('路线列表不截断 12 手', !/c\.pv\.slice\(0,\s*12\)/.test(app) && /c\.pv\.map\(\(p, k\) =>/.test(app));
+check('点击路线钉住整条 PV 步数', /anPinStep = Math\.max\(1, pvLen\)/.test(app));
 
 console.log('\n通过 ' + pass + ' 项，失败 ' + fail + ' 项');
 process.exit(fail ? 1 : 0);
