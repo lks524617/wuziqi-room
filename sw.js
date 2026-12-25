@@ -12,7 +12,7 @@
  */
 'use strict';
 
-var SW_VERSION = 'wzq-cache-20261225-2355';
+var SW_VERSION = 'wzq-cache-20261225-2380';
 var CACHE = 'wzq-static-' + SW_VERSION;
 // 固定不可变 commit 镜像：jsDelivr @branch 有 12h 缓存且忽略 ?v=，会把旧 worker/app 写进新缓存键。
 // 固定 40 位 commit sha 内容永不变，再叠加正文版本标记二次校验，彻底杜绝新旧混装。

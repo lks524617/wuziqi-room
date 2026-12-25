@@ -48,7 +48,7 @@ check('index.html wantBuild=20261225-2355', /QJ_BUILD = '20261225-2355'/.test(ht
 check('index.html app.js?v=309', /app\.js\?v=309/.test(html));
 check('index.html QJ_APP_VERSION=309', /QJ_APP_VERSION = '309'/.test(html));
 check('index.html 提前注册 sw.js?v=10', /serviceWorker\.register\('\.\/sw\.js\?v=10'/.test(html));
-check('sw.js SW_VERSION 为新缓存名 2355', /SW_VERSION = 'wzq-cache-20261225-2355'/.test(sw));
+check('sw.js SW_VERSION 为新缓存名 2380', /SW_VERSION = 'wzq-cache-20261225-2380'/.test(sw));
 check('sw.js PRECACHE app.js?v=309 与 worker?v=96', /app\.js\?v=309/.test(sw) && /insight-worker\.js\?v=96/.test(sw));
 check('app.js 使用 insight-worker.js?v=96', (app.match(/insight-worker\.js\?v=96/g) || []).length >= 2);
 check('app.js 注册 sw.js?v=10 并禁用 HTTP 缓存', /serviceWorker\.register\('\.\/sw\.js\?v=10', \{ updateViaCache: 'none' \}\)/.test(app));
@@ -109,9 +109,9 @@ check('SW activate 先 claim 再后台预热', sw.indexOf('self.clients.claim().
 check('SW insight-worker.js 分支补 CORP + 版本正文核验防旧缓存', sw.indexOf('fetchWorkerFresh(c, ikey)') >= 0 && sw.indexOf('txt.indexOf(EXPECT_WORKER_TAG) >= 0') >= 0 && sw.indexOf('withIsolation(hit, false)') >= 0);
 check('SW 镜像固定不可变 commit sha（不用 @main）', /MIRROR_BASE = 'https:\/\/cdn\.jsdelivr\.net\/gh\/lks524617\/wuziqi-room@[0-9a-f]{40}\/'/.test(sw) && !/MIRROR_BASE = '[^']*@main/.test(sw));
 check('SW app.js 缓存命中与回源校验 wantBuild 标记', sw.indexOf('EXPECT_APP_TAG = "QJ_BUILD = \'20261225-2355\'"') >= 0 && sw.indexOf('txt.indexOf(EXPECT_APP_TAG) >= 0') >= 0);
-check('index.html CSS 非阻塞且走固定 commit jsDelivr crossorigin', html.indexOf('media="print" onload="this.media=\'all\'"') >= 0 && html.indexOf('styles.css?v=100" crossorigin="anonymous"') >= 0 && html.split('href="styles.css?v=100"').length - 1 === 1);
-check('index.html app.js 下载器置于 <head> 提前并发且待 DOMContentLoaded 执行', html.indexOf("window.QJ_APP_VERSION = '309'") < html.indexOf('<body') && html.indexOf('DOMContentLoaded') < html.indexOf('<body'));
-check('index.html 12 个前置脚本 defer + 固定 commit jsDelivr crossorigin', (html.match(/<script src="https:\/\/cdn\.jsdelivr\.net\/gh\/lks524617\/wuziqi-room@[0-9a-f]{40}\/[^"]+" crossorigin="anonymous" defer><\/script>/g) || []).length === 12);
+check('index.html CSS 非阻塞本地加载不卡经典脚本', html.indexOf('href="./styles.css?v=100" media="print" onload=') >= 0 && html.indexOf('href="./mobile.css?v=65" media="print" onload=') >= 0);
+check('index.html <head> 仅预取 app.js 不提前 eval（防依赖未执行报错）', html.indexOf('window.__QJ_APP_PREFETCH = fetchRound(1)') > 0 && html.indexOf('window.__QJ_APP_PREFETCH = fetchRound(1)') < html.indexOf('<body') && html.slice(0, html.indexOf('<body')).indexOf('(0, eval)') < 0);
+check('index.html 12 个经典本地脚本顺序执行且在其后消费 app.js', (html.match(/<script src="(?!https?:)[^"]+"><\/script>/g) || []).length === 12 && !/<script[^>]*\sdefer[\s>]/.test(html) && html.lastIndexOf('window.__QJ_APP_CONSUME();') > html.indexOf('<script src="renju-main-fallback.js?v=3"></script>'));
 check('index.html 不再用阻塞原域连接的 app.js preload', !html.includes('<link rel="preload" as="script" href="./app.js'));
 const swEngSeg = sw.slice(sw.indexOf("if (url.pathname.indexOf('/engine/') >= 0) {"), sw.indexOf("if (url.pathname.indexOf('/engine/') >= 0) {") + 1800);
 check('SW engine 目录 js 缓存命中返回 withIsolation(hit, false)', /if \(hit\) return withIsolation\(hit, false\);/.test(swEngSeg) && /return withIsolation\(r, false\);/.test(swEngSeg));
