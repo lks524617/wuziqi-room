@@ -14,9 +14,9 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23dcb37b'/%3E%3Ccircle cx='32' cy='32' r='18' fill='%231b1b1b'/%3E%3C/svg%3E">
 <!-- 首屏资源走 jsDelivr 镜像：GitHub Pages 原域在国内常 20s+ 超时，导致标签狂转、棋盘空白。
      jsDelivr 带 cross-origin-resource-policy:cross-origin，COEP 页面可用；?v= 递增触发回源。 -->
-<link rel="stylesheet" href="styles.css?v=97">
-<link rel="stylesheet" href="mobile.css?v=64">
-<link rel="preload" as="script" href="./app.js?v=302">
+<link rel="stylesheet" href="styles.css?v=98">
+<link rel="stylesheet" href="mobile.css?v=65">
+<link rel="preload" as="script" href="./app.js?v=303">
 <script>
 /* 首屏就定好端侧：app.js 要等脚本下载完才切 is-mobile，
    中间会先按桌面米色样式画一帧再跳成手机深色版（闪屏）。
@@ -563,7 +563,7 @@
               <h1>拆棋分析</h1>
             </div>
             <div class="an-top-right">
-              <button class="an-rule-chip" id="an-rule-chip" type="button" title="当前分析规则，点击切换">规则：无禁手</button>
+              <button class="an-rule-chip is-renju" id="an-rule-chip" type="button" title="当前分析规则，点击切换">规则：有禁手（连珠）</button>
               <div class="analysis-status" id="analysis-status">引擎待命 · 按需加载</div>
               <button class="an-gear" id="an-settings-open" type="button" title="引擎与显示设置" aria-label="设置">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.1"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.9 19.3a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.7 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.7 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.7h.08A1.7 1.7 0 0 0 10.1 3.14V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15.1 4.7a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.3 9v.08a1.7 1.7 0 0 0 1.56 1.02H21a2 2 0 1 1 0 4h-.09A1.7 1.7 0 0 0 19.4 15Z"/></svg>
@@ -571,6 +571,13 @@
             </div>
           </header>
           <p class="an-lead">自由摆棋、任意拆招 · 多候选 / 变化图 / 扫描 / 平衡点 · 全部计算在本机浏览器完成</p>
+          <div class="an-rulebar" id="an-rulebar" role="group" aria-label="分析规则">
+            <span class="an-rulebar-label">分析规则</span>
+            <button type="button" data-an-rule="freestyle">无禁手</button>
+            <button type="button" data-an-rule="forbidden" class="is-active">有禁手（连珠）</button>
+            <button type="button" data-an-rule="standard">六不胜</button>
+            <span class="an-rulebar-hint" id="an-rulebar-hint">黑方三三 / 四四 / 长连禁手 · 白方长连可胜</span>
+          </div>
           <input type="text" id="an-debug" class="hidden" readonly value="diag: init">
 
       <div class="an-workspace">
@@ -756,7 +763,7 @@
                 <div class="an-set-row"><div class="an-set-label"><b>规则</b><span>无禁手 / 有禁手（连珠）/ 六不胜，切换后重新分析；顶部可快速查看当前规则</span></div>
                   <select id="an-rule" aria-label="规则">
                     <option value="freestyle" data-desc="双方长连算胜，无禁手限制">无禁手</option>
-                    <option value="forbidden" data-desc="连珠有禁手：黑方三三、四四、长连禁手，白方长连可胜">有禁手（连珠）</option>
+                    <option value="forbidden" selected data-desc="连珠有禁手：黑方三三、四四、长连禁手，白方长连可胜">有禁手（连珠）</option>
                     <option value="standard" data-desc="双方恰好五连才胜，六连不算胜">六不胜</option>
                   </select></div>
                 <div class="an-set-row"><div class="an-set-label"><b>计算线程</b><span>多线程并行，受设备自检上限约束</span></div><span class="time-input"><input type="number" id="an-threads" min="1" max="1" step="1" value="1"><span>线程</span></span></div>
@@ -907,12 +914,12 @@
 <!-- app.js 多源异步加载：GitHub Pages 在国内拉 600KB 大文件常卡几分钟（整页同步脚本阻塞解析会白屏）。
      改为并发超时竞速 jsDelivr 固定 commit 镜像，失败自动回退 Pages；加载成功后立即执行，不阻塞首屏渲染。 -->
 <script>
-window.QJ_APP_VERSION = '302';
+window.QJ_APP_VERSION = '303';
 (function () {
   var sha = '082eb61ee083c3533e30414008344d070a8ad715';
   var cb = Date.now();
-  var local = './app.js?v=302';
-  var wantBuild = "QJ_BUILD = '20261225-1315'";
+  var local = './app.js?v=303';
+  var wantBuild = "QJ_BUILD = '20261225-1350'";
   var done = false;
   var tip = null;
   function ensureTip(txt) {
@@ -1023,7 +1030,7 @@ window.QJ_APP_VERSION = '302';
 /* 构建号自检：页面若跑的是旧缓存（HTML/JS 未更新），自动刷新一次拿到新版本。
    三处必须一致：本脚本 BUILD、app.js 的 QJ_BUILD、version.json 的 build。 */
 (function () {
-  var BUILD = '20261225-1315';
+  var BUILD = '20261225-1350';
   var KEY = 'qj_build_reload';
   // 全局强制更新入口：任何页面都能调用。刷新前把已分析好的洞察结果落盘，
   // 结果缓存跨构建号有效（键里只有评级协议+设置+棋谱，不含 BUILD），刷新后秒开恢复。

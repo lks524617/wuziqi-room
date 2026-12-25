@@ -44,15 +44,15 @@ check('独立 worker 下发 MAX_DEPTH 99', /cmd\('INFO MAX_DEPTH 99'\)/.test(wor
 check('app.js 内嵌 worker 下发 MAX_DEPTH 99', app.includes('INFO MAX_DEPTH 99'));
 
 console.log('\n=== 版本链一致 ===');
-check('version.json build=20261225-1315', ver.build === '20261225-1315');
-check('version.json app.js=302', ver.resources['app.js'] === '302');
-check('app.js QJ_BUILD=20261225-1315', /QJ_BUILD = '20261225-1315'/.test(app));
-check('index.html BUILD=20261225-1315', /var BUILD = '20261225-1315'/.test(html));
-check('index.html wantBuild=20261225-1315', /QJ_BUILD = '20261225-1315'/.test(html));
-check('index.html app.js?v=302', /app\.js\?v=302/.test(html));
-check('index.html QJ_APP_VERSION=302', /QJ_APP_VERSION = '302'/.test(html));
-check('sw.js SW_VERSION 含新构建号', /SW_VERSION = 'wzq-cache-20261225-1315/.test(sw));
-check('sw.js PRECACHE app.js?v=302', /app\.js\?v=302/.test(sw));
+check('version.json build=20261225-1350', ver.build === '20261225-1350');
+check('version.json app.js=303', ver.resources['app.js'] === '303');
+check('app.js QJ_BUILD=20261225-1350', /QJ_BUILD = '20261225-1350'/.test(app));
+check('index.html BUILD=20261225-1350', /var BUILD = '20261225-1350'/.test(html));
+check('index.html wantBuild=20261225-1350', /QJ_BUILD = '20261225-1350'/.test(html));
+check('index.html app.js?v=303', /app\.js\?v=303/.test(html));
+check('index.html QJ_APP_VERSION=303', /QJ_APP_VERSION = '303'/.test(html));
+check('sw.js SW_VERSION 含新构建号', /SW_VERSION = 'wzq-cache-20261225-1350/.test(sw));
+check('sw.js PRECACHE app.js?v=303', /app\.js\?v=303/.test(sw));
 
 console.log('\n=== 464 引擎接入与内嵌一致 ===');
 check('worker 使用 464 single/multi 内核', worker.includes('rapfi-single-464-simd128.js') && worker.includes('rapfi-multi-464-simd128.js'));
@@ -69,6 +69,12 @@ check('拆棋页有规则 chip', html.includes('id="an-rule-chip"'));
 check('拆棋默认候选范围 3', /const caution = cautionEl && Number\(cautionEl\.value\) === 5 \? 5 : 3;/.test(app));
 check('从对局/棋谱载入继承规则', app.includes('if (game && game.rule) anSetRule(game.rule)') && app.includes('if (row.rule) anSetRule(row.rule)'));
 check('拆棋启用深度分析', app.includes('strength: 100, deepAnalysis: 1'));
+
+console.log('\n=== v303 默认连珠规则 + 常驻规则条 + 强刷拿新 HTML ===');
+check('拆棋页有常驻规则条', html.includes('id="an-rulebar"') && html.includes('data-an-rule="forbidden"'));
+check('拆棋默认规则=有禁手（连珠）并迁移旧默认', /let saved = 'forbidden';/.test(app) && /qj_analysis_rule_v303_renju/.test(app) && app.includes("localStorage.setItem('qj_analysis_rule', 'forbidden')"));
+check('规则条点击切换规则并清旧结果', app.includes("btn.dataset.anRule") && app.includes("sel.dispatchEvent(new Event('change'"));
+check('SW 强刷原域优先且 ?v= 也走强刷', /forceFresh = url\.searchParams\.has\('_v'\) \|\| url\.searchParams\.has\('_uf'\) \|\| url\.searchParams\.has\('v'\)/.test(sw) && /return one\(urls\[0\]\)\.catch/.test(sw));
 
 console.log('\n通过 ' + pass + ' 项，失败 ' + fail + ' 项');
 process.exit(fail ? 1 : 0);

@@ -15,7 +15,7 @@ window.__QJ_ENGINE_SRCS__ = {
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261225-1315';
+  const QJ_BUILD = '20261225-1350';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -893,6 +893,11 @@ window.__QJ_ENGINE_SRCS__ = {
     return INSIGHT_RULE_ID[key] === undefined ? 0 : INSIGHT_RULE_ID[key];
   }
   const AN_RULE_LABEL = { freestyle: '无禁手', forbidden: '有禁手（连珠）', standard: '六不胜' };
+  const AN_RULE_HINT = {
+    freestyle: '双方长连算胜，无禁手限制',
+    forbidden: '黑方三三 / 四四 / 长连禁手 · 白方长连可胜',
+    standard: '双方恰好五连才胜，六连不算胜'
+  };
   // 本站规则 key → 拆棋页三种引擎口径（有禁手 4 / 六不胜 1 / 无禁手 0）。
   function anMapRuleKey(key) {
     if (!key) return '';
@@ -911,6 +916,16 @@ window.__QJ_ENGINE_SRCS__ = {
     chip.dataset.rule = key;
     chip.classList.toggle('is-renju', key === 'forbidden');
     chip.classList.toggle('is-standard', key === 'standard');
+    const bar = $('#an-rulebar');
+    if (bar) {
+      bar.querySelectorAll('[data-an-rule]').forEach(b => {
+        const on = b.dataset.anRule === key;
+        b.classList.toggle('is-active', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      const hint = $('#an-rulebar-hint');
+      if (hint) hint.textContent = AN_RULE_HINT[key] || '';
+    }
   }
   function anSetRule(key) {
     const mapped = anMapRuleKey(key);
@@ -2545,8 +2560,15 @@ window.__QJ_ENGINE_SRCS__ = {
       sel.innerHTML = AN_RULE_FALLBACK.map(r =>
         '<option value="' + r.key + '" data-desc="' + r.desc + '">' + r.name + '</option>').join('');
     }
-    let saved = 'freestyle';
+    let saved = 'forbidden';
     try {
+      // v303：默认口径改为「有禁手（连珠）」——之前默认无禁手会让同一局面评估与本地
+      // Meter 完全相反（例：H8G8J8F7J7G7G9H9E6I7 无禁手黑 86%，连珠实际均势偏白）。
+      // 一次性迁移旧默认值；迁移后仍尊重用户手动选择并持久化。
+      if (!localStorage.getItem('qj_analysis_rule_v303_renju')) {
+        localStorage.setItem('qj_analysis_rule_v303_renju', '1');
+        localStorage.setItem('qj_analysis_rule', 'forbidden');
+      }
       const v = localStorage.getItem('qj_analysis_rule');
       if (v && Array.from(sel.options).some(o => o.value === v)) saved = v;
     } catch (e) {}
@@ -3129,7 +3151,7 @@ window.__QJ_ENGINE_SRCS__ = {
     bind('an-reset-defaults', () => {
       try { ['qj_analysis_count', 'qj_analysis_threads', 'qj_analysis_hash', 'qj_analysis_caution', 'qj_analysis_nodes', 'qj_analysis_budget', 'qj_analysis_scanfmt', 'qj_analysis_rule'].forEach(k => localStorage.removeItem(k)); } catch (e) {}
       anFillPerformance(); anSyncScanFmtUI();
-      const ruleReset = $('#an-rule'); if (ruleReset) { ruleReset.value = 'freestyle'; anSyncRuleChip(); }
+      const ruleReset = $('#an-rule'); if (ruleReset) { ruleReset.value = 'forbidden'; anSyncRuleChip(); }
       const cauReset = $('#an-caution'); if (cauReset) cauReset.value = '3';
       try { toast('已恢复默认设置'); } catch (e) {}
     });
@@ -3183,6 +3205,15 @@ window.__QJ_ENGINE_SRCS__ = {
     };
     const ruleChip = $('#an-rule-chip');
     if (ruleChip) ruleChip.onclick = () => { const b = $('#an-settings-open'); if (b) b.click(); };
+    const ruleBar = $('#an-rulebar');
+    if (ruleBar) ruleBar.addEventListener('click', e => {
+      const btn = e.target && e.target.closest ? e.target.closest('[data-an-rule]') : null;
+      if (!btn) return;
+      const sel = $('#an-rule');
+      if (!sel) return;
+      sel.value = btn.dataset.anRule;
+      try { sel.dispatchEvent(new Event('change', { bubbles: true })); } catch (err) {}
+    });
     anSyncRuleChip();
     // 棋谱库搜索：一键检索同手数局面；结果行可「载入拆棋」按真实后续走完。
     bind('an-search-go', rjSearch);

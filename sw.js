@@ -12,7 +12,7 @@
  */
 'use strict';
 
-var SW_VERSION = 'wzq-cache-20261225-1315a';
+var SW_VERSION = 'wzq-cache-20261225-1350a';
 var CACHE = 'wzq-static-' + SW_VERSION;
 var MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/';
 
@@ -22,8 +22,8 @@ var MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/';
 var PRECACHE = [
   './',
   './index.html',
-  './styles.css?v=97',
-  './mobile.css?v=64',
+  './styles.css?v=98',
+  './mobile.css?v=65',
   './peerjs.min.js?v=1',
   './peer-cloud.js?v=1',
   './renju-forbidden.js?v=1',
@@ -36,7 +36,7 @@ var PRECACHE = [
   './renju-search.js?v=3',
   './renju-lib-loader.js?v=1',
   './renju-main-fallback.js?v=3',
-  './app.js?v=302',
+  './app.js?v=303',
   './library-worker.js?v=1',
   './engine/rapfi-single-464-simd128.js',
   './engine/rapfi-multi-464-simd128.js'
@@ -175,7 +175,7 @@ function precacheOne(cache, url, ms) {
 
 // 首屏关键资源：安装时只等这几项就激活，其余资源激活后在后台补齐/按需走缓存。
 // 旧实现等全部 18 项（最慢 4 秒），导致坏页面刷新后新 SW 迟迟不接管。
-var CORE_PRECACHE = ['./', './index.html', './styles.css?v=97', './mobile.css?v=64', './app.js?v=302'];
+var CORE_PRECACHE = ['./', './index.html', './styles.css?v=98', './mobile.css?v=65', './app.js?v=303'];
 
 self.addEventListener('install', function (e) {
   e.waitUntil(
@@ -244,19 +244,16 @@ function cacheIndexResponse(res) {
 function fetchFreshIndex(ms) {
   var wait = ms || 6000;
   var urls = [self.registration.scope, MIRROR_BASE + 'index.html'];
-  return new Promise(function (resolve, reject) {
-    var pending = urls.length, settled = false, lastErr = null;
-    urls.forEach(function (u) {
-      fetchTimeout(u, wait, { cache: 'no-store' }).then(function (r) {
-        if (!r || !r.ok) throw new Error('HTTP ' + (r && r.status));
-        if (settled) return;
-        settled = true;
-        cacheIndexResponse(r).then(function () { resolve(r); }).catch(function () { resolve(r); });
-      }).catch(function (e) {
-        lastErr = e;
-        if (--pending <= 0 && !settled) { settled = true; reject(lastErr || new Error('index failed')); }
-      });
+  function one(u) {
+    return fetchTimeout(u, wait, { cache: 'no-store' }).then(function (r) {
+      if (!r || !r.ok) throw new Error('HTTP ' + (r && r.status));
+      return r;
     });
+  }
+  // 必须先取原域，失败才回退 jsDelivr 镜像：过去两端并发竞速，@main 镜像常缓存旧 HTML
+  // 并先返回，导致强刷后页面仍是旧版本（顶部没有新规则条）。
+  return one(urls[0]).catch(function () { return one(urls[1]); }).then(function (r) {
+    return cacheIndexResponse(r).then(function () { return r; }).catch(function () { return r; });
   });
 }
 
@@ -274,7 +271,7 @@ self.addEventListener('fetch', function (e) {
   if (req.mode === 'navigate') {
     e.respondWith((function () {
       var forceFresh = false;
-      try { forceFresh = url.searchParams.has('_v') || url.searchParams.has('_uf'); } catch (x) {}
+      try { forceFresh = url.searchParams.has('_v') || url.searchParams.has('_uf') || url.searchParams.has('v'); } catch (x) {}
       function fromCache() {
         return caches.open(CACHE).then(function (c) { return c.match('./index.html'); }).then(function (hit) {
           if (hit) return hit;

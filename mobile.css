@@ -1249,6 +1249,13 @@ html.is-mobile #view-analysis .analysis-status.is-running::before{background:#6f
 html.is-mobile #view-analysis .an-rule-chip{background:rgba(26,35,41,.92); border-color:var(--an-line); color:var(--an-sub); font-size:9px; padding:5px 8px; box-shadow:none}
 html.is-mobile #view-analysis .an-rule-chip.is-renju{color:#f0c0ac; border-color:rgba(227,150,122,.45); background:rgba(70,38,28,.9)}
 html.is-mobile #view-analysis .an-rule-chip.is-standard{color:#c8dcef; border-color:rgba(143,174,204,.45); background:rgba(28,42,56,.9)}
+html.is-mobile #view-analysis .an-rulebar{background:rgba(26,35,41,.9); border-color:var(--an-line); box-shadow:none}
+html.is-mobile #view-analysis .an-rulebar-label{color:var(--an-sub)}
+html.is-mobile #view-analysis .an-rulebar button{color:#b9c3ca}
+html.is-mobile #view-analysis .an-rulebar button.is-active{background:rgba(227,178,106,.18); border-color:rgba(227,178,106,.45); color:#f0d3a2}
+html.is-mobile #view-analysis .an-rulebar button[data-an-rule="forbidden"].is-active{background:rgba(196,106,79,.22); border-color:rgba(227,150,122,.5); color:#f2c3b0}
+html.is-mobile #view-analysis .an-rulebar button[data-an-rule="standard"].is-active{background:rgba(111,142,168,.22); border-color:rgba(143,174,204,.5); color:#cfe1f2}
+html.is-mobile #view-analysis .an-rulebar-hint{color:var(--an-sub)}
 html.is-mobile #view-analysis .an-gear{width:32px; height:32px; border-color:var(--an-line); background:var(--an-card); color:var(--an-sub); box-shadow:none}
 html.is-mobile #view-analysis .an-board-shell{background:var(--an-card); border-color:var(--an-line); border-radius:11px; padding:4px 4px 3px; box-shadow:none}
 html.is-mobile #view-analysis .an-board-frame{border-radius:6px; box-shadow:inset 0 0 0 1px rgba(0,0,0,.35)}
