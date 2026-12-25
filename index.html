@@ -16,7 +16,13 @@
      jsDelivr 带 cross-origin-resource-policy:cross-origin，COEP 页面可用；?v= 递增触发回源。 -->
 <link rel="stylesheet" href="styles.css?v=100">
 <link rel="stylesheet" href="mobile.css?v=65">
-<link rel="preload" as="script" href="./app.js?v=305">
+<script>
+/* 尽早启动 sw.js（约 14KB）下载与注册，缩短 SW 接管与跨源隔离生效时间；隔离刷新/续算逻辑在 app.js。 */
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  try { navigator.serviceWorker.register('./sw.js?v=10', { updateViaCache: 'none' }).catch(function () {}); } catch (e) {}
+}
+</script>
+<link rel="preload" as="script" href="./app.js?v=308">
 <script>
 /* 首屏就定好端侧：app.js 要等脚本下载完才切 is-mobile，
    中间会先按桌面米色样式画一帧再跳成手机深色版（闪屏）。
@@ -689,7 +695,7 @@
                   <button class="an-step key-analysis" id="an-analyze" type="button" title="持续计算并显示多候选与变化图"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h3l2-6 3 12 3-9 2 3h4"/></svg><span>计算分析</span></button>
                   <button class="an-step key-scan" id="an-scan" type="button" title="扫描全盘候选点胜率"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.4" y="3.4" width="7" height="7" rx="1.2"/><rect x="13.6" y="3.4" width="7" height="7" rx="1.2"/><rect x="3.4" y="13.6" width="7" height="7" rx="1.2"/><path d="M13.6 13.6h7v7h-7z"/></svg><span>扫描</span></button>
                   <button class="an-step key-bal" id="an-balance" type="button" aria-pressed="false" title="寻找当前局面最接近均势的选点"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M4 7h16M7 7l-3.5 8h7L7 7ZM17 7l-3.5 8h7L17 7Z"/></svg><span>平衡点</span></button>
-                  <button class="an-step an-count-key" id="an-count-btn" type="button" title="切换分析点数（1–8）"><b id="an-count-num">6</b><span>点</span></button>
+                  <button class="an-step an-count-key" id="an-count-btn" type="button" hidden style="display:none" title="分析点数在设置中调整"><b id="an-count-num">2</b><span>点</span></button>
                 </div>
                 <div class="an-aux-row">
                   <span class="an-pos" id="an-pos">0 手 · 黑先</span>
@@ -795,7 +801,7 @@
                 <div class="an-set-row"><div class="an-set-label"><b>候选范围</b><span>标准 = 本地 Meter 默认的 7×7 + 四向延伸 4 格；全盘明显变慢、变浅，一般不建议</span></div><select id="an-caution" aria-label="候选范围"><option value="3" data-desc="局部候选：7×7 + 四向延伸 4 格，与本地 Meter 默认一致（推荐）">标准 · 局部（推荐）</option><option value="5" data-desc="全盘候选：所有空点都参与筛选，明显变慢、深度下降">全盘（慢）</option></select></div>
                 <div class="an-set-row"><div class="an-set-label"><b>节点上限</b><span>0 表示不限；设上限可省电降温</span></div><select id="an-nodes" aria-label="节点上限"><option value="0" data-desc="持续搜索，不设节点上限">不限</option><option value="10000000" data-desc="约 1000 万节点后停止">1000 万</option><option value="50000000" data-desc="约 5000 万节点后停止">5000 万</option><option value="200000000" data-desc="约 2 亿节点后停止">2 亿</option></select></div>
                 <div class="an-set-group">分析显示</div>
-                <div class="an-set-row"><div class="an-set-label"><b>分析点数</b><span>棋盘候选圈与路线条数（1–20）</span></div><span class="time-input"><input type="number" id="an-count" min="1" max="20" step="1" value="6"><span>点</span></span></div>
+                <div class="an-set-row"><div class="an-set-label"><b>分析点数</b><span>候选圈条数（1–20，默认 2 最深最稳；点数多会分摊深搜算力）</span></div><span class="time-input"><input type="number" id="an-count" min="1" max="20" step="1" value="2"><span>点</span></span></div>
                 <div class="an-set-row"><div class="an-set-label"><b>扫描标记格式</b><span>扫描点里显示胜率或评分</span></div><span class="an-seg"><button type="button" data-an-fmt="win">胜率</button><button type="button" data-an-fmt="score">评分</button></span></div>
                 <div class="an-set-group">计算一手 · 扫描</div>
                 <div class="an-set-row an-infinite-row"><label><input type="checkbox" id="an-infinite" checked> 计算分析持续运行（直到手动停止）</label></div>
@@ -938,12 +944,12 @@
 <!-- app.js 多源异步加载：GitHub Pages 在国内拉 600KB 大文件常卡几分钟（整页同步脚本阻塞解析会白屏）。
      改为并发超时竞速 jsDelivr 固定 commit 镜像，失败自动回退 Pages；加载成功后立即执行，不阻塞首屏渲染。 -->
 <script>
-window.QJ_APP_VERSION = '305';
+window.QJ_APP_VERSION = '308';
 (function () {
-  var sha = 'f7a45efb520c1d894f26a9ab9c6320168f993ca0';
+  var sha = 'f71d32ca26340b478e50a60b081bc22b628b3974';
   var cb = Date.now();
-  var local = './app.js?v=305';
-  var wantBuild = "QJ_BUILD = '20261225-1430'";
+  var local = './app.js?v=308';
+  var wantBuild = "QJ_BUILD = '20261225-2310'";
   var done = false;
   var tip = null;
   function ensureTip(txt) {
@@ -1054,7 +1060,7 @@ window.QJ_APP_VERSION = '305';
 /* 构建号自检：页面若跑的是旧缓存（HTML/JS 未更新），自动刷新一次拿到新版本。
    三处必须一致：本脚本 BUILD、app.js 的 QJ_BUILD、version.json 的 build。 */
 (function () {
-  var BUILD = '20261225-1430';
+  var BUILD = '20261225-2310';
   var KEY = 'qj_build_reload';
   // 全局强制更新入口：任何页面都能调用。刷新前把已分析好的洞察结果落盘，
   // 结果缓存跨构建号有效（键里只有评级协议+设置+棋谱，不含 BUILD），刷新后秒开恢复。
