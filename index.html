@@ -14,15 +14,126 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23dcb37b'/%3E%3Ccircle cx='32' cy='32' r='18' fill='%231b1b1b'/%3E%3C/svg%3E">
 <!-- 首屏资源走 jsDelivr 镜像：GitHub Pages 原域在国内常 20s+ 超时，导致标签狂转、棋盘空白。
      jsDelivr 带 cross-origin-resource-policy:cross-origin，COEP 页面可用；?v= 递增触发回源。 -->
-<link rel="stylesheet" href="styles.css?v=100">
-<link rel="stylesheet" href="mobile.css?v=65">
+<style>html,body{margin:0;background:#f5efe4;color:#2b261f}</style>
+<!-- CSS 走固定 commit 的 jsDelivr（crossorigin 满足 COEP），media=print+onload 非阻塞：慢网不再卡住后续脚本 -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@f71d32ca26340b478e50a60b081bc22b628b3974/styles.css?v=100" crossorigin="anonymous" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@f71d32ca26340b478e50a60b081bc22b628b3974/mobile.css?v=65" crossorigin="anonymous" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="styles.css?v=100"><link rel="stylesheet" href="mobile.css?v=65"></noscript>
 <script>
 /* 尽早启动 sw.js（约 14KB）下载与注册，缩短 SW 接管与跨源隔离生效时间；隔离刷新/续算逻辑在 app.js。 */
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   try { navigator.serviceWorker.register('./sw.js?v=10', { updateViaCache: 'none' }).catch(function () {}); } catch (e) {}
 }
 </script>
-<link rel="preload" as="script" href="./app.js?v=308">
+<script>
+window.QJ_APP_VERSION = '308';
+(function () {
+  var sha = 'f71d32ca26340b478e50a60b081bc22b628b3974';
+  var cb = Date.now();
+  var local = './app.js?v=308';
+  var wantBuild = "QJ_BUILD = '20261225-2310'";
+  var done = false;
+  var tip = null;
+  function ensureTip(txt) {
+    if (done) return;
+    if (!tip) {
+      tip = document.createElement('div');
+      tip.id = 'qj-load-fail';
+      tip.style.cssText = 'position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:99999;background:#1f2933;color:#fff;padding:10px 16px;border-radius:10px;font:13px system-ui;box-shadow:0 8px 24px rgba(0,0,0,.25)';
+      (document.body || document.documentElement).appendChild(tip);
+    }
+    if (txt) tip.textContent = txt;
+  }
+  setTimeout(function () { if (!done) ensureTip('正在载入棋局，请稍候…'); }, 800);
+  // app.js 下载与页面 13 个依赖脚本加载并行进行：先拿到代码，待 DOM 解析与依赖脚本就绪后立即执行
+  var readyCode = null, readyUrl = '';
+  function flushReady() {
+    if (!readyCode || done || window.__QJ_APP_LOADED) return;
+    if (document.readyState === 'loading') return;
+    var code = readyCode, u = readyUrl;
+    try {
+      (0, eval)(code + '\n//# sourceURL=' + u);
+      readyCode = null;
+      done = true;
+      window.__QJ_APP_LOADED = true;
+      if (tip) { try { tip.remove(); } catch (e) {} tip = null; }
+    } catch (e) {
+      window.__QJ_APP_LOAD_ERR = String(e);
+      try { console.error(e); } catch (x) {}
+      readyCode = null;
+    }
+  }
+  document.addEventListener('DOMContentLoaded', function () { flushReady(); });
+  function accept(url, code) {
+    if (done || window.__QJ_APP_LOADED) return true;
+    if (readyCode) return true;
+    if (!code || code.indexOf(wantBuild) < 0) return false;
+    readyCode = code;
+    readyUrl = url;
+    flushReady();
+    return true;
+  }
+  var round = 0;
+  function startRound() {
+    if (done) return;
+    var myRound = ++round;
+    var ctrls = [];
+    var list = [
+      { u: 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@' + sha + '/app.js', d: 0, t: 15000 },
+      { u: local, d: 800, t: 15000 },
+      { u: 'https://fastly.jsdelivr.net/gh/lks524617/wuziqi-room@' + sha + '/app.js', d: 800, t: 15000 },
+      { u: 'https://gcore.jsdelivr.net/gh/lks524617/wuziqi-room@' + sha + '/app.js', d: 1400, t: 15000 },
+      { u: 'https://cdn.statically.io/gh/lks524617/wuziqi-room/' + sha + '/app.js', d: 2200, t: 15000 },
+      { u: local + '&cb=' + cb + '_' + myRound, d: 3500, t: 15000 }
+    ];
+    var launched = 0, failed = 0, total = list.length, slowTimer = 0;
+    slowTimer = setTimeout(function () {
+      if (myRound !== round || done) return;
+      ensureTip('网络较慢，正在继续加载棋局…');
+    }, 8000);
+    function abortAll() { ctrls.forEach(function (c) { try { c && c.abort(); } catch (e) {} }); }
+    function maybeRetry() {
+      if (done || myRound !== round || failed < total) return;
+      clearTimeout(slowTimer);
+      ensureTip('网络较慢，正在重新尝试加载棋局…');
+      setTimeout(function () { if (!done && myRound === round) startRound(); }, 1000);
+    }
+    list.forEach(function (item) {
+      setTimeout(function () {
+        if (done || myRound !== round) return;
+        launched++;
+        (function () {
+          var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+          if (ctl) ctrls.push(ctl);
+          var finished = false;
+          var timer = setTimeout(function () {
+            if (finished || done || myRound !== round) return;
+            finished = true;
+            try { ctl && ctl.abort(); } catch (e) {}
+            failed++; maybeRetry();
+          }, item.t);
+          var opts = { cache: 'force-cache' };
+          if (ctl) opts.signal = ctl.signal;
+          fetch(item.u, opts).then(function (r) {
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            return r.text();
+          }).then(function (code) {
+            if (finished || done || myRound !== round) return;
+            finished = true; clearTimeout(timer);
+            if (code.indexOf(wantBuild) < 0) { failed++; maybeRetry(); return; }
+            if (accept(item.u, code)) { round++; clearTimeout(slowTimer); abortAll(); return; }
+            failed++; maybeRetry();
+          }).catch(function () {
+            if (finished || done || myRound !== round) return;
+            finished = true; clearTimeout(timer);
+            failed++; maybeRetry();
+          });
+        })();
+      }, item.d);
+    });
+  }
+  startRound();
+})();</script>
 <script>
 /* 首屏就定好端侧：app.js 要等脚本下载完才切 is-mobile，
    中间会先按桌面米色样式画一帧再跳成手机深色版（闪屏）。
@@ -943,102 +1054,6 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 <script src="renju-main-fallback.js?v=3"></script>
 <!-- app.js 多源异步加载：GitHub Pages 在国内拉 600KB 大文件常卡几分钟（整页同步脚本阻塞解析会白屏）。
      改为并发超时竞速 jsDelivr 固定 commit 镜像，失败自动回退 Pages；加载成功后立即执行，不阻塞首屏渲染。 -->
-<script>
-window.QJ_APP_VERSION = '308';
-(function () {
-  var sha = 'f71d32ca26340b478e50a60b081bc22b628b3974';
-  var cb = Date.now();
-  var local = './app.js?v=308';
-  var wantBuild = "QJ_BUILD = '20261225-2310'";
-  var done = false;
-  var tip = null;
-  function ensureTip(txt) {
-    if (done) return;
-    if (!tip) {
-      tip = document.createElement('div');
-      tip.id = 'qj-load-fail';
-      tip.style.cssText = 'position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:99999;background:#1f2933;color:#fff;padding:10px 16px;border-radius:10px;font:13px system-ui;box-shadow:0 8px 24px rgba(0,0,0,.25)';
-      (document.body || document.documentElement).appendChild(tip);
-    }
-    if (txt) tip.textContent = txt;
-  }
-  setTimeout(function () { if (!done) ensureTip('正在载入棋局，请稍候…'); }, 800);
-  function accept(url, code) {
-    if (done) return true;
-    if (!code || code.indexOf(wantBuild) < 0) return false;
-    try {
-      (0, eval)(code + '\n//# sourceURL=' + url);
-      done = true;
-      window.__QJ_APP_LOADED = true;
-      if (tip) { try { tip.remove(); } catch (e) {} tip = null; }
-      return true;
-    } catch (e) {
-      window.__QJ_APP_LOAD_ERR = String(e);
-      try { console.error(e); } catch (x) {}
-      return false;
-    }
-  }
-  var round = 0;
-  function startRound() {
-    if (done) return;
-    var myRound = ++round;
-    var ctrls = [];
-    var list = [
-      { u: 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@' + sha + '/app.js', d: 0, t: 30000 },
-      { u: local, d: 0, t: 30000 },
-      { u: 'https://fastly.jsdelivr.net/gh/lks524617/wuziqi-room@' + sha + '/app.js', d: 1200, t: 30000 },
-      { u: 'https://gcore.jsdelivr.net/gh/lks524617/wuziqi-room@' + sha + '/app.js', d: 1800, t: 30000 },
-      { u: 'https://cdn.statically.io/gh/lks524617/wuziqi-room/' + sha + '/app.js', d: 3000, t: 30000 },
-      { u: local + '&cb=' + cb + '_' + myRound, d: 4200, t: 30000 }
-    ];
-    var launched = 0, failed = 0, total = list.length, slowTimer = 0;
-    slowTimer = setTimeout(function () {
-      if (myRound !== round || done) return;
-      ensureTip('网络较慢，正在继续加载棋局…');
-    }, 8000);
-    function abortAll() { ctrls.forEach(function (c) { try { c && c.abort(); } catch (e) {} }); }
-    function maybeRetry() {
-      if (done || myRound !== round || failed < total) return;
-      clearTimeout(slowTimer);
-      ensureTip('网络较慢，正在重新尝试加载棋局…');
-      setTimeout(function () { if (!done && myRound === round) startRound(); }, 1000);
-    }
-    list.forEach(function (item) {
-      setTimeout(function () {
-        if (done || myRound !== round) return;
-        launched++;
-        (function () {
-          var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-          if (ctl) ctrls.push(ctl);
-          var finished = false;
-          var timer = setTimeout(function () {
-            if (finished || done || myRound !== round) return;
-            finished = true;
-            try { ctl && ctl.abort(); } catch (e) {}
-            failed++; maybeRetry();
-          }, item.t);
-          var opts = { cache: 'force-cache' };
-          if (ctl) opts.signal = ctl.signal;
-          fetch(item.u, opts).then(function (r) {
-            if (!r.ok) throw new Error('HTTP ' + r.status);
-            return r.text();
-          }).then(function (code) {
-            if (finished || done || myRound !== round) return;
-            finished = true; clearTimeout(timer);
-            if (code.indexOf(wantBuild) < 0) { failed++; maybeRetry(); return; }
-            if (accept(item.u, code)) { round++; clearTimeout(slowTimer); abortAll(); return; }
-            failed++; maybeRetry();
-          }).catch(function () {
-            if (finished || done || myRound !== round) return;
-            finished = true; clearTimeout(timer);
-            failed++; maybeRetry();
-          });
-        })();
-      }, item.d);
-    });
-  }
-  startRound();
-})();</script>
 <script>
 (function () {
   // 手机端顶部模式切换高亮：对局/洞察/棋谱，随 hash 路由同步（桌面端元素隐藏，无影响）。

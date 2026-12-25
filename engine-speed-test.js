@@ -48,7 +48,7 @@ check('index.html wantBuild=20261225-2310', /QJ_BUILD = '20261225-2310'/.test(ht
 check('index.html app.js?v=308', /app\.js\?v=308/.test(html));
 check('index.html QJ_APP_VERSION=308', /QJ_APP_VERSION = '308'/.test(html));
 check('index.html 提前注册 sw.js?v=10', /serviceWorker\.register\('\.\/sw\.js\?v=10'/.test(html));
-check('sw.js SW_VERSION 为新缓存名', /SW_VERSION = 'wzq-cache-20261225-2310'/.test(sw));
+check('sw.js SW_VERSION 为新缓存名 2335', /SW_VERSION = 'wzq-cache-20261225-2335'/.test(sw));
 check('sw.js PRECACHE app.js?v=308 与 worker?v=95', /app\.js\?v=308/.test(sw) && /insight-worker\.js\?v=95/.test(sw));
 check('app.js 使用 insight-worker.js?v=95', (app.match(/insight-worker\.js\?v=95/g) || []).length >= 2);
 check('app.js 注册 sw.js?v=10 并禁用 HTTP 缓存', /serviceWorker\.register\('\.\/sw\.js\?v=10', \{ updateViaCache: 'none' \}\)/.test(app));
@@ -105,7 +105,12 @@ check('SW 强刷原域优先且 ?v= 也走强刷', /forceFresh = url\.searchPara
 console.log('\n=== SW 毫秒级接管 + Worker 脚本 CORP 隔离头 ===');
 check('SW install 立即 skipWaiting 不阻塞预缓存', /self\.addEventListener\('install', function \(e\) \{\s*e\.waitUntil\(self\.skipWaiting\(\)\);\s*\}\);/.test(sw));
 check('SW activate 先 claim 再后台预热', sw.indexOf('self.clients.claim().then(function () {\n      warmPrecacheAsync();') >= 0);
-check('SW insight-worker.js 分支补 CORP（withIsolation）', /\/insight-worker\\\.js\$/.test(sw) && /ikey\.url, 6000\)[\s\S]{0,400}withIsolation\(r, false\)/.test(sw));
+check('SW insight-worker.js 分支补 CORP + 版本正文核验防旧缓存', sw.indexOf('fetchWorkerFresh(c, ikey)') >= 0 && sw.indexOf('txt.indexOf(EXPECT_WORKER_TAG) >= 0') >= 0 && sw.indexOf('withIsolation(hit, false)') >= 0);
+check('SW 镜像固定不可变 commit sha（不用 @main）', /MIRROR_BASE = 'https:\/\/cdn\.jsdelivr\.net\/gh\/lks524617\/wuziqi-room@[0-9a-f]{40}\/'/.test(sw) && !/MIRROR_BASE = '[^']*@main/.test(sw));
+check('SW app.js 缓存命中与回源校验 wantBuild 标记', sw.indexOf('EXPECT_APP_TAG = "QJ_BUILD = \'20261225-2310\'"') >= 0 && sw.indexOf('txt.indexOf(EXPECT_APP_TAG) >= 0') >= 0);
+check('index.html CSS 非阻塞且走固定 commit jsDelivr crossorigin', html.indexOf('media="print" onload="this.media=\'all\'"') >= 0 && html.indexOf('styles.css?v=100" crossorigin="anonymous"') >= 0 && html.split('href="styles.css?v=100"').length - 1 === 1);
+check('index.html app.js 下载器置于 <head> 提前并发且待 DOMContentLoaded 执行', html.indexOf("window.QJ_APP_VERSION = '308'") < html.indexOf('<body') && html.indexOf('DOMContentLoaded') < html.indexOf('<body'));
+check('index.html 不再用阻塞原域连接的 app.js preload', !html.includes('<link rel="preload" as="script" href="./app.js'));
 const swEngSeg = sw.slice(sw.indexOf("if (url.pathname.indexOf('/engine/') >= 0) {"), sw.indexOf("if (url.pathname.indexOf('/engine/') >= 0) {") + 1800);
 check('SW engine 目录 js 缓存命中返回 withIsolation(hit, false)', /if \(hit\) return withIsolation\(hit, false\);/.test(swEngSeg) && /return withIsolation\(r, false\);/.test(swEngSeg));
 

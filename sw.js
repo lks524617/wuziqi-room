@@ -12,9 +12,13 @@
  */
 'use strict';
 
-var SW_VERSION = 'wzq-cache-20261225-2310';
+var SW_VERSION = 'wzq-cache-20261225-2335';
 var CACHE = 'wzq-static-' + SW_VERSION;
-var MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/';
+// 固定不可变 commit 镜像：jsDelivr @branch 有 12h 缓存且忽略 ?v=，会把旧 worker/app 写进新缓存键。
+// 固定 40 位 commit sha 内容永不变，再叠加正文版本标记二次校验，彻底杜绝新旧混装。
+var MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@f71d32ca26340b478e50a60b081bc22b628b3974/';
+var EXPECT_WORKER_TAG = 'QJ_WORKER_VERSION = 95';
+var EXPECT_APP_TAG = "QJ_BUILD = '20261225-2310'";
 
 // 首屏核心资源：这些走缓存优先，命中即秒开。URL 带 ?v= 版本号，升级后自动失效。
 // insight-worker.js 按带 ?v=95 的完整查询串缓存（每次 Worker 版本升级 URL 随之变化），
@@ -129,12 +133,30 @@ function fetchTimeout(url, ms, opts) {
   });
 }
 
-// 原域与 jsDelivr 镜像同时竞速：谁先成功用谁，避免原站 503/几十秒无响应把首屏拖死。
+// 正文版本标记校验：只对 insight-worker.js 与 app.js 读取全文核验，其它静态文件直接透传流式响应
+function verifyBodyResponse(u, r) {
+  if (!r || !r.ok) return Promise.resolve(null);
+  var p = '';
+  try { p = new URL(u, self.registration.scope).pathname; } catch (e) { p = String(u); }
+  if (!/\/(insight-worker\.js|app\.js)$/.test(p)) return Promise.resolve(r);
+  var isWorker = /\/insight-worker\.js$/.test(p);
+  return r.text().then(function (txt) {
+    if (txt.indexOf(isWorker ? EXPECT_WORKER_TAG : EXPECT_APP_TAG) < 0) return null;
+    var h = new Headers(r.headers);
+    h.set('Content-Type', 'application/javascript; charset=utf-8');
+    h.delete('Content-Length');
+    h.delete('Content-Encoding');
+    return new Response(txt, { status: 200, headers: h });
+  }).catch(function () { return null; });
+}
+// 固定 commit 镜像与原域并发竞速：谁先完整下载且版本标记正确用谁，慢源/旧源自动作废。
 function fetchWithMirror(url, ms) {
   var wait = ms || 7000;
-  var list = [url];
-  var m = mirrorUrl(url);
-  if (m && m !== String(url)) list.push(m);
+  var list = [];
+  try {
+    var mu = mirrorUrl(url);
+    list = mu && mu !== String(url) ? [mu, String(url)] : [String(url)];
+  } catch (e) { list = [String(url)]; }
   return new Promise(function (resolve, reject) {
     var pending = list.length, settled = false, ctrls = [];
     function failOne() {
@@ -152,8 +174,10 @@ function fetchWithMirror(url, ms) {
         failOne();
       }, wait);
       fetch(u, { cache: 'no-store', signal: ctl ? ctl.signal : undefined }).then(function (r) {
+        return verifyBodyResponse(u, r);
+      }).then(function (r) {
         if (done || settled) return;
-        if (!r || !r.ok) throw new Error('HTTP ' + (r && r.status));
+        if (!r || !r.ok) { done = true; clearTimeout(timer); failOne(); return; }
         done = true; clearTimeout(timer); settled = true;
         ctrls.forEach(function (c) { try { if (c !== ctl) c.abort(); } catch (e) {} });
         resolve(r);
@@ -258,6 +282,17 @@ function fetchFreshIndex(ms) {
   });
 }
 
+function fetchWorkerFresh(c, ikey) {
+  return fetchWithMirror(ikey.url, 8000).then(function (r) {
+    if (r && r.ok) {
+      var wrapped = withIsolation(r, false);
+      try { c.put(ikey, wrapped.clone()).catch(function () {}); } catch (e) {}
+      return wrapped;
+    }
+    return Response.error();
+  }).catch(function () { return Response.error(); });
+}
+
 self.addEventListener('fetch', function (e) {
   var req = e.request;
   if (req.method !== 'GET') return;
@@ -341,16 +376,13 @@ self.addEventListener('fetch', function (e) {
     var ikey = staticCacheKey(url);
     e.respondWith(caches.open(CACHE).then(function (c) {
       return c.match(ikey).then(function (hit) {
-        if (hit) return withIsolation(hit, false);
-        // insight-worker.js 更新频繁：优先网络（带短镜像兜底），成功即缓存并补隔离头。
-        return fetchWithMirror(ikey.url, 6000).then(function (r) {
-          if (r && r.ok) {
-            var wrapped = withIsolation(r, false);
-            c.put(ikey, wrapped.clone()).catch(function () {});
-            return wrapped;
-          }
-          return withIsolation(r, false);
-        }).catch(function () { return Response.error(); });
+        if (hit) {
+          return hit.clone().text().then(function (txt) {
+            if (txt.indexOf(EXPECT_WORKER_TAG) >= 0) return withIsolation(hit, false);
+            return fetchWorkerFresh(c, ikey);
+          });
+        }
+        return fetchWorkerFresh(c, ikey);
       });
     }));
     return;
@@ -387,21 +419,33 @@ self.addEventListener('fetch', function (e) {
   // 回源并发下载一遍（旧实现即使命中也在后台同时发十几个网络请求，白占带宽拖慢启动）。
   if (isCacheable(url)) {
     var cacheKey = staticCacheKey(url);
-    // 缓存命中也要补 CORP：跨源隔离（COEP require-corp）页面里用 new Worker() 加载
-    // 同源脚本时，Chrome 同样要求响应带 Cross-Origin-Resource-Policy；GitHub Pages
-    // 原域不返回这个头，若直接 return hit 会让 library-worker / 检索 worker 被
-    // ERR_BLOCKED_BY_RESPONSE(coep-frame-resource-needs-coep-header) 拦掉。
-    e.respondWith(caches.open(CACHE).then(function (c) { return c.match(cacheKey); }).then(function (hit) {
-      if (hit) return withIsolation(hit, false);
-      return caches.match(cacheKey).then(function (oldHit) {
-        if (oldHit) return withIsolation(oldHit, false);
-        return fetchWithMirror(url.href, 5000).then(function (r) {
+    var isMainApp = /\/app\.js$/.test(url.pathname);
+    e.respondWith(caches.open(CACHE).then(function (c) {
+      return c.match(cacheKey).then(function (hit) {
+        if (hit) {
+          if (!isMainApp) return withIsolation(hit, false);
+          return hit.clone().text().then(function (txt) {
+            return txt.indexOf(EXPECT_APP_TAG) >= 0 ? withIsolation(hit, false) : null;
+          });
+        }
+        return null;
+      }).then(function (curHit) {
+        if (curHit) return curHit;
+        if (!isMainApp) {
+          return caches.match(cacheKey).then(function (oldHit) {
+            return oldHit ? withIsolation(oldHit, false) : null;
+          });
+        }
+        return null;
+      }).then(function (anyHit) {
+        if (anyHit) return anyHit;
+        return fetchWithMirror(url.href, 6500).then(function (r) {
           if (r && r.ok) {
             var copy = r.clone();
-            caches.open(CACHE).then(function (c) { c.put(cacheKey, copy); }).catch(function () {});
+            caches.open(CACHE).then(function (c2) { c2.put(cacheKey, copy); }).catch(function () {});
             return withIsolation(r, false);
           }
-          return r;
+          return Response.error();
         }).catch(function () { return Response.error(); });
       });
     }));
