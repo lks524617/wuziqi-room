@@ -38,19 +38,19 @@ check('AN_HASH_DEFAULT=256', /const AN_HASH_DEFAULT = 256;/.test(app));
 check('未显式设置旧 512 一次性迁移 256 且尊重后续手选', app.includes('qj_analysis_hash_v310_opt') && app.includes("qj_analysis_hash_explicit") && app.includes("localStorage.setItem('qj_analysis_hash', String(AN_HASH_DEFAULT))"));
 check('worker 默认 hashMb=256', /hashMb: clampInt\(raw\.hashMb, 128, 1536, 256\)/.test(worker));
 
-console.log('\n=== 版本链一致（build 20261226-0015 / app v309 / worker v96）===');
-check('version.json build=20261226-0015', ver.build === '20261226-0015');
-check('version.json app.js=313', ver.resources['app.js'] === '313');
-check('version.json insight-worker.js=97', ver.resources['insight-worker.js'] === '97');
-check('app.js QJ_BUILD=20261226-0015', /QJ_BUILD = '20261226-0015'/.test(app));
-check('index.html BUILD=20261226-0015', /var BUILD = '20261226-0015'/.test(html));
-check('index.html wantBuild=20261226-0015', /QJ_BUILD = '20261226-0015'/.test(html));
-check('index.html app.js?v=313', /app\.js\?v=313/.test(html));
-check('index.html QJ_APP_VERSION=309', /QJ_APP_VERSION = '313'/.test(html));
+console.log('\n=== 版本链一致（build 20261226-0100 / app v314 / worker v98）===');
+check('version.json build=20261226-0100', ver.build === '20261226-0100');
+check('version.json app.js=314', ver.resources['app.js'] === '314');
+check('version.json insight-worker.js=98', ver.resources['insight-worker.js'] === '98');
+check('app.js QJ_BUILD=20261226-0100', /QJ_BUILD = '20261226-0100'/.test(app));
+check('index.html BUILD=20261226-0100', /var BUILD = '20261226-0100'/.test(html));
+check('index.html wantBuild=20261226-0100', /QJ_BUILD = '20261226-0100'/.test(html));
+check('index.html app.js?v=314', /app\.js\?v=314/.test(html));
+check('index.html QJ_APP_VERSION=314', /QJ_APP_VERSION = '314'/.test(html));
 check('index.html 提前注册 sw.js?v=10', /serviceWorker\.register\('\.\/sw\.js\?v=10'/.test(html));
-check('sw.js SW_VERSION 为新缓存名 2380', /SW_VERSION = 'wzq-cache-20261226-0015'/.test(sw));
-check('sw.js PRECACHE app.js?v=313 与 worker?v=97', /app\.js\?v=313/.test(sw) && /insight-worker\.js\?v=97/.test(sw));
-check('app.js 使用 insight-worker.js?v=97', (app.match(/insight-worker\.js\?v=97/g) || []).length >= 2);
+check('sw.js SW_VERSION 为新缓存名', /SW_VERSION = 'wzq-cache-20261226-0100'/.test(sw));
+check('sw.js PRECACHE app.js?v=314 与 worker?v=98', /app\.js\?v=314/.test(sw) && /insight-worker\.js\?v=98/.test(sw));
+check('app.js 使用 insight-worker.js?v=98', (app.match(/insight-worker\.js\?v=98/g) || []).length >= 2);
 check('app.js 注册 sw.js?v=10 并禁用 HTTP 缓存', /serviceWorker\.register\('\.\/sw\.js\?v=10', \{ updateViaCache: 'none' \}\)/.test(app));
 
 console.log('\n=== 044 精确内核接入与内嵌一致（禁止 464 / 禁止近似优化）===');
@@ -59,10 +59,10 @@ check('worker 使用 rapfi-044.data 与正确 SHA256', worker.includes('rapfi-04
 check('worker multi wasm SHA 正确', worker.includes('b0be2080d83b144686e01d0e6c4065a8debb1d76f3d158348d1435fdcf83740a'));
 check('worker single wasm SHA 正确', worker.includes('1aa6a4e095785a289fdb071a8c8a0abc96476856ae69dddba9575f3a49fef689'));
 check('worker 无残留 464 内核引用', !worker.includes('rapfi-single-464-simd128.js') && !worker.includes('rapfi-multi-464-simd128.js') && !worker.includes('rapfi-464.data'));
-check('worker QJ_WORKER_VERSION=96', /QJ_WORKER_VERSION = 97/.test(worker));
+check('worker QJ_WORKER_VERSION=98', /QJ_WORKER_VERSION = 98/.test(worker));
 check('权重分片下载固定不可变 commit（不用 @main/engine）', worker.slice(worker.indexOf('function assetDownloadUrl'), worker.indexOf('function assetUrlCandidates')).indexOf('@main/engine/') < 0 && worker.slice(worker.indexOf('function assetDownloadUrl'), worker.indexOf('function assetUrlCandidates')).indexOf('@f71d32ca26340b478e50a60b081bc22b628b3974/engine/') >= 0);
 check('worker 传 arguments: []', /arguments: \[\]/.test(worker));
-check('app.js 内嵌 worker v97', app.includes('window.__QJ_WORKER_EMBED_VERSION__ = 97'));
+check('app.js 内嵌 worker v98', app.includes('window.__QJ_WORKER_EMBED_VERSION__ = 98'));
 const embedSeg = app.slice(app.indexOf('/* QJ_EMBED_BEGIN */'), app.indexOf('/* QJ_EMBED_END */'));
 check('app.js 内嵌 044 引擎键且无 464 键', embedSeg.includes('"rapfi-single-044-simd128.js":') && embedSeg.includes('"rapfi-multi-044-simd128.js":') && !embedSeg.includes('464'));
 check('worker 保留 Meter-Gomoku / dhbloo 来源标注', worker.includes('https://github.com/xiaoxu4452/Meter-Gomoku/tree/main/calc/engine') && worker.includes('https://github.com/dhbloo/rapfi'));
@@ -114,7 +114,7 @@ check('index.html <head> 仅预取 dep-bundle 与 app.js（底部独立标签才
 check('index.html 底部消费函数按 1..12 顺序执行依赖后执行 app.js，且无裸 <script src> 依赖', !/<script src="(?!https?:)[^"]+"><\/script>/.test(html) && html.lastIndexOf('window.__QJ_APP_CONSUME();') > html.indexOf('</head>') && html.indexOf('for (var i = 0; i < 12; i++)') > 0 && html.indexOf('window.__QJ_DEPS_READY__ = true;') > html.indexOf('for (var i = 0; i < 12; i++)'));
 check('index.html 不再用阻塞原域连接的 app.js preload', !html.includes('<link rel="preload" as="script" href="./app.js'));
 check('worker 权重分片竞速含 fastly/cdn/testingcf 且无 gcore 主源', worker.indexOf("partRaceSources") >= 0 && worker.indexOf("fastly.jsdelivr.net") >= 0 && worker.indexOf("testingcf.jsdelivr.net") >= 0 && worker.indexOf("fetchPartRaced") >= 0);
-check('app.js 内嵌 worker v97', app.includes('window.__QJ_WORKER_EMBED_VERSION__ = 97'));
+check('app.js 内嵌 worker v98', app.includes('window.__QJ_WORKER_EMBED_VERSION__ = 98'));
 const swEngSeg = sw.slice(sw.indexOf("if (url.pathname.indexOf('/engine/') >= 0) {"), sw.indexOf("if (url.pathname.indexOf('/engine/') >= 0) {") + 1800);
 check('SW engine 目录 js 缓存命中返回 withIsolation(hit, false)', /if \(hit\) return withIsolation\(hit, false\);/.test(swEngSeg) && /return withIsolation\(r, false\);/.test(swEngSeg));
 
@@ -307,6 +307,14 @@ function createWorkerVm() {
     fail++;
     console.error('VM 测试执行异常:', err);
   }
+  console.log('\n=== v314 冷启免回源 wasm 与会话防假停专项 ===');
+  check('v314 boot 传入 wasmBinary: wasmCheckBuf 免回源', worker.includes('wasmBinary: wasmCheckBuf,'));
+  check('v314 pump 下发搜索命令时设置 anSession.dispatched = true', worker.includes('anSession.dispatched = true;'));
+  check('v314 onReceiveStdout 裸坐标带 dispatched && !anEngineDirty 门控', worker.includes('!anSession.chunked && anSession.dispatched === true && !anEngineDirty'));
+  check('v314 analyzeStartCore 清理 cmdQueue 残留 STOP/旧 YX 命令', worker.includes('cmdQueue.length = 0;') && worker.includes('dispatched: false'));
+  check('v314 sw.js 的 .wasm 改为镜像缓冲竞速', sw.includes('fetchWithMirror(url.href, 6500)') && !sw.includes('e.respondWith(fetch(req).then(function (r) { return withIsolation(r, false); })'));
+  check('v314 app.js 内嵌 worker 与 insight-worker.js 逐字节一致', (function(){ const m = app.match(/^window\.__QJ_WORKER_SRC__ = (.*);$/m); return !!(m && JSON.parse(m[1]) === worker); })());
+  check('v314 精确内核参数/去knots/来源标注未动', worker.includes('3600000') && worker.includes('patchDataConfigNoKnots') && app.includes('github.com/xiaoxu4452/Meter-Gomoku'));
   console.log('\n通过 ' + pass + ' 项，失败 ' + fail + ' 项');
   process.exit(fail ? 1 : 0);
 })();

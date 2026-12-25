@@ -1,7 +1,7 @@
 {
-  "build": "20261226-0015",
+  "build": "20261226-0100",
   "resources": {
-    "app.js": "313",
+    "app.js": "314",
     "peer-cloud.js": "1",
     "peerjs.min.js": "1",
     "local-cloud.js": "1",
@@ -9,7 +9,7 @@
     "gomoku.js": "31",
     "renju-forbidden.js": "1",
     "puzzles-data.js": "2",
-    "insight-worker.js": "97",
+    "insight-worker.js": "98",
     "styles.css": "100",
     "mobile.css": "65",
     "lizzie-assets.js": "4",
@@ -21,5 +21,5 @@
     "library-worker.js": "1",
     "renju-lib-loader.js": "1"
   },
-  "note": "v313 (20261226-0015)：① 12 个前置脚本打包为 dep-bundle.js（git blob sha 逐一核对），fastly/cdn 双主力竞速 + testingcf 保底 + 正文流超时读取，底部严格按 1..12 顺序执行后再执行 app.js，彻底消除 github.io 15KB/s 限速阻塞与 defer 提前执行竞态；② 修复 app.js 内嵌 Worker 门槛写死 =93 导致 v96 内嵌内核被丢弃的问题（改版本正则识别），并升级内嵌 Worker 至 v97；③ Worker 40MB 权重与 1.2MB wasm 改 fastly/cdn/testingcf 三源正文竞速（8.5s 无字节超时、5s 窗口速度下限、4 轮换连重试，IndexedDB 已缓存权重直接秒读）；④ SW fetchWithMirror 改为完整读入内存后才返回 Response，后台预热限流并发 2，杜绝占满浏览器单域 6 连接池。引擎精确搜索内核、C4 flipY_X 坐标、32ms 串行命令泵、8线程/256MB 参数保持 v95 原样未动。"
+  "note": "v314 (20261226-0100)：① 修复冷启动多线程权重下完后还要白等约40秒——Emscripten 胶水原生支持 wasmBinary，boot 直接喂入已校验的 1.2MB wasmCheckBuf，不再回源慢速 GitHub Pages 拉 .wasm；SW 的 .wasm 分支同步改为多镜像缓冲竞速并缓存。② 根治思考中切规则/改盘面偶发假停：新增会话 dispatched 门控，新会话 YXNBEST 实际下发给引擎之前收到的旧裸坐标只视作引擎空闲、绝不触发 anFinishByBare；analyzeStartCore 清理命令队列中残留的 STOP 与旧 YX 命令并清空残留 idle 定时器。③ dep-bundle.js 内容未变，直接固定到已缓存的不可变 commit 源秒取。精确搜索内核、NNUE 网络、坐标与参数均保持不动。app v314 / worker v98。"
 }

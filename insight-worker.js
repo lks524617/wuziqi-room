@@ -10,7 +10,7 @@
  *   上游开源项目 Rapfi（作者 dhbloo，GPLv3）：https://github.com/dhbloo/rapfi
  */
 
-var QJ_WORKER_VERSION = 97; // v313: 搜索/坐标/泵完全继承 v95 精确内核；权重与 wasm 改 fastly/cdn/testingcf 正文竞速（8s 空闲超时+90KB/s 下限）
+var QJ_WORKER_VERSION = 98; // v313: 搜索/坐标/泵完全继承 v95 精确内核；权重与 wasm 改 fastly/cdn/testingcf 正文竞速（8s 空闲超时+90KB/s 下限）
 
 // Emscripten pthread 子工作线程会以 name="em-pthread" 加载本脚本。
 // 此时只需加载引擎脚本，其末尾的 `isPthread && Rapfi()` 会自动接管线程，
@@ -604,6 +604,7 @@ function pumpStep() {
   lastCmdSentAt = now;
   if (isStop) lastStopSentAt = now;
   if (/^(YXNBEST|YXSEARCHDEFEND|YXBALANCEONE|YXBALANCETWO|BEGIN|BOARD|TURN|YXTURN)\b/.test(head)) engineBusy = true;
+  if (/^(YXNBEST|YXSEARCHDEFEND|YXBALANCEONE|YXBALANCETWO)\b/.test(head) && anSession && anSession.active) anSession.dispatched = true;
   try {
     engine.sendCommand(head);
   } catch (e) {
@@ -1037,6 +1038,9 @@ async function boot(bootOpts) {
     arguments: [],
     // pthread 子线程脚本地址：必须是真实 HTTP(S) 同源引擎 JS URL，绝不能是 insight-worker.js 或 Blob URL。
     mainScriptUrlOrBlob: engineJsHttpUrl,
+    // v98：直接喂入已从 jsDelivr 下载并 SHA-256 校验的 1.2MB wasm 字节，彻底避免 Emscripten 再向慢速原站回源拉 .wasm。
+    // 胶水原生走 mb()/ob() -> WebAssembly.instantiate -> 原生 receiveInstance（含 pthread 共享 module），不改任何搜索/NNUE。
+    wasmBinary: wasmCheckBuf,
     locateFile: function (p) {
       var s = String(p || '');
       if (/\.wasm(\?|$)/.test(s)) return assetUrl(ASSETS.wasm.file);
@@ -1060,7 +1064,7 @@ async function boot(bootOpts) {
         pumpSchedule(0); // 引擎确认空闲：立即唤醒串行命令泵（泵内仍遵守 CMD_GAP_MS 间隔）
         if (bootWarmPending && rEv.pts.length === 1 && typeof bootWarmFinish === 'function') bootWarmFinish();
         if (scanJob && !scanJob.done) scanOnCoord(scanJob.token, true);
-        if (anSession && anSession.active && !anSession.chunked) anFinishByBare();
+        if (anSession && anSession.active && !anSession.chunked && anSession.dispatched === true && !anEngineDirty) anFinishByBare();
         else if (anSession && anSession.active && anSession.chunked && !anSession.stopping && !anEngineDirty) anContinueChunk(anSession.token);
         if (anEngineDirty) anReleaseEngineIdle();
       } else if (anSession && anSession.active && rEv.committed) {
@@ -1327,6 +1331,8 @@ function anScheduleEmit(force) {
 // 引擎自然结束（裸坐标行已到，rCommitRound 已把最后一轮提交到 rPvs）时的收尾。
 function anFinishByBare() {
   if (!anSession || !anSession.active || anSession.chunked) return;
+  // 新会话的 YXNBEST 尚未真正发给引擎前收到的裸坐标，只属于上一轮被 STOP 的旧搜索，绝不能结束新会话。
+  if (anSession.dispatched !== true || anEngineDirty) return;
   // 若正在给排队的新任务让路（非用户主动 stop），直接静默结束旧会话，新任务马上接棒。
   var silent = anEngineDirty && !anSession.stopping && (anPendingStartMsg || anPendingScanMsg || anPendingCustom);
   anSession.stopping = false;
@@ -1459,8 +1465,21 @@ function analyzeStartCore(msg) {
   anBootTail = lines.slice(-6);
   clearLines();
   resetRoundParser();
+  try { clearTimeout(anIdleTimer); } catch (eT) {}
+  anIdleTimer = 0;
+  // 清除命令队列里残留的 STOP 与上一会话未发出去的搜索/摆盘命令，防止旧 STOP 排在本轮 YXNBEST 之后误杀本轮。
+  try {
+    var keepQ = [];
+    for (var qi = 0; qi < cmdQueue.length; qi++) {
+      var qc = cmdQueue[qi];
+      if (/^(STOP|YXNBEST|YXSEARCHDEFEND|YXBALANCEONE|YXBALANCETWO|YXBLOCKRESET|YXBOARD|BEGIN|BOARD|TURN|YXTURN)\b/.test(qc)) continue;
+      keepQ.push(qc);
+    }
+    cmdQueue.length = 0;
+    for (var qk = 0; qk < keepQ.length; qk++) cmdQueue.push(keepQ[qk]);
+  } catch (eQ) {}
   anSession = {
-    token: token, mode: mode, msgMode: msgMode, active: true,
+    token: token, mode: mode, msgMode: msgMode, active: true, dispatched: false,
     infinite: infinite, chunked: chunked, startedAt: Date.now(), lastEmit: 0,
     movetimeMs: turnMs, board: board, n: n, searchCmd: searchCmd, stopping: false
   };
