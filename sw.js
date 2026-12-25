@@ -12,13 +12,13 @@
  */
 'use strict';
 
-var SW_VERSION = 'wzq-cache-20261225-2335';
+var SW_VERSION = 'wzq-cache-20261225-2355';
 var CACHE = 'wzq-static-' + SW_VERSION;
 // 固定不可变 commit 镜像：jsDelivr @branch 有 12h 缓存且忽略 ?v=，会把旧 worker/app 写进新缓存键。
 // 固定 40 位 commit sha 内容永不变，再叠加正文版本标记二次校验，彻底杜绝新旧混装。
-var MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@f71d32ca26340b478e50a60b081bc22b628b3974/';
-var EXPECT_WORKER_TAG = 'QJ_WORKER_VERSION = 95';
-var EXPECT_APP_TAG = "QJ_BUILD = '20261225-2310'";
+var MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@3be6fbf57cd3622887001c9fd027a46e38ee6747/';
+var EXPECT_WORKER_TAG = 'QJ_WORKER_VERSION = 96';
+var EXPECT_APP_TAG = "QJ_BUILD = '20261225-2355'";
 
 // 首屏核心资源：这些走缓存优先，命中即秒开。URL 带 ?v= 版本号，升级后自动失效。
 // insight-worker.js 按带 ?v=95 的完整查询串缓存（每次 Worker 版本升级 URL 随之变化），
@@ -40,9 +40,9 @@ var PRECACHE = [
   './renju-search.js?v=3',
   './renju-lib-loader.js?v=1',
   './renju-main-fallback.js?v=3',
-  './app.js?v=308',
+  './app.js?v=309',
   './library-worker.js?v=1',
-  './insight-worker.js?v=95',
+  './insight-worker.js?v=96',
   './engine/rapfi-single-044-simd128.js',
   './engine/rapfi-multi-044-simd128.js'
 ];
@@ -200,7 +200,7 @@ function precacheOne(cache, url, ms) {
 
 // 首屏关键资源：安装时只等这几项就激活，其余资源激活后在后台补齐/按需走缓存。
 // 旧实现等全部 18 项（最慢 4 秒），导致坏页面刷新后新 SW 迟迟不接管。
-var CORE_PRECACHE = ['./', './index.html', './styles.css?v=100', './mobile.css?v=65', './app.js?v=308'];
+var CORE_PRECACHE = ['./', './index.html', './styles.css?v=100', './mobile.css?v=65', './app.js?v=309'];
 
 // 安装必须毫秒级完成：绝不阻塞等待国内慢速 GitHub Pages 网络预缓存，
 // 立即 skipWaiting，让 sw.js 一旦下载完立刻进入 activate 接管当前页面（拿到 COOP/COEP）。

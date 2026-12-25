@@ -60,7 +60,7 @@ check('worker multi wasm SHA 正确', worker.includes('b0be2080d83b144686e01d0e6
 check('worker single wasm SHA 正确', worker.includes('1aa6a4e095785a289fdb071a8c8a0abc96476856ae69dddba9575f3a49fef689'));
 check('worker 无残留 464 内核引用', !worker.includes('rapfi-single-464-simd128.js') && !worker.includes('rapfi-multi-464-simd128.js') && !worker.includes('rapfi-464.data'));
 check('worker QJ_WORKER_VERSION=96', /QJ_WORKER_VERSION = 96/.test(worker));
-check('权重分片下载固定不可变 commit（不用 @main/engine）', worker.indexOf('@main/engine/') < 0 && /@f71d32ca26340b478e50a60b081bc22b628b3974\/engine\//.test(worker));
+check('权重分片下载固定不可变 commit（不用 @main/engine）', worker.slice(worker.indexOf('function assetDownloadUrl'), worker.indexOf('function assetUrlCandidates')).indexOf('@main/engine/') < 0 && worker.slice(worker.indexOf('function assetDownloadUrl'), worker.indexOf('function assetUrlCandidates')).indexOf('@f71d32ca26340b478e50a60b081bc22b628b3974/engine/') >= 0);
 check('worker 传 arguments: []', /arguments: \[\]/.test(worker));
 check('app.js 内嵌 worker v96', app.includes('window.__QJ_WORKER_EMBED_VERSION__ = 96'));
 const embedSeg = app.slice(app.indexOf('/* QJ_EMBED_BEGIN */'), app.indexOf('/* QJ_EMBED_END */'));

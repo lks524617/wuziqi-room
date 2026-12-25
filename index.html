@@ -16,8 +16,8 @@
      jsDelivr 带 cross-origin-resource-policy:cross-origin，COEP 页面可用；?v= 递增触发回源。 -->
 <style>html,body{margin:0;background:#f5efe4;color:#2b261f}</style>
 <!-- CSS 走固定 commit 的 jsDelivr（crossorigin 满足 COEP），media=print+onload 非阻塞：慢网不再卡住后续脚本 -->
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@f71d32ca26340b478e50a60b081bc22b628b3974/styles.css?v=100" crossorigin="anonymous" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@f71d32ca26340b478e50a60b081bc22b628b3974/mobile.css?v=65" crossorigin="anonymous" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@3be6fbf57cd3622887001c9fd027a46e38ee6747/styles.css?v=100" crossorigin="anonymous" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@3be6fbf57cd3622887001c9fd027a46e38ee6747/mobile.css?v=65" crossorigin="anonymous" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="styles.css?v=100"><link rel="stylesheet" href="mobile.css?v=65"></noscript>
 <script>
 /* 尽早启动 sw.js（约 14KB）下载与注册，缩短 SW 接管与跨源隔离生效时间；隔离刷新/续算逻辑在 app.js。 */
@@ -26,12 +26,12 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 }
 </script>
 <script>
-window.QJ_APP_VERSION = '308';
+window.QJ_APP_VERSION = '309';
 (function () {
-  var sha = 'f71d32ca26340b478e50a60b081bc22b628b3974';
+  var sha = '3be6fbf57cd3622887001c9fd027a46e38ee6747';
   var cb = Date.now();
-  var local = './app.js?v=308';
-  var wantBuild = "QJ_BUILD = '20261225-2310'";
+  var local = './app.js?v=309';
+  var wantBuild = "QJ_BUILD = '20261225-2355'";
   var done = false;
   var tip = null;
   function ensureTip(txt) {
@@ -1039,19 +1039,19 @@ window.QJ_APP_VERSION = '308';
 <!-- 异地联机：PeerJS（WebRTC P2P）+ 本地数据适配层，零云数据库、零云服务消耗 -->
 <!-- PeerJS：异地联机用。本地库加载失败时 peer-cloud.js 会自动降级为本机双窗口模式。
      不再用 document.write 同步补 CDN——境外 CDN 超时会拖死整个页面的 load 事件（标签一直转圈）。 -->
-<script src="peerjs.min.js?v=1"></script>
-<script src="peer-cloud.js?v=1"></script>
-<script src="renju-forbidden.js?v=1"></script>
-<script src="gomoku.js?v=31"></script>
-<script src="openings-data.js?v=2"></script>
+<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@3be6fbf57cd3622887001c9fd027a46e38ee6747/peerjs.min.js?v=1" crossorigin="anonymous" defer></script>
+<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@3be6fbf57cd3622887001c9fd027a46e38ee6747/peer-cloud.js?v=1" crossorigin="anonymous" defer></script>
+<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@3be6fbf57cd3622887001c9fd027a46e38ee6747/renju-forbidden.js?v=1" crossorigin="anonymous" defer></script>
+<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@3be6fbf57cd3622887001c9fd027a46e38ee6747/gomoku.js?v=31" crossorigin="anonymous" defer></script>
+<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@3be6fbf57cd3622887001c9fd027a46e38ee6747/openings-data.js?v=2" crossorigin="anonymous" defer></script>
 <!-- puzzles-data.js（约 1.9MB）由 app.js 在首次进入解题页时按需加载 -->
-<script src="ai-opening.js?v=7"></script>
-<script src="engine-profiles.js?v=5"></script>
-<script src="lizzie-assets.js?v=4"></script>
-<script src="sabaki-assets.js?v=1"></script>
-<script src="renju-search.js?v=3"></script>
-<script src="renju-lib-loader.js?v=1"></script>
-<script src="renju-main-fallback.js?v=3"></script>
+<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@3be6fbf57cd3622887001c9fd027a46e38ee6747/ai-opening.js?v=7" crossorigin="anonymous" defer></script>
+<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@3be6fbf57cd3622887001c9fd027a46e38ee6747/engine-profiles.js?v=5" crossorigin="anonymous" defer></script>
+<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@3be6fbf57cd3622887001c9fd027a46e38ee6747/lizzie-assets.js?v=4" crossorigin="anonymous" defer></script>
+<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@3be6fbf57cd3622887001c9fd027a46e38ee6747/sabaki-assets.js?v=1" crossorigin="anonymous" defer></script>
+<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@3be6fbf57cd3622887001c9fd027a46e38ee6747/renju-search.js?v=3" crossorigin="anonymous" defer></script>
+<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@3be6fbf57cd3622887001c9fd027a46e38ee6747/renju-lib-loader.js?v=1" crossorigin="anonymous" defer></script>
+<script src="https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@3be6fbf57cd3622887001c9fd027a46e38ee6747/renju-main-fallback.js?v=3" crossorigin="anonymous" defer></script>
 <!-- app.js 多源异步加载：GitHub Pages 在国内拉 600KB 大文件常卡几分钟（整页同步脚本阻塞解析会白屏）。
      改为并发超时竞速 jsDelivr 固定 commit 镜像，失败自动回退 Pages；加载成功后立即执行，不阻塞首屏渲染。 -->
 <script>
@@ -1075,7 +1075,7 @@ window.QJ_APP_VERSION = '308';
 /* 构建号自检：页面若跑的是旧缓存（HTML/JS 未更新），自动刷新一次拿到新版本。
    三处必须一致：本脚本 BUILD、app.js 的 QJ_BUILD、version.json 的 build。 */
 (function () {
-  var BUILD = '20261225-2310';
+  var BUILD = '20261225-2355';
   var KEY = 'qj_build_reload';
   // 全局强制更新入口：任何页面都能调用。刷新前把已分析好的洞察结果落盘，
   // 结果缓存跨构建号有效（键里只有评级协议+设置+棋谱，不含 BUILD），刷新后秒开恢复。
@@ -1121,7 +1121,7 @@ window.QJ_APP_VERSION = '308';
     var sc = share();
     var ts = Date.now();
     var url = 'version.json?t=' + ts + (sc ? '&sharecode=' + encodeURIComponent(sc) : '');
-    var mirrorUrl = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/version.json?t=' + ts;
+    var mirrorUrl = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@3be6fbf57cd3622887001c9fd027a46e38ee6747/version.json?t=' + ts;
     function fetchVersionOne(u) {
       var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
       var timer = setTimeout(function () { try { ctl && ctl.abort(); } catch (e) {} }, 3500);
