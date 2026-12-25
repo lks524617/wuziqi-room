@@ -110,7 +110,7 @@ check('SW insight-worker.js 分支补 CORP + 版本正文核验防旧缓存', sw
 check('SW 镜像固定不可变 commit sha（不用 @main）', /MIRROR_BASE = 'https:\/\/cdn\.jsdelivr\.net\/gh\/lks524617\/wuziqi-room@[0-9a-f]{40}\/'/.test(sw) && !/MIRROR_BASE = '[^']*@main/.test(sw));
 check('SW app.js 缓存命中与回源校验 wantBuild 标记', sw.indexOf('EXPECT_APP_TAG = "QJ_BUILD = \'20261225-2355\'"') >= 0 && sw.indexOf('txt.indexOf(EXPECT_APP_TAG) >= 0') >= 0);
 check('index.html CSS 非阻塞本地加载不卡经典脚本', html.indexOf('href="./styles.css?v=100" media="print" onload=') >= 0 && html.indexOf('href="./mobile.css?v=65" media="print" onload=') >= 0);
-check('index.html <head> 仅预取 app.js 不提前 eval（防依赖未执行报错）', html.indexOf('window.__QJ_APP_PREFETCH = fetchRound(1)') > 0 && html.indexOf('window.__QJ_APP_PREFETCH = fetchRound(1)') < html.indexOf('<body') && html.slice(0, html.indexOf('<body')).indexOf('(0, eval)') < 0);
+check('index.html <head> 仅预取 app.js 不调用执行（防依赖未执行报错）', html.indexOf('window.__QJ_APP_PREFETCH = fetchRound(1)') > 0 && html.indexOf('window.__QJ_APP_PREFETCH = fetchRound(1)') < html.indexOf('<body') && html.slice(0, html.indexOf('<body')).indexOf('window.__QJ_APP_CONSUME();') < 0);
 check('index.html 12 个经典本地脚本顺序执行且在其后消费 app.js', (html.match(/<script src="(?!https?:)[^"]+"><\/script>/g) || []).length === 12 && !/<script[^>]*\sdefer[\s>]/.test(html) && html.lastIndexOf('window.__QJ_APP_CONSUME();') > html.indexOf('<script src="renju-main-fallback.js?v=3"></script>'));
 check('index.html 不再用阻塞原域连接的 app.js preload', !html.includes('<link rel="preload" as="script" href="./app.js'));
 const swEngSeg = sw.slice(sw.indexOf("if (url.pathname.indexOf('/engine/') >= 0) {"), sw.indexOf("if (url.pathname.indexOf('/engine/') >= 0) {") + 1800);
