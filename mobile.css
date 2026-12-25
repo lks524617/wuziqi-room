@@ -1246,6 +1246,9 @@ html.is-mobile #view-analysis .analysis-status{background:rgba(26,35,41,.92); bo
 html.is-mobile #view-analysis .analysis-status.is-running{background:rgba(227,178,106,.11); border-color:rgba(227,178,106,.35); color:var(--an-accent-d)}
 html.is-mobile #view-analysis .analysis-status::before{background:#6f7d86}
 html.is-mobile #view-analysis .analysis-status.is-running::before{background:#6fc0a4; box-shadow:0 0 0 3px rgba(111,192,164,.14)}
+html.is-mobile #view-analysis .an-rule-chip{background:rgba(26,35,41,.92); border-color:var(--an-line); color:var(--an-sub); font-size:9px; padding:5px 8px; box-shadow:none}
+html.is-mobile #view-analysis .an-rule-chip.is-renju{color:#f0c0ac; border-color:rgba(227,150,122,.45); background:rgba(70,38,28,.9)}
+html.is-mobile #view-analysis .an-rule-chip.is-standard{color:#c8dcef; border-color:rgba(143,174,204,.45); background:rgba(28,42,56,.9)}
 html.is-mobile #view-analysis .an-gear{width:32px; height:32px; border-color:var(--an-line); background:var(--an-card); color:var(--an-sub); box-shadow:none}
 html.is-mobile #view-analysis .an-board-shell{background:var(--an-card); border-color:var(--an-line); border-radius:11px; padding:4px 4px 3px; box-shadow:none}
 html.is-mobile #view-analysis .an-board-frame{border-radius:6px; box-shadow:inset 0 0 0 1px rgba(0,0,0,.35)}

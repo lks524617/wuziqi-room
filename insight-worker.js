@@ -10,7 +10,7 @@
  *   上游开源项目 Rapfi（作者 dhbloo，GPLv3）：https://github.com/dhbloo/rapfi
  */
 
-var QJ_WORKER_VERSION = 91; // v301: 回退 v300 近似卷积，恢复原版 464 精确 NNUE 评估与规则行为
+var QJ_WORKER_VERSION = 92; // v302: 默认候选范围回到本地 Meter 的 square3_line4(3)，支持 INFO DEEP_ANALYSIS
 
 // Emscripten pthread 子工作线程会以 name="em-pthread" 加载本脚本。
 // 此时只需加载引擎脚本，其末尾的 `isPthread && Rapfi()` 会自动接管线程，
@@ -561,7 +561,9 @@ function normalizeOptions(raw) {
   // 留余量给 NNUE 权重/栈/堆，哈希表最高 1792MB（约 1.75GB）。
   var cutoff = raw.cutoff === 'hybrid' || raw.cutoff === 'movetime' ? raw.cutoff : 'nodes';
   return {
-    caution: Number(raw.caution) === 3 ? 3 : 5,
+    // Rapfi 的 CAUTION_FACTOR：3 = square3_line4（本地 Meter 默认，推荐），5 = 全盘（慢且浅）。
+    // 只有调用方明确选 5 才用全盘，其余一律回到本地 Meter 默认 3。
+    caution: Number(raw.caution) === 5 ? 5 : 3,
     // 多线程 pthread 版：按调用端（拆棋 / 洞察设备自检）传入的线程数，上限 16。
     // 单线程引擎仍固定 1，避免给 single build 下发 pthread 参数。
     // 旧实现这里硬编码 threads:1，导致界面设多少线程引擎都只跑 1 线程（速度只有几十 K nps）。
@@ -575,6 +577,7 @@ function normalizeOptions(raw) {
     watchdogMs: clampInt(raw.watchdogMs, 500, 1800000, 15000),
     reset: !!raw.reset,
     strength: clampInt(raw.strength, 0, 100, 100),
+    deepAnalysis: raw.deepAnalysis ? 1 : 0,
     // 人机档「选择性失误」（JS 侧选点策略，不是引擎参数，不进 setupKey）：
     // 满强度 Rapfi 给出 multiPV 候选后，以 slipRate 概率改走胜率损失 ≤ slipLoss 的次优候选。
     // 目的：模拟职业高手在复杂局面的判断偏差，而不是整局砍深度（砍深度会连定式/基本防守都走错）。
@@ -585,13 +588,14 @@ function normalizeOptions(raw) {
 
 function setupKey(ruleId, opts) {
   return [ruleId, opts.caution, opts.threads, opts.hashMb, opts.cutoff,
-    opts.nodesCap, opts.movetimeMs, opts.ttClear, opts.strength].join('|');
+    opts.nodesCap, opts.movetimeMs, opts.ttClear, opts.strength, opts.deepAnalysis].join('|');
 }
 
 function cmd(s) { if (engine) engine.sendCommand(s); }
 // applySetup 改过此项后必须记住，否则扫描临时切到 CAUTION_FACTOR 3 后，
 // 下一次普通分析会继承 3（候选范围变窄），或反之扫描继承 5（候选暴涨）。
-var currentCaution = 5;
+var currentCaution = 3;
+var currentDeep = 0;
 
 // Rapfi 真正的强度开关：满强度、alphabeta、不限节点、全盘候选、关闭后台思考/数据库。
 // HASH_SIZE 单位为 KiB；THREAD_NUM 为 pthread 多线程版的实际搜索线程数。
@@ -616,6 +620,8 @@ function applySetup(ruleId, rawOptions, forceReset) {
   cmd('INFO USEDATABASE 0');
   cmd('INFO CAUTION_FACTOR ' + opts.caution);
   currentCaution = opts.caution;
+  cmd('INFO DEEP_ANALYSIS ' + (opts.deepAnalysis ? 1 : 0));
+  currentDeep = opts.deepAnalysis ? 1 : 0;
   cmd('INFO MAX_NODE ' + opts.nodesCap);
   // 纯节点档把时间上限放到 1 小时，实际截止完全由 MAX_NODE 决定；
   // 时间档在 applyLimits() 里按每手 movetime 覆盖。
@@ -676,7 +682,7 @@ function engineScriptCandidates() {
 // 引擎内核 JS（~50KB）本机缓存：之前每次打开都 fetch(cache:'no-store') 走网络/镜像，
 // 实测暖启动仍要 2 秒多；按引擎文件名存进同一个 IndexedDB，下次毫秒级读取。
 // 引擎文件有更新时同步递增 ENGINE_SCRIPT_CACHE_VER（清理旧缓存由覆盖同名键完成）。
-var ENGINE_SCRIPT_CACHE_VER = '20261225-rapfi464-v301';
+var ENGINE_SCRIPT_CACHE_VER = '20261225-rapfi464-v302';
 function engineScriptCacheKey() { return '__engine_script__|' + ENGINE_SCRIPT; }
 function loadCachedEngineScript() {
   return dbGet('files', engineScriptCacheKey()).then(function (rec) {
@@ -885,7 +891,7 @@ async function boot(bootOpts) {
       ? clampInt(bootOpts.threads, 1, 16, 2)
       : 1;
     var bootHash = clampInt(bootOpts.hashMb, 128, 1536, 512);
-    applySetup(1, { caution: 5, threads: bootThreads, hashMb: bootHash, cutoff: 'nodes', nodesCap: 0, ttClear: 'game', strength: 100 }, true);
+    applySetup(1, { caution: 3, threads: bootThreads, hashMb: bootHash, cutoff: 'nodes', nodesCap: 0, ttClear: 'game', strength: 100 }, true);
     self.postMessage({ evt: 'boot-status', message: '正在预热引擎线程与权重…' });
     warmupEngine().then(function () {
       try {
@@ -1242,6 +1248,11 @@ function analyzeStartCore(msg) {
     currentCaution = wantCaution;
     cmd('INFO CAUTION_FACTOR ' + wantCaution);
   }
+  var wantDeep = opts.deepAnalysis ? 1 : 0;
+  if (currentDeep !== wantDeep) {
+    currentDeep = wantDeep;
+    cmd('INFO DEEP_ANALYSIS ' + wantDeep);
+  }
   anBootTail = lines.slice(-6);
   clearLines();
   // 分析用 NBEST 多候选；平衡点只需 PV0 的前几个坐标。
@@ -1475,6 +1486,11 @@ function scanStartCore(msg) {
   if (currentCaution !== 3) {
     currentCaution = 3;
     cmd('INFO CAUTION_FACTOR 3');
+  }
+  var wantDeep = opts.deepAnalysis ? 1 : 0;
+  if (currentDeep !== wantDeep) {
+    currentDeep = wantDeep;
+    cmd('INFO DEEP_ANALYSIS ' + wantDeep);
   }
   // movetimeMs<=0 表示持续扫描（Meter 同款）：多线程无限跑直到 STOP；单线程每 300ms 续算。
   var infinite = !(Number(msg.movetimeMs) > 0);
@@ -2168,7 +2184,8 @@ async function scan(token, moves, budgetMs, ruleId, skipOpening, rawOptions, sta
   var scanOptions = {
     caution: requested.caution, threads: requested.threads, hashMb: requested.hashMb,
     cutoff: requested.cutoff, nodesCap: fixedNodes, movetimeMs: requested.movetimeMs,
-    ttClear: requested.ttClear, watchdogMs: safetyMs, strength: requested.strength
+    ttClear: requested.ttClear, watchdogMs: safetyMs, strength: requested.strength,
+    deepAnalysis: requested.deepAnalysis
   };
   var deterministic = requested.cutoff === 'nodes' && requested.threads === 1
     && requested.ttClear === 'move' && fixedNodes > 0;
