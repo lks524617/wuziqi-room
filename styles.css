@@ -2625,3 +2625,27 @@ select.an-native-select{
   .ies-body{grid-template-columns:1fr;grid-template-rows:auto}
   .ies-body>.board-pref-bar,.ies-body>.ies-board-frame,.ies-body>.ies-side{grid-column:1;grid-row:auto}
 }
+
+
+/* ===== v306 拆棋规则栏兜底：防止缓存/全局按钮样式把三段规则渲染成原生方框 ===== */
+#view-analysis .an-rulebar,
+.an-rulebar{display:flex !important;align-items:center;gap:6px;flex-wrap:wrap;margin:4px 2px 2px;padding:6px 10px;
+  border:1px solid var(--an-line,#e3d5c1) !important;border-radius:999px !important;
+  background:rgba(255,253,249,.92) !important;box-shadow:0 4px 12px -10px rgba(61,48,31,.25);}
+#view-analysis .an-rulebar button,
+.an-rulebar button{-webkit-appearance:none !important;appearance:none !important;display:inline-flex;align-items:center;justify-content:center;
+  min-height:28px;border:1px solid transparent !important;border-radius:999px !important;background:transparent !important;
+  padding:4px 12px !important;font-size:11.5px !important;line-height:1.2 !important;font-weight:700 !important;color:var(--an-sub,#7b6b57) !important;
+  font-family:inherit !important;cursor:pointer !important;white-space:nowrap;text-shadow:none !important;box-shadow:none;transition:.15s;}
+#view-analysis .an-rulebar button:hover,
+.an-rulebar button:hover{background:#f6eddf !important;color:var(--an-ink,#3f3324) !important;}
+#view-analysis .an-rulebar button.is-active,
+.an-rulebar button.is-active{background:linear-gradient(180deg,#f7e9d4,#f0dcbd) !important;border-color:#dfc29a !important;color:#6b4a22 !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.65),0 2px 6px -4px rgba(106,74,34,.35) !important;}
+#view-analysis .an-rulebar button[data-an-rule="forbidden"].is-active,
+.an-rulebar button[data-an-rule="forbidden"].is-active{background:linear-gradient(180deg,#fceae2,#f7ddd0) !important;border-color:#e3b7a5 !important;color:#8f4d38 !important;}
+#view-analysis .an-rulebar button[data-an-rule="standard"].is-active,
+.an-rulebar button[data-an-rule="standard"].is-active{background:linear-gradient(180deg,#eaf2fa,#dbe8f5) !important;border-color:#bfd0e0 !important;color:#4a617a !important;}
+.an-rulebar-label{font-size:10px;font-weight:800;letter-spacing:.08em;color:var(--an-sub,#8a7860);margin:0 2px 0 2px;white-space:nowrap;}
+.an-rulebar-hint{margin-left:auto;font-size:10px;line-height:1.3;color:var(--an-sub,#8a7860);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:52%;}
+@media(max-width:960px){.an-rulebar-hint{display:none}}
