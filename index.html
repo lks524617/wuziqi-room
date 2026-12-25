@@ -26,79 +26,123 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 }
 </script>
 <script>
-window.QJ_APP_VERSION = '309';
+window.QJ_APP_VERSION = '313';
 (function () {
-  // 纯预取：t=0 在后台并行拉取 app.js 文本，绝不在这里执行！
-  // 必须等页面 12 个经典依赖脚本按顺序执行完毕后，由底部消费脚本统一 eval。
-  var sha = '3be6fbf57cd3622887001c9fd027a46e38ee6747';
-  var local = './app.js?v=309';
-  var wantBuild = "QJ_BUILD = '20261225-2355'";
-  var cb = Date.now();
-  var sources = [
-    { u: 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@' + sha + '/app.js', d: 0, t: 15000 },
-    { u: local, d: 1500, t: 15000 },
-    { u: 'https://fastly.jsdelivr.net/gh/lks524617/wuziqi-room@' + sha + '/app.js', d: 2500, t: 15000 },
-    { u: 'https://gcore.jsdelivr.net/gh/lks524617/wuziqi-room@' + sha + '/app.js', d: 4000, t: 15000 },
-    { u: local + '&cb=' + cb, d: 5500, t: 15000 }
-  ];
-  function fetchRound(roundNo) {
+  // v313：纯预取，不在 <head> 执行任何业务脚本。
+  // 1) dep-bundle.js（内含 12 个依赖脚本，与远端 git blob sha 逐一核对一致）与 app.js 各自在 fastly/cdn 双主力 + testingcf 保底源上并发竞速，读满完整正文才胜出；
+  // 2) 若 SW 已接管，同源 ./ 缓存路径同时参与竞速（20ms 秒中）；
+  // 3) 底部 __QJ_APP_CONSUME 在 DOM 就绪后先按序 eval 12 个依赖，再 eval app.js，绝不提前执行。
+  var sha = '3f80650524b552c3dc36349c8cf8e36c0be49f13';
+  var wantBuild = "QJ_BUILD = '20261226-0015'";
+  var bundleMark = '__QJ_DEP_BUNDLE_VER__ = "20261226-0015"';
+  var localApp = './app.js?v=313';
+  var localDep = './dep-bundle.js?v=313';
+
+  function httpUrl(u) {
+    try { return new URL(u, location.href); } catch (e) { return null; }
+  }
+
+  function raceText(sources, marker, marker2) {
     return new Promise(function (resolve, reject) {
-      var settled = false, pending = sources.length, ctrls = [];
-      function finishOne(code, u) {
-        if (settled) return;
-        settled = true;
-        ctrls.forEach(function (c) { try { if (c) c.abort(); } catch (e) {} });
-        resolve({ code: code, url: u });
+      var settled = false, failCount = 0, ctrls = [], launchTimers = [];
+      function cleanup() {
+        launchTimers.forEach(function (t) { clearTimeout(t); });
+        ctrls.forEach(function (c) { try { c && c.abort(); } catch (e) {} });
       }
       function failOne() {
         if (settled) return;
-        if (--pending <= 0) {
-          settled = true;
-          if (roundNo < 5) {
-            setTimeout(function () { fetchRound(roundNo + 1).then(resolve, reject); }, 1200);
-          } else {
-            reject(new Error('app.js 所有下载源均失败'));
-          }
+        if (++failCount >= sources.length) {
+          settled = true; cleanup();
+          setTimeout(function () { raceText(sources.map(function (s, i) { return { u: s.baseU + (s.baseU.indexOf('?') >= 0 ? '&' : '?') + '_cb=' + Date.now() + '_' + i, d: s.d, t: s.t }; }), marker, marker2).then(resolve, reject); }, 1200);
         }
       }
-      sources.forEach(function (item) {
-        setTimeout(function () {
+      sources.forEach(function (src) {
+        var t = setTimeout(function () {
           if (settled) return;
           var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
           if (ctl) ctrls.push(ctl);
-          var finished = false;
+          var done = false;
           var timer = setTimeout(function () {
-            if (finished || settled) return;
-            finished = true;
+            if (done || settled) return;
+            done = true;
             try { ctl && ctl.abort(); } catch (e) {}
             failOne();
-          }, item.t);
+          }, src.t || 14000);
           var opts = { cache: 'force-cache' };
           if (ctl) opts.signal = ctl.signal;
-          fetch(item.u, opts).then(function (r) {
-            if (!r.ok) throw new Error('HTTP ' + r.status);
-            return r.text();
+          fetch(src.u, opts).then(function (r) {
+            if (!r || !r.ok) throw new Error('HTTP ' + (r && r.status));
+            if (!r.body || !r.body.getReader) return r.text();
+            var reader = r.body.getReader(), chunks = [], got = 0, idle = null;
+            function armIdle() { clearTimeout(idle); idle = setTimeout(function () { try { reader.cancel(); } catch (e) {} }, 8500); }
+            armIdle();
+            function pump() {
+              return reader.read().then(function (ev) {
+                if (ev.done) {
+                  clearTimeout(idle);
+                  var out = new Uint8Array(got), off = 0;
+                  for (var k = 0; k < chunks.length; k++) { out.set(chunks[k], off); off += chunks[k].byteLength; }
+                  return new TextDecoder('utf-8').decode(out);
+                }
+                chunks.push(ev.value); got += ev.value.byteLength;
+                armIdle();
+                return pump();
+              }).catch(function (err) { clearTimeout(idle); throw err; });
+            }
+            return pump();
           }).then(function (code) {
-            if (finished || settled) return;
-            finished = true; clearTimeout(timer);
-            if (code.indexOf(wantBuild) < 0) { failOne(); return; }
-            finishOne(code, item.u);
+            clearTimeout(timer);
+            if (done || settled) return;
+            done = true;
+            if (!code || code.indexOf(marker) < 0 || (marker2 && code.indexOf(marker2) < 0)) { failOne(); return; }
+            settled = true;
+            cleanup();
+            resolve({ code: code, url: src.u });
           }).catch(function () {
-            if (finished || settled) return;
-            finished = true; clearTimeout(timer);
+            clearTimeout(timer);
+            if (done) return; done = true;
             failOne();
           });
-        }, item.d);
+        }, src.d);
+        launchTimers.push(t);
       });
     });
   }
-  window.__QJ_APP_PREFETCH = fetchRound(1);
 
-  // 消费端：在 12 个经典脚本执行完毕之后由页面底部内联脚本调用，绝不依赖 readyState/defer 时序。
+  var baseCdn = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@' + sha + '/';
+  var baseFast = 'https://fastly.jsdelivr.net/gh/lks524617/wuziqi-room@' + sha + '/';
+  var baseCf = 'https://testingcf.jsdelivr.net/gh/lks524617/wuziqi-room@' + sha + '/';
+
+  // app.js 源：双主力 0ms、CF 2s、SW 可用时同源立即加入（不走慢原站抢连接）
+  var appSrcs = [
+    { u: baseFast + 'app.js', baseU: baseFast + 'app.js', d: 0, t: 15000 },
+    { u: baseCdn + 'app.js', baseU: baseCdn + 'app.js', d: 0, t: 15000 },
+    { u: baseCf + 'app.js', baseU: baseCf + 'app.js', d: 2000, t: 15000 }
+  ];
+  if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+    appSrcs.push({ u: localApp, baseU: localApp, d: 0, t: 10000 });
+  } else {
+    appSrcs.push({ u: localApp, baseU: localApp, d: 6500, t: 12000 });
+  }
+
+  var depSrcs = [
+    { u: baseFast + 'dep-bundle.js', baseU: baseFast + 'dep-bundle.js', d: 0, t: 15000 },
+    { u: baseCdn + 'dep-bundle.js', baseU: baseCdn + 'dep-bundle.js', d: 0, t: 15000 },
+    { u: baseCf + 'dep-bundle.js', baseU: baseCf + 'dep-bundle.js', d: 2000, t: 15000 }
+  ];
+  if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+    depSrcs.push({ u: localDep, baseU: localDep, d: 0, t: 10000 });
+  } else {
+    depSrcs.push({ u: localDep, baseU: localDep, d: 6500, t: 12000 });
+  }
+
+  window.__QJ_APP_PREFETCH = raceText(appSrcs, wantBuild, null);
+  window.__QJ_DEP_PREFETCH = raceText(depSrcs, bundleMark, '__QJ_DEP_BUNDLE__ = ');
+
   window.__QJ_APP_CONSUME = function () {
-    if (window.__QJ_APP_LOADED) return;
-    var done = false;
-    var tip = null;
+    if (window.__QJ_APP_LOADED || window.__QJ_CONSUMING) return;
+    window.__QJ_CONSUMING = true;
+    var done = false, tip = null;
     function ensureTip(txt) {
       if (done || window.__QJ_APP_LOADED) return;
       if (!tip) {
@@ -109,33 +153,55 @@ window.QJ_APP_VERSION = '309';
       }
       tip.textContent = txt;
     }
-    setTimeout(function () { ensureTip('正在载入棋局，请稍候…'); }, 800);
-    function runWinner(w) {
-      if (done || window.__QJ_APP_LOADED || !w) return;
+    setTimeout(function () { ensureTip('正在载入棋局，请稍候…'); }, 1000);
+    function runDepThenApp(depObj, appObj) {
+      if (done || window.__QJ_APP_LOADED) return;
       try {
-        (0, eval)(w.code + '\n//# sourceURL=' + w.url);
+        if (!window.__QJ_DEP_BUNDLE__ || window.__QJ_DEP_BUNDLE__.length !== 12) {
+          (0, eval)(depObj.code + '\n//# sourceURL=' + depObj.url);
+        }
+        var arr = window.__QJ_DEP_BUNDLE__;
+        var names = window.__QJ_DEP_BUNDLE_NAMES__ || [];
+        if (!arr || arr.length !== 12) throw new Error('依赖包数量异常: ' + (arr && arr.length));
+        // 严格按 1..12 顺序在同一全局作用域执行，等价于 12 个顺序 <script> 标签
+        for (var i = 0; i < 12; i++) {
+          (0, eval)(arr[i] + '\n//# sourceURL=' + (names[i] || ('dep-' + i + '.js')));
+        }
+        window.__QJ_DEPS_READY__ = true;
+        (0, eval)(appObj.code + '\n//# sourceURL=' + appObj.url);
+        if (window.__QJ_APP_LOAD_ERR) {
+          var err = window.__QJ_APP_LOAD_ERR;
+          window.__QJ_APP_LOAD_ERR = null;
+          throw new Error(err);
+        }
         done = true;
         window.__QJ_APP_LOADED = true;
         if (tip) { try { tip.remove(); } catch (e) {} tip = null; }
       } catch (e) {
         window.__QJ_APP_LOAD_ERR = String(e);
         try { console.error(e); } catch (x) {}
+        // 兜底重试一轮全新预取
+        window.__QJ_CONSUMING = false;
+        setTimeout(function () {
+          if (window.__QJ_APP_LOADED) return;
+          window.__QJ_APP_PREFETCH = raceText(appSrcs.map(function (s, i) { return { u: s.baseU + (s.baseU.indexOf('?') >= 0 ? '&' : '?') + '_retry=' + Date.now() + '_' + i, d: 0, t: 15000 }; }), wantBuild, null);
+          window.__QJ_DEP_PREFETCH = raceText(depSrcs.map(function (s, i) { return { u: s.baseU + (s.baseU.indexOf('?') >= 0 ? '&' : '?') + '_retry=' + Date.now() + '_' + i, d: 0, t: 15000 }; }), bundleMark, '__QJ_DEP_BUNDLE__ = ');
+          window.__QJ_APP_CONSUME();
+        }, 2000);
       }
     }
-    function watch(p) {
-      p.then(function (w) {
+    Promise.all([window.__QJ_DEP_PREFETCH, window.__QJ_APP_PREFETCH]).then(function (rs) {
+      runDepThenApp(rs[0], rs[1]);
+    }).catch(function (e) {
+      window.__QJ_CONSUMING = false;
+      ensureTip('网络较慢，正在重新连接加载棋局…');
+      setTimeout(function () {
         if (window.__QJ_APP_LOADED) return;
-        // 若 eval 报错，1.5 秒后重新拉新一轮源兜底重试
-        runWinner(w);
-        if (!window.__QJ_APP_LOADED) setTimeout(function () { watch(fetchRound(1)); }, 1500);
-      }).catch(function () {
-        if (!window.__QJ_APP_LOADED) {
-          ensureTip('网络较慢，正在重新连接加载棋局…');
-          setTimeout(function () { window.__QJ_APP_PREFETCH = fetchRound(1); watch(window.__QJ_APP_PREFETCH); }, 1500);
-        }
-      });
-    }
-    watch(window.__QJ_APP_PREFETCH);
+        window.__QJ_APP_PREFETCH = raceText(appSrcs, wantBuild, null);
+        window.__QJ_DEP_PREFETCH = raceText(depSrcs, bundleMark, '__QJ_DEP_BUNDLE__ = ');
+        window.__QJ_APP_CONSUME();
+      }, 1800);
+    });
   };
 })();
 </script>
@@ -1044,18 +1110,6 @@ window.QJ_APP_VERSION = '309';
 <!-- 异地联机：PeerJS（WebRTC P2P）+ 本地数据适配层，零云数据库、零云服务消耗 -->
 <!-- PeerJS：异地联机用。本地库加载失败时 peer-cloud.js 会自动降级为本机双窗口模式。
      不再用 document.write 同步补 CDN——境外 CDN 超时会拖死整个页面的 load 事件（标签一直转圈）。 -->
-<script src="peerjs.min.js?v=1"></script>
-<script src="peer-cloud.js?v=1"></script>
-<script src="renju-forbidden.js?v=1"></script>
-<script src="gomoku.js?v=31"></script>
-<script src="openings-data.js?v=2"></script>
-<script src="ai-opening.js?v=7"></script>
-<script src="engine-profiles.js?v=5"></script>
-<script src="lizzie-assets.js?v=4"></script>
-<script src="sabaki-assets.js?v=1"></script>
-<script src="renju-search.js?v=3"></script>
-<script src="renju-lib-loader.js?v=1"></script>
-<script src="renju-main-fallback.js?v=3"></script>
 <script>
 window.__QJ_APP_CONSUME();
 </script>
@@ -1083,7 +1137,7 @@ window.__QJ_APP_CONSUME();
 /* 构建号自检：页面若跑的是旧缓存（HTML/JS 未更新），自动刷新一次拿到新版本。
    三处必须一致：本脚本 BUILD、app.js 的 QJ_BUILD、version.json 的 build。 */
 (function () {
-  var BUILD = '20261225-2355';
+  var BUILD = '20261226-0015';
   var KEY = 'qj_build_reload';
   // 全局强制更新入口：任何页面都能调用。刷新前把已分析好的洞察结果落盘，
   // 结果缓存跨构建号有效（键里只有评级协议+设置+棋谱，不含 BUILD），刷新后秒开恢复。
@@ -1129,7 +1183,7 @@ window.__QJ_APP_CONSUME();
     var sc = share();
     var ts = Date.now();
     var url = 'version.json?t=' + ts + (sc ? '&sharecode=' + encodeURIComponent(sc) : '');
-    var mirrorUrl = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@3be6fbf57cd3622887001c9fd027a46e38ee6747/version.json?t=' + ts;
+    var mirrorUrl = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@3f80650524b552c3dc36349c8cf8e36c0be49f13/version.json?t=' + ts;
     function fetchVersionOne(u) {
       var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
       var timer = setTimeout(function () { try { ctl && ctl.abort(); } catch (e) {} }, 3500);

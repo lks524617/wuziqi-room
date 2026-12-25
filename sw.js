@@ -12,13 +12,13 @@
  */
 'use strict';
 
-var SW_VERSION = 'wzq-cache-20261225-2380';
+var SW_VERSION = 'wzq-cache-20261226-0015';
 var CACHE = 'wzq-static-' + SW_VERSION;
 // 固定不可变 commit 镜像：jsDelivr @branch 有 12h 缓存且忽略 ?v=，会把旧 worker/app 写进新缓存键。
 // 固定 40 位 commit sha 内容永不变，再叠加正文版本标记二次校验，彻底杜绝新旧混装。
-var MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@3be6fbf57cd3622887001c9fd027a46e38ee6747/';
-var EXPECT_WORKER_TAG = 'QJ_WORKER_VERSION = 96';
-var EXPECT_APP_TAG = "QJ_BUILD = '20261225-2355'";
+var MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@3f80650524b552c3dc36349c8cf8e36c0be49f13/';
+var EXPECT_WORKER_TAG = 'QJ_WORKER_VERSION = 97';
+var EXPECT_APP_TAG = "QJ_BUILD = '20261226-0015'";
 
 // 首屏核心资源：这些走缓存优先，命中即秒开。URL 带 ?v= 版本号，升级后自动失效。
 // insight-worker.js 按带 ?v=95 的完整查询串缓存（每次 Worker 版本升级 URL 随之变化），
@@ -28,25 +28,13 @@ var PRECACHE = [
   './index.html',
   './styles.css?v=100',
   './mobile.css?v=65',
-  './peerjs.min.js?v=1',
-  './peer-cloud.js?v=1',
-  './renju-forbidden.js?v=1',
-  './gomoku.js?v=31',
-  './openings-data.js?v=2',
-  './ai-opening.js?v=7',
-  './engine-profiles.js?v=5',
-  './lizzie-assets.js?v=4',
-  './sabaki-assets.js?v=1',
-  './renju-search.js?v=3',
-  './renju-lib-loader.js?v=1',
-  './renju-main-fallback.js?v=3',
-  './app.js?v=309',
+  './dep-bundle.js?v=313',
+  './app.js?v=313',
   './library-worker.js?v=1',
-  './insight-worker.js?v=96',
+  './insight-worker.js?v=97',
   './engine/rapfi-single-044-simd128.js',
   './engine/rapfi-multi-044-simd128.js'
 ];
-
 function isBigOrDynamic(url) {
   var p = url.pathname;
   if (p.indexOf('/engine/') >= 0) return true;
@@ -82,8 +70,7 @@ function mirrorUrl(urlOrPath) {
   } catch (e) { return ''; }
 }
 
-// HTML 响应强制纠正 Content-Type：jsDelivr 对 .html 返回 text/plain + nosniff，
-// 直接透传/缓存会让浏览器把首页显示成一整屏 HTML 源码。
+// HTML 响应强制纠正 Content-Type：jsDelivr 对 .html 返回 text/plain + nosniff
 function htmlResponse(res) {
   if (!res) return res;
   var h = new Headers(res.headers);
@@ -133,74 +120,121 @@ function fetchTimeout(url, ms, opts) {
   });
 }
 
-// 正文版本标记校验：只对 insight-worker.js 与 app.js 读取全文核验，其它静态文件直接透传流式响应
-function verifyBodyResponse(u, r) {
-  if (!r || !r.ok) return Promise.resolve(null);
-  var p = '';
-  try { p = new URL(u, self.registration.scope).pathname; } catch (e) { p = String(u); }
-  if (!/\/(insight-worker\.js|app\.js)$/.test(p)) return Promise.resolve(r);
-  var isWorker = /\/insight-worker\.js$/.test(p);
-  return r.text().then(function (txt) {
-    if (txt.indexOf(isWorker ? EXPECT_WORKER_TAG : EXPECT_APP_TAG) < 0) return null;
-    var h = new Headers(r.headers);
-    h.set('Content-Type', 'application/javascript; charset=utf-8');
-    h.delete('Content-Length');
-    h.delete('Content-Encoding');
-    return new Response(txt, { status: 200, headers: h });
-  }).catch(function () { return null; });
-}
-// 固定 commit 镜像与原域并发竞速：谁先完整下载且版本标记正确用谁，慢源/旧源自动作废。
+// v313 根治「响应头已到、正文流 15KB/s 爬几分钟或永久挂住」：
+// 所有镜像候选完整读入内存（带 7s 无字节中止 + 硬超时 + app/worker 正文版本标记核验）后才 resolve，
+// 返回全新内存 Response——调用方 cache.put 或 <script>/Worker 拿到的都是立即完整的流，绝不再挂起。
 function fetchWithMirror(url, ms) {
-  var wait = ms || 7000;
+  var wait = ms || 9000;
   var list = [];
   try {
-    var mu = mirrorUrl(url);
-    list = mu && mu !== String(url) ? [mu, String(url)] : [String(url)];
-  } catch (e) { list = [String(url)]; }
+    var u = new URL(url, self.registration.scope);
+    var relPath = u.pathname.replace(/^\//, '').replace(/^wuziqi-room\//, '') + u.search;
+    // 若 scope 带子路径，保持 MIRROR_BASE + 相对路径一致
+    var scope = new URL(self.registration.scope);
+    var rel = u.href.indexOf(scope.href) === 0 ? u.href.slice(scope.href.length) : relPath;
+    var mu = MIRROR_BASE + rel;
+    var cdnU = mu;
+    var fastlyU = mu.replace('//cdn.jsdelivr.net/', '//fastly.jsdelivr.net/');
+    var cfU = mu.replace('//cdn.jsdelivr.net/', '//testingcf.jsdelivr.net/');
+    // fastly 0ms + cdn 200ms + testingcf 1200ms 竞速；原站（15KB/s）延迟 5s 只在最后兜底加入，绝不抢占前 6 个连接池
+    list = [
+      { u: fastlyU, d: 0 },
+      { u: cdnU, d: 200 },
+      { u: cfU, d: 1200 },
+      { u: String(url), d: 5000 }
+    ];
+  } catch (e) { list = [{ u: String(url), d: 0 }]; }
+
+  var isWorkerOrApp = /\/(app|insight-worker)\.js$/.test(new URL(url, self.registration.scope).pathname);
   return new Promise(function (resolve, reject) {
-    var pending = list.length, settled = false, ctrls = [];
+    var settled = false, failCount = 0, ctrls = [], timers = [], launchTimers = [];
+    function cleanup() {
+      launchTimers.forEach(function (t) { clearTimeout(t); });
+      ctrls.forEach(function (c) { try { c.abort(); } catch (e) {} });
+    }
     function failOne() {
       if (settled) return;
-      if (--pending <= 0) { settled = true; reject(new Error('all sources failed')); }
+      if (++failCount >= list.length) { settled = true; cleanup(); reject(new Error('all sources failed')); }
     }
-    list.forEach(function (u) {
-      var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-      if (ctl) ctrls.push(ctl);
-      var done = false;
-      var timer = setTimeout(function () {
-        if (done || settled) return;
-        done = true;
-        try { ctl && ctl.abort(); } catch (e) {}
-        failOne();
-      }, wait);
-      fetch(u, { cache: 'no-store', signal: ctl ? ctl.signal : undefined }).then(function (r) {
-        return verifyBodyResponse(u, r);
-      }).then(function (r) {
-        if (done || settled) return;
-        if (!r || !r.ok) { done = true; clearTimeout(timer); failOne(); return; }
-        done = true; clearTimeout(timer); settled = true;
-        ctrls.forEach(function (c) { try { if (c !== ctl) c.abort(); } catch (e) {} });
-        resolve(r);
-      }).catch(function () {
-        if (done || settled) return;
-        done = true; clearTimeout(timer);
-        failOne();
-      });
-    });
+    function tryUrl(item) {
+      var t = setTimeout(function () {
+        if (settled) return;
+        var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        if (ctl) ctrls.push(ctl);
+        var done = false;
+        var hard = setTimeout(function () {
+          if (done || settled) return;
+          done = true;
+          try { ctl && ctl.abort(); } catch (e) {}
+          failOne();
+        }, wait);
+        var opts = { cache: 'no-store' };
+        if (ctl) opts.signal = ctl.signal;
+        fetch(item.u, opts).then(function (r) {
+          if (!r || !r.ok) throw new Error('HTTP');
+          var ct = r.headers.get('Content-Type') || (/\.css$/.test(item.u.split('?')[0]) ? 'text/css; charset=utf-8' : (/\.html/.test(item.u.split('?')[0]) || /\/$/.test(item.u.split('?')[0]) ? 'text/html; charset=utf-8' : 'application/javascript; charset=utf-8'));
+          if (!r.body || !r.body.getReader) return r.arrayBuffer().then(function (b) { return { buf: b, ct: ct }; });
+          var reader = r.body.getReader(), chunks = [], got = 0, idle = null;
+          function armIdle() {
+            clearTimeout(idle);
+            idle = setTimeout(function () { try { reader.cancel(); } catch (e) {} }, 7000);
+          }
+          armIdle();
+          function pump() {
+            return reader.read().then(function (ev) {
+              if (ev.done) {
+                clearTimeout(idle);
+                var out = new Uint8Array(got), off = 0;
+                for (var k = 0; k < chunks.length; k++) { out.set(chunks[k], off); off += chunks[k].byteLength; }
+                return { buf: out.buffer, ct: ct };
+              }
+              chunks.push(ev.value); got += ev.value.byteLength;
+              armIdle();
+              return pump();
+            }).catch(function (err) { clearTimeout(idle); throw err; });
+          }
+          return pump();
+        }).then(function (res) {
+          clearTimeout(hard);
+          if (done || settled) return;
+          done = true;
+          var dec = new TextDecoder('utf-8');
+          if (isWorkerOrApp) {
+            var txt = dec.decode(res.buf);
+            var tag = /insight-worker\.js$/.test(new URL(url).pathname) ? EXPECT_WORKER_TAG : EXPECT_APP_TAG;
+            if (txt.indexOf(tag) < 0) { failOne(); return; }
+          } else if (/\.html($|\?)/.test(url) || url.slice(-1) === '/') {
+            var ht = dec.decode(res.buf);
+            if (ht.indexOf('<html') < 0 && ht.indexOf('<!DOCTYPE html') < 0) { failOne(); return; }
+          }
+          settled = true;
+          var hdrs = new Headers();
+          hdrs.set('Content-Type', res.ct || 'application/javascript; charset=utf-8');
+          hdrs.set('Content-Length', String(res.buf.byteLength));
+          hdrs.set('Cross-Origin-Resource-Policy', 'same-origin');
+          resolve(new Response(res.buf, { status: 200, headers: hdrs }));
+          cleanup();
+        }).catch(function () {
+          clearTimeout(hard);
+          if (done) return; done = true;
+          failOne();
+        });
+      }, item.d);
+      launchTimers.push(t);
+    }
+    list.forEach(tryUrl);
   });
 }
 
 function precacheOne(cache, url, ms) {
-  return fetchWithMirror(url, ms || 7000).then(function (r) {
+  return fetchWithMirror(url, ms || 9000).then(function (r) {
     if (!r || !r.ok) return;
     if (isHtmlAsset(url)) return cache.put(url, htmlResponse(r.clone()));
     return cache.put(url, r);
   }).catch(function () {});
 }
 
-// 首屏关键资源：安装时只等这几项就激活，其余资源激活后在后台补齐/按需走缓存。
-// 旧实现等全部 18 项（最慢 4 秒），导致坏页面刷新后新 SW 迟迟不接管。
-var CORE_PRECACHE = ['./', './index.html', './styles.css?v=100', './mobile.css?v=65', './app.js?v=309'];
+var CORE_PRECACHE = ['./', './index.html', './styles.css?v=100', './mobile.css?v=65', './dep-bundle.js?v=313', './app.js?v=313', './insight-worker.js?v=97', './engine/rapfi-multi-044-simd128.js', './engine/rapfi-single-044-simd128.js'];
 
 // 安装必须毫秒级完成：绝不阻塞等待国内慢速 GitHub Pages 网络预缓存，
 // 立即 skipWaiting，让 sw.js 一旦下载完立刻进入 activate 接管当前页面（拿到 COOP/COEP）。
@@ -210,11 +244,18 @@ self.addEventListener('install', function (e) {
 
 // 后台预热缓存（不阻塞 activate 完成）
 function warmPrecacheAsync() {
+  // 限流并发=2：后台预热绝不占满 Chrome 单域 6 连接池，绝不同时挤占首屏 app.js 与权重下载带宽。
   return caches.open(CACHE).then(function (c) {
-    CORE_PRECACHE.forEach(function (u) { precacheOne(c, u, 8000); });
-    PRECACHE.filter(function (u) { return CORE_PRECACHE.indexOf(u) < 0; }).forEach(function (u) {
-      precacheOne(c, u, 9000);
-    });
+    var list = CORE_PRECACHE.concat(PRECACHE.filter(function (u) { return CORE_PRECACHE.indexOf(u) < 0; }));
+    var i = 0, active = 0;
+    function next() {
+      if (i >= list.length) return;
+      while (active < 2 && i < list.length) {
+        var u = list[i++]; active++;
+        precacheOne(c, u, 10000).then(function () { active--; next(); }, function () { active--; next(); });
+      }
+    }
+    next();
   }).catch(function () {});
 }
 
