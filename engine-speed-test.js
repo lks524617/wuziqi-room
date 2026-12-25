@@ -44,15 +44,15 @@ check('独立 worker 下发 MAX_DEPTH 99', /cmd\('INFO MAX_DEPTH 99'\)/.test(wor
 check('app.js 内嵌 worker 下发 MAX_DEPTH 99', app.includes('INFO MAX_DEPTH 99'));
 
 console.log('\n=== 版本链一致 ===');
-check('version.json build=20261225-1410', ver.build === '20261225-1410');
-check('version.json app.js=304', ver.resources['app.js'] === '304');
-check('app.js QJ_BUILD=20261225-1410', /QJ_BUILD = '20261225-1410'/.test(app));
-check('index.html BUILD=20261225-1410', /var BUILD = '20261225-1410'/.test(html));
-check('index.html wantBuild=20261225-1410', /QJ_BUILD = '20261225-1410'/.test(html));
-check('index.html app.js?v=304', /app\.js\?v=304/.test(html));
-check('index.html QJ_APP_VERSION=304', /QJ_APP_VERSION = '304'/.test(html));
-check('sw.js SW_VERSION 含新构建号', /SW_VERSION = 'wzq-cache-20261225-1410/.test(sw));
-check('sw.js PRECACHE app.js?v=304', /app\.js\?v=304/.test(sw));
+check('version.json build=20261225-1430', ver.build === '20261225-1430');
+check('version.json app.js=305', ver.resources['app.js'] === '305');
+check('app.js QJ_BUILD=20261225-1430', /QJ_BUILD = '20261225-1430'/.test(app));
+check('index.html BUILD=20261225-1430', /var BUILD = '20261225-1430'/.test(html));
+check('index.html wantBuild=20261225-1430', /QJ_BUILD = '20261225-1430'/.test(html));
+check('index.html app.js?v=305', /app\.js\?v=305/.test(html));
+check('index.html QJ_APP_VERSION=305', /QJ_APP_VERSION = '305'/.test(html));
+check('sw.js SW_VERSION 含新构建号', /SW_VERSION = 'wzq-cache-20261225-1430/.test(sw));
+check('sw.js PRECACHE app.js?v=305', /app\.js\?v=305/.test(sw));
 
 console.log('\n=== 464 引擎接入与内嵌一致 ===');
 check('worker 使用 464 single/multi 内核', worker.includes('rapfi-single-464-simd128.js') && worker.includes('rapfi-multi-464-simd128.js'));
@@ -81,6 +81,10 @@ check('棋盘悬停变化不限制 19 手', !/Math\.min\(pv\.length,\s*19\)/.tes
 check('PV 面板渲染整条主变化', !/if \(i >= 19\) return ''/.test(app) && /const max = sel\.pv\.length;/.test(app));
 check('路线列表不截断 12 手', !/c\.pv\.slice\(0,\s*12\)/.test(app) && /c\.pv\.map\(\(p, k\) =>/.test(app));
 check('点击路线钉住整条 PV 步数', /anPinStep = Math\.max\(1, pvLen\)/.test(app));
+
+console.log('\n=== v305 拆棋深链不被踢回首页 + 刷新恢复局面 ===');
+check('拆棋深链不再被入口规范化踢回首页', /const shareDeepLink = keepDeepLink;/.test(app));
+check('拆棋局面自动保存并在进入时恢复', app.includes("const AN_STATE_KEY = 'qj_analysis_state_v1'") && /function analysisEnter\(\)[\s\S]{0,320}anRestoreAnalysisState\(\);/.test(app) && /rjSyncPly\(\);\s*\n\s*anSaveAnalysisState\(\);/.test(app));
 
 console.log('\n通过 ' + pass + ' 项，失败 ' + fail + ' 项');
 process.exit(fail ? 1 : 0);

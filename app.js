@@ -15,7 +15,7 @@ window.__QJ_ENGINE_SRCS__ = {
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261225-1410';
+  const QJ_BUILD = '20261225-1430';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -859,6 +859,33 @@ window.__QJ_ENGINE_SRCS__ = {
   let anScanFmt = 'win';       // 扫描点显示：win 胜率 | score 评分
   try { if (localStorage.getItem('qj_analysis_scanfmt') === 'score') anScanFmt = 'score'; } catch (e) {}
   let anInited = false;
+  let anStateRestored = false, anStateSig = '';
+  const AN_STATE_KEY = 'qj_analysis_state_v1';
+  function anSaveAnalysisState() {
+    try {
+      const sel = $('#an-rule');
+      const rule = sel ? sel.value : '';
+      const moves = anMoves.map(m => ({ x: m.x, y: m.y, color: m.color }));
+      const sig = rule + '|' + moves.map(m => m.x + ',' + m.y + ',' + m.color).join(';');
+      if (sig === anStateSig) return;
+      anStateSig = sig;
+      localStorage.setItem(AN_STATE_KEY, JSON.stringify({ moves, rule }));
+    } catch (e) {}
+  }
+  function anRestoreAnalysisState() {
+    if (anStateRestored) return;
+    anStateRestored = true;
+    if (anMoves.length) return;
+    try {
+      const st = JSON.parse(localStorage.getItem(AN_STATE_KEY) || 'null');
+      if (!st || !Array.isArray(st.moves) || !st.moves.length) return;
+      const moves = st.moves.filter(m => m && Number.isInteger(m.x) && Number.isInteger(m.y) &&
+        m.x >= 0 && m.x < N && m.y >= 0 && m.y < N && (m.color === 1 || m.color === 2)).slice(0, N * N);
+      if (!moves.length) return;
+      anMoves = moves; anRedo = [];
+      if (st.rule) anSetRule(st.rule);
+    } catch (e) {}
+  }
   let anFirstFrameShown = false;   // 本轮分析是否已显示过首帧（首帧立即显示，之后显示节流）
   let anLastPaintAt = 0;           // 上次显示层重绘时间（节流用）
   const AN_PAINT_MS = 200;         // 分析过程中 UI 重绘最小间隔：数据照常每帧更新，显示最多 5 次/秒
@@ -1571,6 +1598,7 @@ window.__QJ_ENGINE_SRCS__ = {
     renderAnCandidates();
     anDraw();
     rjSyncPly();
+    anSaveAnalysisState();
   }
   function renderAnCandidates() {
     const box = $('#an-candidates'); if (!box) return;
@@ -2540,6 +2568,7 @@ window.__QJ_ENGINE_SRCS__ = {
       fillAnalysisRules();
       bindAnalysisEvents();
     }
+    anRestoreAnalysisState();
     anFillPerformance();
     anEnhanceAnalysisSelects();
     anSyncCodeUI(true);
@@ -3281,8 +3310,9 @@ window.__QJ_ENGINE_SRCS__ = {
     const head = parts[0] || '';
     // analysis 也纳入深链白名单：拆棋页用户常刷新/分享当前局面，若被规范化回首页会丢失分析现场。
     const keepDeepLink = ['room', 'game', 'local', 'ai', 'insight', 'analysis', 'library'].includes(head);
-    // 明确的分享/对局链接：新会话首次打开也直达目标（房间邀请、对局深链必须尊重）。
-    const shareDeepLink = ['room', 'game', 'local', 'ai'].includes(head);
+    // 明确的分享/对局/拆棋深链：即使新标签首次打开也直达目标，不再被规范回首页；
+    // 过去 analysis 没进这个名单，刷新/重开标签时会被 initialRoute 强制跳回首页并清空现场。
+    const shareDeepLink = keepDeepLink;
     // 会话首次落地标记：用 sessionStorage（刷新保留、新标签/新会话重置）。
     // 首次打开一律进首页、清掉浏览器残留的 #/insight、#/analysis 等；
     // 而用户在同一会话内刷新洞察/拆棋（landed=true）时仍走深链恢复现场，两者不冲突。
