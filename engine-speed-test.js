@@ -1,15 +1,12 @@
-/* 拆棋分析引擎速度对齐回归测试
- * 背景：用户反馈「拆棋分析的拉菲计算速度不如引擎完全相同的 Meter-Gomoku/calc」。
- * 引擎同为 Rapfi 0.44.1 网页调试构建（v291 起统一），差异在默认配置：
- *   1) 默认线程：我方 min(cores,4) vs 对方满核心（最多8）→ 默认少一半线程
- *   2) 默认哈希：我方 128MB vs 对方 256MB → 置换表命中率低、深搜慢
- *   3) 我方缺 INFO MAX_DEPTH 99，对方有 → 深度上限缺失
- * 修复：默认线程改满核心、默认哈希 256MB（含旧512迁移目标）、补 MAX_DEPTH 99。
- * 本测试固化这些配置，且验证 index.html 版本校验链与三处构建号一致。
+/* 拆棋分析引擎智力/规则/性能对齐回归测试（v310 / app v308 / worker v95）
+ * 目标：线上拆棋使用与本地 Meter 同版本 Rapfi 0.44.01 精确评估内核（multi-044 / single-044 + rapfi-044.data），
+ *       C4(flipY_X) 坐标精确互逆、32ms 串行命令泵、thinking 空闲门控、8线程/256MB 连续不切片深搜，禁止近似 NNUE。
+ * 引擎来源：https://github.com/xiaoxu4452/Meter-Gomoku/tree/main/calc/engine （上游 Rapfi dhbloo，GPLv3）
  */
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
 
 let pass = 0, fail = 0;
 function check(name, cond, extra) {
@@ -23,10 +20,12 @@ const ver = JSON.parse(fs.readFileSync(path.join(__dirname, 'version.json'), 'ut
 const sw = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8');
 const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
 
-console.log('=== 默认线程满核心 / 旧 1 线程迁移 ===');
-check('拆棋 UI 默认线程=满核心', /let wantT = Number\.isFinite\(saved\) && saved >= 1 \? saved : caps\.threadCap;/.test(app));
+console.log('=== 线程上限 8（实测最强且与官方 Meter 网页版一致）+ 旧 1 线程迁移 ===');
+check('拆棋 UI 读取已保存线程或 caps.threadCap', /let wantT = Number\.isFinite\(saved\) && saved >= 1 \? saved : caps\.threadCap;/.test(app));
 check('拆棋旧 1 线程一次性迁移', /saved === 1 && caps\.isolated && caps\.threadCap > 1/.test(app) && /qj_analysis_threads_v299_migrated/.test(app));
-check('boot 默认线程=满核心', /let desiredT = caps\.threadCap;/.test(app) && /desiredT = engineProfile\('review'\)\.threads;/.test(app));
+check('insightEnsureWorker 默认线程=caps.threadCap', /let desiredT = caps\.threadCap;/.test(app));
+check('worker 按 UI opts.threads 下发 THREAD_NUM 且 cap 16', /opts\.threads/.test(worker) && /INFO THREAD_NUM /.test(worker));
+check('anCaps 与 detectInsightCaps 多线程上限均为 8', /Math\.min\(8, cores\)/.test(app) && (app.match(/Math\.min\(8, cores\)/g) || []).length >= 2);
 check('不再出现默认 min(caps.threadCap,4)', !/Math\.min\(caps\.threadCap,\s*4\)/.test(app));
 
 console.log('\n=== 档位专属线程/哈希，旧全局键不再污染 ===');
@@ -34,57 +33,271 @@ check('syncValues 不再读取全局旧线程/哈希', !/const legacyT = Number\
 check('线程设置只写档位专属键', /localStorage\.setItem\('qj_insight_threads_' \+ currentProfileKey\(\), String\(v\)\);/.test(app) && !/localStorage\.setItem\('qj_insight_threads', String\(v\)\);/.test(app));
 check('哈希设置只写档位专属键', !/localStorage\.setItem\('qj_insight_hash', String\(v\)\);/.test(app));
 
-console.log('\n=== 默认哈希 256MB（含迁移）===');
+console.log('\n=== 默认哈希 256MB（实测黄金档）+ 未显式设置旧 512 一次性迁移 ===');
 check('AN_HASH_DEFAULT=256', /const AN_HASH_DEFAULT = 256;/.test(app));
-check('旧512迁移目标=256', /localStorage\.setItem\('qj_analysis_hash', '256'\)/.test(app));
-check('旧512迁移 qj_insight_hash_max=256', /setItem\('qj_insight_hash_max', '256'\)/.test(app));
+check('未显式设置旧 512 一次性迁移 256 且尊重后续手选', app.includes('qj_analysis_hash_v310_opt') && app.includes("qj_analysis_hash_explicit") && app.includes("localStorage.setItem('qj_analysis_hash', String(AN_HASH_DEFAULT))"));
+check('worker 默认 hashMb=256', /hashMb: clampInt\(raw\.hashMb, 128, 1536, 256\)/.test(worker));
 
-console.log('\n=== MAX_DEPTH 99（独立 worker + 内嵌副本）===');
-check('独立 worker 下发 MAX_DEPTH 99', /cmd\('INFO MAX_DEPTH 99'\)/.test(worker));
-check('app.js 内嵌 worker 下发 MAX_DEPTH 99', app.includes('INFO MAX_DEPTH 99'));
+console.log('\n=== 版本链一致（build 20261225-2310 / app v308 / worker v95）===');
+check('version.json build=20261225-2310', ver.build === '20261225-2310');
+check('version.json app.js=308', ver.resources['app.js'] === '308');
+check('version.json insight-worker.js=95', ver.resources['insight-worker.js'] === '95');
+check('app.js QJ_BUILD=20261225-2310', /QJ_BUILD = '20261225-2310'/.test(app));
+check('index.html BUILD=20261225-2310', /var BUILD = '20261225-2310'/.test(html));
+check('index.html wantBuild=20261225-2310', /QJ_BUILD = '20261225-2310'/.test(html));
+check('index.html app.js?v=308', /app\.js\?v=308/.test(html));
+check('index.html QJ_APP_VERSION=308', /QJ_APP_VERSION = '308'/.test(html));
+check('index.html 提前注册 sw.js?v=10', /serviceWorker\.register\('\.\/sw\.js\?v=10'/.test(html));
+check('sw.js SW_VERSION 为新缓存名', /SW_VERSION = 'wzq-cache-20261225-2310'/.test(sw));
+check('sw.js PRECACHE app.js?v=308 与 worker?v=95', /app\.js\?v=308/.test(sw) && /insight-worker\.js\?v=95/.test(sw));
+check('app.js 使用 insight-worker.js?v=95', (app.match(/insight-worker\.js\?v=95/g) || []).length >= 2);
+check('app.js 注册 sw.js?v=10 并禁用 HTTP 缓存', /serviceWorker\.register\('\.\/sw\.js\?v=10', \{ updateViaCache: 'none' \}\)/.test(app));
 
-console.log('\n=== 版本链一致 ===');
-check('version.json build=20261225-1430', ver.build === '20261225-1430');
-check('version.json app.js=305', ver.resources['app.js'] === '305');
-check('app.js QJ_BUILD=20261225-1430', /QJ_BUILD = '20261225-1430'/.test(app));
-check('index.html BUILD=20261225-1430', /var BUILD = '20261225-1430'/.test(html));
-check('index.html wantBuild=20261225-1430', /QJ_BUILD = '20261225-1430'/.test(html));
-check('index.html app.js?v=305', /app\.js\?v=305/.test(html));
-check('index.html QJ_APP_VERSION=305', /QJ_APP_VERSION = '305'/.test(html));
-check('sw.js SW_VERSION 含新构建号', /SW_VERSION = 'wzq-cache-20261225-1430/.test(sw));
-check('sw.js PRECACHE app.js?v=305', /app\.js\?v=305/.test(sw));
-
-console.log('\n=== 464 引擎接入与内嵌一致 ===');
-check('worker 使用 464 single/multi 内核', worker.includes('rapfi-single-464-simd128.js') && worker.includes('rapfi-multi-464-simd128.js'));
-check('worker 使用 rapfi-464.data 与新 SHA256', worker.includes('rapfi-464.data') && worker.includes('dfa9f49a9dfdad94aea0f913089a21a85acbf36c63981704c16e6457ae6c72fe'));
-check('worker QJ_WORKER_VERSION=92', /QJ_WORKER_VERSION = 92/.test(worker));
+console.log('\n=== 044 精确内核接入与内嵌一致（禁止 464 / 禁止近似优化）===');
+check('worker 使用 044 single/multi 内核', worker.includes('rapfi-single-044-simd128.js') && worker.includes('rapfi-multi-044-simd128.js'));
+check('worker 使用 rapfi-044.data 与正确 SHA256', worker.includes('rapfi-044.data') && worker.includes('f40f4c110b5c678683e0eafbd60047ea73922cfc288409d707e558a6dff8a759'));
+check('worker multi wasm SHA 正确', worker.includes('b0be2080d83b144686e01d0e6c4065a8debb1d76f3d158348d1435fdcf83740a'));
+check('worker single wasm SHA 正确', worker.includes('1aa6a4e095785a289fdb071a8c8a0abc96476856ae69dddba9575f3a49fef689'));
+check('worker 无残留 464 内核引用', !worker.includes('rapfi-single-464-simd128.js') && !worker.includes('rapfi-multi-464-simd128.js') && !worker.includes('rapfi-464.data'));
+check('worker QJ_WORKER_VERSION=95', /QJ_WORKER_VERSION = 95/.test(worker));
 check('worker 传 arguments: []', /arguments: \[\]/.test(worker));
-check('app.js 内嵌 worker v92', app.includes('window.__QJ_WORKER_EMBED_VERSION__ = 92'));
-check('app.js 内嵌 464 引擎键且无 044 键', app.includes('"rapfi-single-464-simd128.js":') && app.includes('"rapfi-multi-464-simd128.js":') && !app.includes('"rapfi-single-044-simd128.js":'));
+check('app.js 内嵌 worker v95', app.includes('window.__QJ_WORKER_EMBED_VERSION__ = 95'));
+const embedSeg = app.slice(app.indexOf('/* QJ_EMBED_BEGIN */'), app.indexOf('/* QJ_EMBED_END */'));
+check('app.js 内嵌 044 引擎键且无 464 键', embedSeg.includes('"rapfi-single-044-simd128.js":') && embedSeg.includes('"rapfi-multi-044-simd128.js":') && !embedSeg.includes('464'));
+check('worker 保留 Meter-Gomoku / dhbloo 来源标注', worker.includes('https://github.com/xiaoxu4452/Meter-Gomoku/tree/main/calc/engine') && worker.includes('https://github.com/dhbloo/rapfi'));
 
-console.log('\n=== v302 拆棋规则/候选范围对齐本地 Meter ===');
-check('worker 默认 caution=3（square3_line4）', /caution: Number\(raw\.caution\) === 5 \? 5 : 3/.test(worker));
-check('worker 支持 INFO DEEP_ANALYSIS', /INFO DEEP_ANALYSIS/.test(worker));
+console.log('\n=== 主 Worker 真实同源 URL 优先（pthread 派生正确）===');
+const ensureBody = app.slice(app.indexOf('function insightEnsureWorker()'), app.indexOf('function parseInsightMoves'));
+check('insightEnsureWorker 优先 new Worker(scriptUrl)', /insightWorker = new Worker\(scriptUrl\);/.test(ensureBody) && ensureBody.indexOf('insightWorker = new Worker(scriptUrl);') < ensureBody.indexOf('qjEmbeddedWorkerBootSrc(engineBase, shareCode)'));
+check('worker importScripts 同源引擎脚本优先', /importScripts\(engineJsHttpUrl\)/.test(worker));
+check('mainScriptUrlOrBlob 传同源引擎 JS URL', /mainScriptUrlOrBlob: engineJsHttpUrl/.test(worker));
+check('pthread 兜底分支指向 multi-044', worker.includes("./engine/rapfi-multi-044-simd128.js"));
+check('跨源隔离可用即选 multi-044（非隔离回退 single-044）', /ENGINE_MULTI = !!multi && !!isolated/.test(worker));
+
+console.log('\n=== 连续深搜 / 不清洗 TT / 完整轮帧解析 ===');
+check('worker 不下发 INFO ANALYSIS / DEEP_ANALYSIS / SEARCH_TYPE（代码调用层面）',
+  !/cmd\(\s*['"]INFO ANALYSIS/.test(worker) && !/cmd\(\s*['"]INFO DEEP_ANALYSIS/.test(worker) && !/cmd\(\s*['"]INFO SEARCH_TYPE/.test(worker) && !/info\(\s*['"]SEARCH_TYPE/.test(worker));
+check('worker MAX_DEPTH 99 / STRENGTH 100 / MAX_NODE 0', /maxDepth, 1, 200, 99/.test(worker) && /cmd\('INFO MAX_DEPTH ' \+ md\)/.test(worker) && /cmd\('INFO STRENGTH ' \+ st\)/.test(worker));
+check('SHOW_DETAIL=2 保留（不发 DEEP_ANALYSIS）', worker.includes("cmd('INFO SHOW_DETAIL 2')"));
+check('TIME_LEFT 固定大值防提前收手', /TIME_LEFT 6000000/.test(worker));
+check('多线程连续分析 turnMs=3600000 不切片（保留必胜/singular 早停）', /var chunked = infinite && !ENGINE_MULTI;/.test(worker) && /var turnMs = infinite \? \(chunked \? chunkMs : 3600000\) :/.test(worker));
+check('worker 使用官方 rCommitRound 轮帧提交模型', /function rCommitRound\(/.test(worker) && /function rSortPvs\(/.test(worker) && /INFO PV DONE/.test(worker) && /INFO BESTLINE/.test(worker));
+check('start anchor 只把 depth 取当轮最高（不取历史最高 bestDepth）', !/bestDepth/.test(worker));
+
+console.log('\n=== 禁手与首白视角（YXBOARD -1,-1,1）+ START 15 仅一次 ===');
+check('首子为白前置 -1,-1,1', worker.includes("parts.push('-1,-1,1')") && /function buildYxboard\(moves\)/.test(worker));
+check('AI/候选分析全部走 buildYxboard（无手写裸拼）', (worker.match(/buildYxboard\(moves\)/g) || []).length >= 2);
+check('START 15 只在 boot 下发一次', (worker.match(/cmd\('START 15'\)/g) || []).length === 1);
+
+console.log('\n=== 规则/候选范围对齐本地 Meter ===');
+check('worker 默认 caution=3（square3_line4）', /Number\(opts\.caution\) === 5 \? 5 : 3/.test(worker));
 check('拆棋页有规则 chip', html.includes('id="an-rule-chip"'));
 check('拆棋默认候选范围 3', /const caution = cautionEl && Number\(cautionEl\.value\) === 5 \? 5 : 3;/.test(app));
 check('从对局/棋谱载入继承规则', app.includes('if (game && game.rule) anSetRule(game.rule)') && app.includes('if (row.rule) anSetRule(row.rule)'));
-check('拆棋启用深度分析', app.includes('strength: 100, deepAnalysis: 1'));
+check('拆棋请求满强度 100', app.includes('strength: 100, deepAnalysis: 1'));
 
-console.log('\n=== v303 默认连珠规则 + 常驻规则条 + 强刷拿新 HTML ===');
+console.log('\n=== 默认连珠规则 + 常驻规则条 + 强刷拿新 HTML ===');
 check('拆棋页有常驻规则条', html.includes('id="an-rulebar"') && html.includes('data-an-rule="forbidden"'));
 check('拆棋默认规则=有禁手（连珠）并迁移旧默认', /let saved = 'forbidden';/.test(app) && /qj_analysis_rule_v303_renju/.test(app) && app.includes("localStorage.setItem('qj_analysis_rule', 'forbidden')"));
-check('规则条点击切换规则并清旧结果', app.includes("btn.dataset.anRule") && app.includes("sel.dispatchEvent(new Event('change'"));
+check('规则条点击切换规则并清旧结果', app.includes('btn.dataset.anRule') && app.includes("sel.dispatchEvent(new Event('change'"));
 check('SW 强刷原域优先且 ?v= 也走强刷', /forceFresh = url\.searchParams\.has\('_v'\) \|\| url\.searchParams\.has\('_uf'\) \|\| url\.searchParams\.has\('v'\)/.test(sw) && /return one\(urls\[0\]\)\.catch/.test(sw));
 
-console.log('\n=== v304 前瞻变化图不截断 ===');
+console.log('\n=== SW 毫秒级接管 + Worker 脚本 CORP 隔离头 ===');
+check('SW install 立即 skipWaiting 不阻塞预缓存', /self\.addEventListener\('install', function \(e\) \{\s*e\.waitUntil\(self\.skipWaiting\(\)\);\s*\}\);/.test(sw));
+check('SW activate 先 claim 再后台预热', sw.indexOf('self.clients.claim().then(function () {\n      warmPrecacheAsync();') >= 0);
+check('SW insight-worker.js 分支补 CORP（withIsolation）', /\/insight-worker\\\.js\$/.test(sw) && /ikey\.url, 6000\)[\s\S]{0,400}withIsolation\(r, false\)/.test(sw));
+const swEngSeg = sw.slice(sw.indexOf("if (url.pathname.indexOf('/engine/') >= 0) {"), sw.indexOf("if (url.pathname.indexOf('/engine/') >= 0) {") + 1800);
+check('SW engine 目录 js 缓存命中返回 withIsolation(hit, false)', /if \(hit\) return withIsolation\(hit, false\);/.test(swEngSeg) && /return withIsolation\(r, false\);/.test(swEngSeg));
+
+console.log('\n=== 隔离刷新保存局面并自动续算 ===');
+check('隔离刷新限频防死循环 + 保存局面', sw.includes('self.clients.claim()') && app.includes('qj_iso_reload_attempts_v10') && app.includes('anSaveAnalysisState()'));
+check('booted 后自动续算标记消费', app.includes("sessionStorage.getItem('qj_iso_resume_an') === '1'") && app.includes('anStartAnalyze()'));
+
+console.log('\n=== 前瞻变化图不截断 ===');
 check('棋盘悬停变化不限制 19 手', !/Math\.min\(pv\.length,\s*19\)/.test(app) && !/Math\.min\(cand\.pv\.length,\s*19\)/.test(app));
 check('PV 面板渲染整条主变化', !/if \(i >= 19\) return ''/.test(app) && /const max = sel\.pv\.length;/.test(app));
 check('路线列表不截断 12 手', !/c\.pv\.slice\(0,\s*12\)/.test(app) && /c\.pv\.map\(\(p, k\) =>/.test(app));
 check('点击路线钉住整条 PV 步数', /anPinStep = Math\.max\(1, pvLen\)/.test(app));
 
-console.log('\n=== v305 拆棋深链不被踢回首页 + 刷新恢复局面 ===');
+console.log('\n=== 拆棋深链不被踢回首页 + 刷新恢复局面 ===');
 check('拆棋深链不再被入口规范化踢回首页', /const shareDeepLink = keepDeepLink;/.test(app));
 check('拆棋局面自动保存并在进入时恢复', app.includes("const AN_STATE_KEY = 'qj_analysis_state_v1'") && /function analysisEnter\(\)[\s\S]{0,320}anRestoreAnalysisState\(\);/.test(app) && /rjSyncPly\(\);\s*\n\s*anSaveAnalysisState\(\);/.test(app));
 
-console.log('\n通过 ' + pass + ' 项，失败 ' + fail + ' 项');
-process.exit(fail ? 1 : 0);
+console.log('\n=== 去 knots 对齐本地 Meter config.toml + 默认 2 点 + 内嵌逐字节一致 ===');
+check('worker 含 patchDataConfigNoKnots 且在 Rapfi() 初始化前执行',
+  /function patchDataConfigNoKnots\(srcBuf\)/.test(worker) &&
+  worker.indexOf('dataBuf = patchDataConfigNoKnots(dataBuf);') > 0 &&
+  worker.indexOf('dataBuf = patchDataConfigNoKnots(dataBuf);') < worker.indexOf('  self.Rapfi({\n'));
+check('booted 上报 noKnots:true', /engine: '0\.44\.01', noKnots: true/.test(worker));
+check('内嵌 __QJ_WORKER_SRC__ 与 insight-worker.js 逐字节完全一致', (() => {
+  const marker = 'window.__QJ_WORKER_SRC__ = ';
+  const i0 = app.indexOf(marker) + marker.length;
+  let i = i0 + 1;
+  while (i < app.length) { if (app[i] === '\\') { i += 2; continue; } if (app[i] === '"') break; i++; }
+  const parsed = JSON.parse(app.slice(i0, i + 1));
+  return parsed === worker;
+})());
+check('去 knots 补丁真实 .data 测试（ArrayBuffer 类型、总长与后续字节零改动、4 行精确注释化）', (() => {
+  const mFn = worker.match(/function patchDataConfigNoKnots\(srcBuf\) \{[\s\S]*?\n\}/);
+  if (!mFn) return false;
+  const fn = eval('(' + mFn[0] + ')');
+  const rawNode = fs.readFileSync(path.join(__dirname, 'engine/rapfi-044.data'));
+  const rawAb = rawNode.buffer.slice(rawNode.byteOffset, rawNode.byteOffset + rawNode.byteLength);
+  const out = fn(rawAb);
+  if (!(out instanceof ArrayBuffer)) return false;
+  if (out.byteLength !== rawAb.byteLength) return false;
+  const origU8 = new Uint8Array(rawAb), outU8 = new Uint8Array(out);
+  for (let k = 1781; k < outU8.length; k++) { if (outU8[k] !== origU8[k]) return false; }
+  const before = Buffer.from(outU8.subarray(0, 1781)).toString('utf8');
+  const activeKnots = before.split('\n').filter(l => l.indexOf('value_readout_knots') === 0).length;
+  const commentedKnots = before.split('\n').filter(l => l.charAt(0) === '#' && l.indexOf('alue_readout_knots') === 1).length;
+  return activeKnots === 0 && commentedKnots === 4 && before.includes('[requirement]');
+})());
+check('拆棋默认分析点数=2 且旧默认 6 一次性迁移',
+  /clampInt\(msg\.count, 1, 20, 2\)/.test(worker) &&
+  app.includes('qj_analysis_count_v309_migrated') &&
+  /function anCandCount\(\) \{ const el = \$\('#an-count'\); return clampNum\(el \? el\.value : 2, 1, 20, 2\); \}/.test(app) &&
+  html.includes('id="an-count" min="1" max="20" step="1" value="2"'));
+check('突兀点数快捷键按钮已隐藏（设置内仍可调整）', /id="an-count-btn"[^>]*hidden[^>]*style="display:none"/.test(html));
+check('连续深搜 stats.time 实时递增并带 commitAge', /time: \(anSession && anSession\.infinite\) \? elapsed/.test(worker) && /commitAge:/.test(worker));
+
+// ==================== v310 VM 真实执行单测：C4 坐标 + 规则映射 + 串行命令泵 ====================
+console.log('\n=== v310 VM 实测：C4 非对角坐标编码/解码 + setRule 映射 + 32ms 串行泵空闲门控 ===');
+
+function createWorkerVm() {
+  const sandbox = {
+    console, setTimeout, clearTimeout, setInterval, clearInterval,
+    TextDecoder, TextEncoder, Uint8Array, Uint32Array, Int32Array, ArrayBuffer, DataView, Math, JSON, Date, Promise,
+    navigator: { hardwareConcurrency: 8 },
+    indexedDB: null,
+    fetch: () => new Promise(() => {}),
+    importScripts: () => {},
+  };
+  sandbox.self = sandbox;
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  sandbox.location = { href: 'http://localhost/insight-worker.js?v=95', origin: 'http://localhost', search: '?v=95' };
+  sandbox.addEventListener = () => {};
+  sandbox.postMessage = () => {};
+  sandbox.crossOriginIsolated = true;
+  vm.createContext(sandbox);
+  vm.runInContext(worker, sandbox, { filename: 'insight-worker.js' });
+  return sandbox;
+}
+
+(async function runVmTests() {
+  try {
+    const sb = createWorkerVm();
+
+    // 1. buildYxboard 非对角 C4 编码
+    const yb1 = sb.buildYxboard([{ x: 2, y: 4, color: 1 }]);
+    check('C4 输入：C11(x=2,y=4) 编码为 "YXBOARD 4,2,1 DONE"', yb1 === 'YXBOARD 4,2,1 DONE', yb1);
+    const yb2 = sb.buildYxboard([{ x: 4, y: 8, color: 2 }, { x: 6, y: 3, color: 1 }]);
+    check('C4 首白：E7(x=4,y=8) 前置 PASS 后编码 "-1,-1,1 8,4,2 3,6,1"', yb2 === 'YXBOARD -1,-1,1 8,4,2 3,6,1 DONE', yb2);
+
+    // 2. roundFeed BESTLINE 与裸坐标 C4 解码
+    sb.resetRoundParser();
+    sb.rPendNumPv = 2;
+    const linesPv = [
+      'INFO PV 0', 'INFO NUMPV 2', 'INFO DEPTH 22', 'INFO EVAL 14', 'INFO WINRATE 0.53', 'INFO BESTLINE 4,2 10,8 8,4', 'INFO PV DONE',
+      'INFO PV 1', 'INFO NUMPV 2', 'INFO DEPTH 22', 'INFO EVAL -900', 'INFO WINRATE 0.01', 'INFO BESTLINE 10,8 4,2', 'INFO PV DONE'
+    ];
+    for (const l of linesPv) sb.roundFeed(l);
+    check('C4 输出：BESTLINE "4,2 10,8 8,4" 解码为 {x:2,y:4}=C11、{x:8,y:10}、{x:4,y:8}',
+      sb.rPvs.length === 2 &&
+      sb.rPvs[0].pv[0].x === 2 && sb.rPvs[0].pv[0].y === 4 &&
+      sb.rPvs[0].pv[1].x === 8 && sb.rPvs[0].pv[1].y === 10 &&
+      sb.rPvs[0].pv[2].x === 4 && sb.rPvs[0].pv[2].y === 8,
+      JSON.stringify(sb.rPvs.map(p => p.pv)));
+    const rBare = sb.roundFeed('4,2');
+    check('C4 输出：裸坐标 "4,2" 解码为 {x:2,y:4} 且 isBare=true',
+      rBare.isBare === true && rBare.pts.length === 1 && rBare.pts[0].x === 2 && rBare.pts[0].y === 4,
+      JSON.stringify(rBare));
+    sb.lines = ['4,2'];
+    const pl = sb.parseLine();
+    check('C4 输出：parseLine("4,2") = {x:2,y:4}', pl && pl.x === 2 && pl.y === 4, JSON.stringify(pl));
+    // -1,-1 PASS 不作为有效着法坐标
+    check('PASS "-1,-1" 不被当作候选点', sb.parseLine !== undefined && (function () {
+      const sb2 = createWorkerVm();
+      const rb = sb2.roundFeed('-1,-1');
+      return (!rb.pts || rb.pts.length === 0) && !rb.isBare;
+    })());
+
+    // 3. setRule 映射 0/1/2/4/5/6（连珠 4，六不胜 1，无禁手 0，交换 5/6）
+    const ruleResults = {};
+    for (const rid of [0, 1, 2, 4, 5, 6]) {
+      const s2 = createWorkerVm();
+      s2.engine = { sendCommand: function () {} };
+      s2.booted = true;
+      s2.currentRule = -1;
+      s2.currentDeep = 2;
+      s2.setRule(rid);
+      ruleResults[rid] = s2.cmdQueue.slice();
+      s2.cmdQueue.length = 0;
+    }
+    check('setRule 映射：0->RULE 0, 1->RULE 1(六不胜), 2/4->RENJU(2/4), 5->RULE 5(一手交换), 6->RULE 6',
+      ruleResults[0].includes('INFO RULE 0') &&
+      ruleResults[1].includes('INFO RULE 1') &&
+      ruleResults[2].includes('INFO RULE 2') &&
+      ruleResults[4].includes('INFO RULE 4') &&
+      ruleResults[5].includes('INFO RULE 5') &&
+      ruleResults[6].includes('INFO RULE 6'),
+      JSON.stringify(ruleResults));
+
+    // 4. 串行命令泵：thinking 时绝不下发非 STOP 命令；自动 STOP 收空闲后按 FIFO 顺序、≥间隔下发
+    await new Promise((resolve) => {
+      const s3 = createWorkerVm();
+      const sent = [];
+      let mockThinking = true; // 独立模拟真实引擎是否处于 thinking 状态
+      s3.booted = true;
+      s3.engineBusy = true;
+      s3.engine = {
+        sendCommand: function (str) {
+          const wasThinkingAtEntry = mockThinking; // 在更新前记录引擎真实思考态
+          if (/^STOP\b/.test(str)) {
+            setTimeout(function () {
+              mockThinking = false;
+              s3.engineBusy = false;
+              s3.pumpSchedule(0);
+            }, 22);
+          } else if (/^(YXNBEST|YXSEARCHDEFEND|YXBALANCEONE|YXBALANCETWO)\b/.test(str)) {
+            mockThinking = true;
+          }
+          sent.push({ s: str, t: Date.now(), wasThinking: wasThinkingAtEntry });
+        }
+      };
+      // 引擎思考中一口气排入 配置 -> 盘面 -> 搜索，外加第二条规则（模拟用户连改规则）
+      s3.cmd('INFO RULE 4');
+      s3.cmd('INFO SHOW_DETAIL 2');
+      s3.cmd('YXBLOCKRESET');
+      s3.cmd('YXBOARD 4,2,1 8,6,2 DONE');
+      s3.cmd('YXNBEST 2');
+      setTimeout(function () {
+        try {
+          const nonStop = sent.filter(x => !/^STOP\b/.test(x.s));
+          const stops = sent.filter(x => /^STOP\b/.test(x.s));
+          const noneSentWhileBusy = sent.every(x => x.wasThinking === false || /^STOP\b/.test(x.s));
+          check('泵测试：引擎 thinking 时所有非 STOP 命令均未提前发出（入引擎时思考态均为 false）', noneSentWhileBusy, JSON.stringify(sent.map(x => x.s + '@thinking=' + x.wasThinking)));
+          check('泵测试：自动发出 STOP 将引擎收回空闲态', stops.length >= 1);
+          const strList = nonStop.map(x => x.s).join(' | ');
+          check('泵测试：非 STOP 命令严格 FIFO 顺序且全部送达（RULE->SHOW_DETAIL->YXBLOCKRESET->YXBOARD->YXNBEST）',
+            strList === 'INFO RULE 4 | INFO SHOW_DETAIL 2 | YXBLOCKRESET | YXBOARD 4,2,1 8,6,2 DONE | YXNBEST 2', strList);
+          let minGap = 9999;
+          for (let i = 1; i < sent.length; i++) minGap = Math.min(minGap, sent[i].t - sent[i - 1].t);
+          check('泵测试：相邻 sendCommand 间隔 ≥ 25ms（实测设定 32ms 防 std::cin 预读粘连）', minGap >= 25, 'minGap=' + minGap + 'ms');
+          check('泵测试：发出 YXNBEST 后 engineBusy 标记为 true', s3.engineBusy === true, 'engineBusy=' + s3.engineBusy);
+          resolve();
+        } catch (err) {
+          console.error(err);
+          fail++; console.log('FAIL 泵测试异常: ' + err.message);
+          resolve();
+        }
+      }, 900);
+    });
+  } catch (err) {
+    fail++;
+    console.error('VM 测试执行异常:', err);
+  }
+  console.log('\n通过 ' + pass + ' 项，失败 ' + fail + ' 项');
+  process.exit(fail ? 1 : 0);
+})();

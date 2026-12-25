@@ -12,13 +12,13 @@
  */
 'use strict';
 
-var SW_VERSION = 'wzq-cache-20261225-1500a';
+var SW_VERSION = 'wzq-cache-20261225-2310';
 var CACHE = 'wzq-static-' + SW_VERSION;
 var MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/';
 
 // 首屏核心资源：这些走缓存优先，命中即秒开。URL 带 ?v= 版本号，升级后自动失效。
-// 注意：insight-worker.js 不在这里缓存——它由主线程多源竞速 + 版本号校验，
-// 若被 SW 按旧缓存命中会陷入「版本不符→重建→仍命中旧缓存」的死循环。
+// insight-worker.js 按带 ?v=95 的完整查询串缓存（每次 Worker 版本升级 URL 随之变化），
+// 由专用分支返回并补齐 Cross-Origin-Resource-Policy 头，确保 COEP 隔离下真实 Worker URL 可加载。
 var PRECACHE = [
   './',
   './index.html',
@@ -36,10 +36,11 @@ var PRECACHE = [
   './renju-search.js?v=3',
   './renju-lib-loader.js?v=1',
   './renju-main-fallback.js?v=3',
-  './app.js?v=305',
+  './app.js?v=308',
   './library-worker.js?v=1',
-  './engine/rapfi-single-464-simd128.js',
-  './engine/rapfi-multi-464-simd128.js'
+  './insight-worker.js?v=95',
+  './engine/rapfi-single-044-simd128.js',
+  './engine/rapfi-multi-044-simd128.js'
 ];
 
 function isBigOrDynamic(url) {
@@ -175,51 +176,51 @@ function precacheOne(cache, url, ms) {
 
 // 首屏关键资源：安装时只等这几项就激活，其余资源激活后在后台补齐/按需走缓存。
 // 旧实现等全部 18 项（最慢 4 秒），导致坏页面刷新后新 SW 迟迟不接管。
-var CORE_PRECACHE = ['./', './index.html', './styles.css?v=100', './mobile.css?v=65', './app.js?v=305'];
+var CORE_PRECACHE = ['./', './index.html', './styles.css?v=100', './mobile.css?v=65', './app.js?v=308'];
 
+// 安装必须毫秒级完成：绝不阻塞等待国内慢速 GitHub Pages 网络预缓存，
+// 立即 skipWaiting，让 sw.js 一旦下载完立刻进入 activate 接管当前页面（拿到 COOP/COEP）。
 self.addEventListener('install', function (e) {
-  e.waitUntil(
-    caches.open(CACHE).then(function (c) {
-      return Promise.all(CORE_PRECACHE.map(function (u) {
-        return precacheOne(c, u, 2500);
-      })).then(function () {
-        // 其余资源不阻塞激活，后台慢慢补；单个失败也不影响安装。
-        PRECACHE.filter(function (u) { return CORE_PRECACHE.indexOf(u) < 0; }).forEach(function (u) {
-          precacheOne(c, u, 5000);
-        });
-      });
-    }).then(function () { return self.skipWaiting(); })
-  );
+  e.waitUntil(self.skipWaiting());
 });
 
+// 后台预热缓存（不阻塞 activate 完成）
+function warmPrecacheAsync() {
+  return caches.open(CACHE).then(function (c) {
+    CORE_PRECACHE.forEach(function (u) { precacheOne(c, u, 8000); });
+    PRECACHE.filter(function (u) { return CORE_PRECACHE.indexOf(u) < 0; }).forEach(function (u) {
+      precacheOne(c, u, 9000);
+    });
+  }).catch(function () {});
+}
+
 self.addEventListener('activate', function (e) {
+  // 第一优先级：先 clients.claim() 接管已打开的页面（本地操作，~几毫秒完成），
+  // 让页面下次刷新（或立即重载）就能收到带 COOP/COEP 的 HTML 响应。
   e.waitUntil(
-    // 保留最近 3 份 wzq-static 缓存（新版 + 上一版兜底），只清更老的。
-    caches.keys().then(function (keys) {
-      var oldKeys = keys.filter(function (k) { return k.indexOf('wzq-static-') === 0 && k !== CACHE; });
-      // 检查旧缓存里首页是否被 jsDelivr 的 text/plain 污染；只有确实被污染才自动刷新窗口。
-      var badCheck = Promise.all(oldKeys.map(function (k) {
-        return caches.open(k).then(function (c) { return c.match('./index.html'); }).then(function (r) {
-          if (!r) return '';
-          return (r.headers.get('content-type') || '').toLowerCase();
-        }).catch(function () { return ''; });
-      })).then(function (types) {
-        return types.some(function (t) { return t && t.indexOf('text/html') < 0; });
-      });
-      var ours = oldKeys.concat([CACHE]).sort().reverse();
-      var keep = {};
-      keep[CACHE] = true;
-      for (var i = 0; i < ours.length && Object.keys(keep).length < 3; i++) keep[ours[i]] = true;
-      return badCheck.then(function (poisoned) {
-        return Promise.all(keys.map(function (k) {
-          if (k.indexOf('wzq-static-') === 0 && !keep[k]) return caches.delete(k);
-        })).then(function () { return poisoned; });
-      });
-    }).then(function (poisoned) {
-      return self.clients.claim().then(function () {
+    self.clients.claim().then(function () {
+      warmPrecacheAsync();
+      return caches.keys().then(function (keys) {
+        var oldKeys = keys.filter(function (k) { return k.indexOf('wzq-static-') === 0 && k !== CACHE; });
+        var badCheck = Promise.all(oldKeys.map(function (k) {
+          return caches.open(k).then(function (c) { return c.match('./index.html'); }).then(function (r) {
+            if (!r) return '';
+            return (r.headers.get('content-type') || '').toLowerCase();
+          }).catch(function () { return ''; });
+        })).then(function (types) {
+          return types.some(function (t) { return t && t.indexOf('text/html') < 0; });
+        });
+        var ours = oldKeys.concat([CACHE]).sort().reverse();
+        var keep = {};
+        keep[CACHE] = true;
+        for (var i = 0; i < ours.length && Object.keys(keep).length < 3; i++) keep[ours[i]] = true;
+        return badCheck.then(function (poisoned) {
+          return Promise.all(keys.map(function (k) {
+            if (k.indexOf('wzq-static-') === 0 && !keep[k]) return caches.delete(k);
+          })).then(function () { return poisoned; });
+        });
+      }).then(function (poisoned) {
         if (!poisoned) return;
-        // 老版本 SW 曾把 jsDelivr 的 text/plain HTML 存进缓存，页面停在源码状态。
-        // 升级激活后自动把受控窗口刷新一次，立刻走新版 SW 的 HTML 纠偏逻辑恢复界面。
         return self.clients.matchAll({ type: 'window' }).then(function (list) {
           list.forEach(function (c) {
             try {
@@ -333,27 +334,51 @@ self.addEventListener('fetch', function (e) {
 
   if (url.origin !== self.location.origin) return;
 
+  // 业务主 Worker（insight-worker.js）：
+  // 必须经 SW respondWith 并补 CORP/COEP 头——Chrome 在 COEP require-corp 隔离页面下创建同源 Worker，
+  // 同样要求 Worker 脚本响应带 Cross-Origin-Resource-Policy（GitHub Pages 原生不发该头）。
+  if (/\/insight-worker\.js$/.test(url.pathname)) {
+    var ikey = staticCacheKey(url);
+    e.respondWith(caches.open(CACHE).then(function (c) {
+      return c.match(ikey).then(function (hit) {
+        if (hit) return withIsolation(hit, false);
+        // insight-worker.js 更新频繁：优先网络（带短镜像兜底），成功即缓存并补隔离头。
+        return fetchWithMirror(ikey.url, 6000).then(function (r) {
+          if (r && r.ok) {
+            var wrapped = withIsolation(r, false);
+            c.put(ikey, wrapped.clone()).catch(function () {});
+            return wrapped;
+          }
+          return withIsolation(r, false);
+        }).catch(function () { return Response.error(); });
+      });
+    }));
+    return;
+  }
+
   // 引擎目录：
-  //  - JS 内核/线程脚本（~50KB）缓存优先 + 镜像兜底，避免 pthread 子线程 importScripts 卡在原域；
-  //  - 其余 .data/.wasm 由 Worker 自行下载存 IndexedDB，不干预。
+  //  - JS 内核/线程脚本（~50KB）缓存优先 + 镜像兜底，pthread 子线程 importScripts / new Worker 直接加载；
+  //    所有命中与网络响应统一补 Cross-Origin-Resource-Policy 头，杜绝 COEP 拦截 pthread / 主 Worker；
+  //  - .wasm 补隔离头流式返回（worker 内从 IndexedDB 已校验缓存喂给引擎，通常不请求网络 wasm）；
+  //  - .data 由 Worker 自行分片下载存 IndexedDB，不干预。
   if (url.pathname.indexOf('/engine/') >= 0) {
     if (/\.js$/.test(url.pathname)) {
       var ekey = staticCacheKey(url);
       e.respondWith(caches.match(ekey).then(function (hit) {
-        if (hit) return hit;
-        return fetchWithMirror(ekey.url, 3500).then(function (r) {
+        if (hit) return withIsolation(hit, false);
+        return fetchWithMirror(ekey.url, 4500).then(function (r) {
           if (r && r.ok) {
-            var copy = r.clone();
+            var copy = withIsolation(r.clone(), false);
             caches.open(CACHE).then(function (c) { c.put(ekey, copy); }).catch(function () {});
           }
-          return r;
+          return withIsolation(r, false);
         }).catch(function () { return Response.error(); });
       }));
       return;
     }
-    if (req.destination === 'worker' || req.destination === 'sharedworker') {
-      e.respondWith(fetchTimeout(req.url, 8000, {}).then(function (r) { return withIsolation(r, false); })
-        .catch(function () { return Response.error(); }));
+    if (/\.wasm$/.test(url.pathname)) {
+      e.respondWith(fetch(req).then(function (r) { return withIsolation(r, false); }).catch(function () { return Response.error(); }));
+      return;
     }
     return;
   }

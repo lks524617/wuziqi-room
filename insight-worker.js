@@ -1,23 +1,23 @@
 /* 棋间 · 棋局洞察引擎线程
  * 基于开源 Rapfi WASM（Gomocup 协议），在 Web Worker 中逐手评估局面。
- * 使用多线程 pthread 版引擎（需站点提供 COOP/COEP + SharedArrayBuffer）。
+ * 使用 Rapfi 0.44.01 官方多线程 pthread 版引擎（需站点提供 COOP/COEP + SharedArrayBuffer）。
  * 与桌面复盘器相互独立：这里使用自己的消息协议与结果结构。
  *
  * 引擎来源（v291 起全部接入点统一替换）：
- *   Rapfi 0.44.1 WebAssembly 调试构建（single / multi simd128 + 统一 40MB NNUE 权重）
+ *   Rapfi 0.44.01 WebAssembly 构建（multi / single simd128 + 40MB NNUE 权重）
  *   由 Meter-Gomoku 网页版专门调试提供：
  *   https://github.com/xiaoxu4452/Meter-Gomoku/tree/main/calc/engine
  *   上游开源项目 Rapfi（作者 dhbloo，GPLv3）：https://github.com/dhbloo/rapfi
  */
 
-var QJ_WORKER_VERSION = 92; // v302: 默认候选范围回到本地 Meter 的 square3_line4(3)，支持 INFO DEEP_ANALYSIS
+var QJ_WORKER_VERSION = 95; // v310: C4(flipY_X) 坐标精确互换 + 32ms 串行命令泵 + thinking 空闲门控 + 8线程/256MB 最优参数
 
 // Emscripten pthread 子工作线程会以 name="em-pthread" 加载本脚本。
 // 此时只需加载引擎脚本，其末尾的 `isPthread && Rapfi()` 会自动接管线程，
 // 绝不能继续执行下面的控制逻辑（否则 self.onmessage 会覆盖引擎的消息处理器）。
 if (self.name === 'em-pthread') {
   // 子线程上下文不经过下方函数声明的初始化，必须内联构造 URL（含 sharecode）。
-  var _eu = new URL('./engine/rapfi-multi-464-simd128.js', self.location.href);
+  var _eu = new URL('./engine/rapfi-multi-044-simd128.js', self.location.href);
   var _sc = new URLSearchParams(self.location.search).get('sharecode');
   if (_sc) _eu.searchParams.set('sharecode', _sc);
   importScripts(_eu.href);
@@ -54,15 +54,19 @@ var currentRule = null;
 var currentSetupKey = '';
 var lastHashAllocKb = 0; // 引擎实际分配的哈希表大小（KiB），由输出回调实时捕获
 var lastWatchdogFired = false; // 本次搜索是否被看门狗 STOP 截断
+// 串行命令泵状态（v95）：所有引擎输入必须经此队列逐条间隔下发
+var cmdQueue = [];
+var cmdPumpTimer = 0;
+var lastCmdSentAt = 0, lastStopSentAt = 0;
+var CMD_GAP_MS = 32;
 
 // ===== 拆棋分析会话（#/analysis）=====
 // 与逐手 scan / 人机 ai 完全独立：分析是「无限搜索 + 实时推帧」，
 // 用户可随时摆子/停手。会话状态只在 analyze 命令下激活，其余命令不受影响。
-var anSession = null; // { token, mode, active, startedAt, lastEmit, movetimeMs }
-var AN_EMIT_MS = 220; // 实时推帧节流间隔
-// 单线程 Rapfi WASM 的 YXNBEST 会同步阻塞 worker 事件循环；无限分析拆成短段，
-// 每段结束后立刻让出事件循环处理落子/停止/新分析命令（旧值 8000ms 导致每下一手要等上好几秒）。
-var AN_CHUNK_MS = 300;
+var anSession = null; // { token, mode, msgMode, active, startedAt, lastEmit, movetimeMs }
+var AN_EMIT_MS = 200; // 实时推帧节流间隔（只推已提交完整轮）
+// 单线程 Rapfi WASM 的 YXNBEST 会同步阻塞 worker 事件循环；非隔离兜底按 1000ms 段长续算（保留 TT、减少重启损耗）。
+var AN_CHUNK_MS = 1000;
 var anHeartbeat = 0;  // 持续分析心跳定时器：即使引擎迭代慢也定期刷新 stats，让用户看到引擎在动
 // Rapfi 在 thinking 时只认 STOP，其它命令（包括 YXBOARD/YXNBEST）会被直接吞掉。
 // 参考 Meter 实现：每次开新搜索前先 STOP，等引擎吐出被中断搜索的坐标行证明空闲。
@@ -126,47 +130,49 @@ function assetUrlCandidates(file) {
 // 关键：pthread 子线程派生用的是引擎脚本闭包内的 _scriptName = self.location.href，
 // 外部赋值改不到。所以多线程必须走真实 Worker URL（带 sharecode），
 // 让 em-pthread 分支从真实 insight-worker.js 派生；Blob Worker 的 blob: 地址会失败。
+// 引擎内核：与本地 Meter Gomoku 同版本的上游 Rapfi 0.44.01 官方网页构建（-044-）。
+// 跨源隔离可用时使用 multi-044（支持 pthread 真多线程 + 后台协议线程非阻塞搜索），
+// 非隔离环境兜底 single-044（注意：multi 构建即使 THREAD_NUM=1 也能非阻塞连续搜索，
+// 但 SharedArrayBuffer 仅在跨源隔离下存在，非隔离时必须用 single 构建）。
 var ENGINE_MULTI = false;
-var ENGINE_SCRIPT = 'rapfi-single-464-simd128.js';
-var ASSET_VERSION = 'rapfi464-20261224-1';
+var ENGINE_SCRIPT = 'rapfi-single-044-simd128.js';
+var ASSET_VERSION = 'rapfi044-20261225-v308';
 var CHUNK_BYTES = 2 * 1024 * 1024;
 var ASSETS = null;
 function chooseEngine(multi) {
   var isolated = (typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated) &&
     (typeof SharedArrayBuffer !== 'undefined');
   ENGINE_MULTI = !!multi && !!isolated;
-  // 使用最新上游 Meter-Gomoku Rapfi 0.44.1 源码 + 本轮 WASM NNUE SIMD/多线程优化构建（-464-）。
-  // single / multi 共用同一份 40MB 权重（rapfi-464.data）。
-  // 权重在仓库里拆成 3 个 <20MB 的分段（jsDelivr 单文件上限 20MB），下载后拼回并做 SHA-256。
-  ENGINE_SCRIPT = ENGINE_MULTI ? 'rapfi-multi-464-simd128.js' : 'rapfi-single-464-simd128.js';
-  ASSET_VERSION = 'rapfi464-20261224-1';
-  var DATA_464 = {
-    file: 'rapfi-464.data',
-    size: 40264098,
+  ENGINE_SCRIPT = ENGINE_MULTI ? 'rapfi-multi-044-simd128.js' : 'rapfi-single-044-simd128.js';
+  ASSET_VERSION = 'rapfi044-20261225-v308';
+  // 本地 Meter Gomoku 同款 rapfi-044.data（无 value_readout_knots 参数覆盖；SHA-256 实测核验）。
+  var DATA_044 = {
+    file: 'rapfi-044.data',
+    size: 40264694,
     parts: [
-      { file: 'rapfi-464.data.p1', size: 13500000 },
-      { file: 'rapfi-464.data.p2', size: 13500000 },
-      { file: 'rapfi-464.data.p3', size: 13264098 }
+      { file: 'rapfi-044.data.p1', size: 13500000 },
+      { file: 'rapfi-044.data.p2', size: 13500000 },
+      { file: 'rapfi-044.data.p3', size: 13264694 }
     ],
-    sha256: 'dfa9f49a9dfdad94aea0f913089a21a85acbf36c63981704c16e6457ae6c72fe'
+    sha256: 'f40f4c110b5c678683e0eafbd60047ea73922cfc288409d707e558a6dff8a759'
   };
   ASSETS = ENGINE_MULTI ? {
-    data: DATA_464,
+    data: DATA_044,
     wasm: {
-      file: 'rapfi-multi-464-simd128.wasm',
-      size: 1179123,
-      sha256: '0c95d4c708ab4274fbf2adce1e4989ebf9ed066c4c6d333763dca4340bb9a495'
+      file: 'rapfi-multi-044-simd128.wasm',
+      size: 1228469,
+      sha256: 'b0be2080d83b144686e01d0e6c4065a8debb1d76f3d158348d1435fdcf83740a'
     }
   } : {
-    data: DATA_464,
+    data: DATA_044,
     wasm: {
-      file: 'rapfi-single-464-simd128.wasm',
-      size: 1195515,
-      sha256: '972ee5d2fb3d83978763744d3984c9d9c56663ebc72b4a7a0d7825f45f34f4c3'
+      file: 'rapfi-single-044-simd128.wasm',
+      size: 1198861,
+      sha256: '1aa6a4e095785a289fdb071a8c8a0abc96476856ae69dddba9575f3a49fef689'
     }
   };
 }
-chooseEngine(false); // 默认单线程；boot 消息到达时按用户设置覆盖
+chooseEngine(false); // 默认单线程；boot 消息到达时按跨源隔离结果覆盖
 
 function openAssetDb() {
   return new Promise(function (resolve, reject) {
@@ -567,8 +573,10 @@ function normalizeOptions(raw) {
     // 多线程 pthread 版：按调用端（拆棋 / 洞察设备自检）传入的线程数，上限 16。
     // 单线程引擎仍固定 1，避免给 single build 下发 pthread 参数。
     // 旧实现这里硬编码 threads:1，导致界面设多少线程引擎都只跑 1 线程（速度只有几十 K nps）。
-    threads: ENGINE_MULTI ? clampInt(raw.threads, 1, 16, 1) : 1,
-    hashMb: clampInt(raw.hashMb, 128, 1792, 512),
+    // 实测 i5-12400(6P/12T) 上 threads=8 + hashMb=256（与官方 Meter 网页版默认完全一致）收敛最深最稳：
+    // P13 10s 达 d22 J6 54.7%/d22、12s 达 d23 稳定不回跳；512MB 哈希/超 8 线程反而增加 TT 争用拖慢加深。
+    threads: ENGINE_MULTI ? clampInt(raw.threads, 1, 16, Math.min(8, Math.max(1, Number(navigator.hardwareConcurrency) || 8))) : 1,
+    hashMb: clampInt(raw.hashMb, 128, 1536, 256),
     // 评级档只走 nodes，绝不下发有效的 TIMEOUT_TURN；其它档按节点/时间先到为准。
     cutoff: cutoff,
     nodesCap: clampInt(raw.nodesCap, 0, 200000000, 0),
@@ -591,69 +599,265 @@ function setupKey(ruleId, opts) {
     opts.nodesCap, opts.movetimeMs, opts.ttClear, opts.strength, opts.deepAnalysis].join('|');
 }
 
-function cmd(s) { if (engine) engine.sendCommand(s); }
+// 串行命令泵（v95 核心修复）：
+// 1) multi-044 WASM 胶水层 Module.sendCommand 每次 push 一行并 loop_ready++，而 std::cin 会把
+//    stdin_queue 里所有行一次性预读进内部缓冲——同一 JS tick 无间隔连发多条命令时，最后一条命令
+//    会滞留在 std::cin 缓冲里而 loop_ready 已归零，协议线程永久休眠（实测 YXNBEST 滞留 10~12 秒
+//    直到外部再发 STOP 才突然唤醒，引发后续 YXBOARD 在 thinking 下被吞）。逐条间隔 CMD_GAP_MS(32ms)
+//    下发已在 WASM 实测 100% 杜绝命令滞留。
+// 2) 引擎 thinking 时 runProtocol 直接丢弃除 STOP 以外的所有命令（含 INFO RULE / THREAD_NUM /
+//    YXBLOCKRESET / YXBOARD / YXNBEST），所以非 STOP 命令一律等 engineBusy=false（裸坐标回调确认空闲）
+//    后再发出；若引擎仍在思考而队列积压新指令，泵自动先补发 STOP 把引擎收回空闲态。
+function pumpSchedule(delayMs) {
+  if (cmdPumpTimer) return;
+  cmdPumpTimer = setTimeout(function () {
+    cmdPumpTimer = 0;
+    pumpStep();
+  }, Math.max(0, delayMs || 0));
+}
+
+function pumpStep() {
+  if (!engine || !booted) { cmdQueue.length = 0; return; }
+  if (!cmdQueue.length) return;
+  var now = Date.now();
+  var wait = CMD_GAP_MS - (now - lastCmdSentAt);
+  if (wait > 0) { pumpSchedule(wait); return; }
+  var head = cmdQueue[0];
+  var isStop = /^STOP\b/.test(head);
+  if (engineBusy && !isStop) {
+    if (now - lastStopSentAt > 350) {
+      lastCmdSentAt = now; lastStopSentAt = now;
+      try { engine.sendCommand('STOP'); } catch (e) {}
+      pumpSchedule(CMD_GAP_MS);
+    } else {
+      pumpSchedule(100);
+    }
+    return;
+  }
+  cmdQueue.shift();
+  now = Date.now();
+  lastCmdSentAt = now;
+  if (isStop) lastStopSentAt = now;
+  if (/^(YXNBEST|YXSEARCHDEFEND|YXBALANCEONE|YXBALANCETWO|BEGIN|BOARD|TURN|YXTURN)\b/.test(head)) engineBusy = true;
+  try {
+    engine.sendCommand(head);
+  } catch (e) {
+    if (/^(YXNBEST|YXSEARCHDEFEND|YXBALANCEONE|YXBALANCETWO)\b/.test(head)) engineBusy = false;
+  }
+  // 单线程 build 的 sendCommand 会同步阻塞到本段搜索结束（onReceiveStdout 已同步把 engineBusy 归 false），
+  // 因此无论单/多线程都在 sendCommand 返回后再排下一次泵，绝不并发重叠。
+  pumpSchedule(CMD_GAP_MS);
+}
+
+function cmd(s) {
+  if (!engine) return;
+  var t = String(s || '');
+  if (!t) return;
+  if (/^STOP\b/.test(t) && cmdQueue.length && /^STOP\b/.test(cmdQueue[cmdQueue.length - 1])) return;
+  cmdQueue.push(t);
+  pumpSchedule(0);
+}
 // applySetup 改过此项后必须记住，否则扫描临时切到 CAUTION_FACTOR 3 后，
 // 下一次普通分析会继承 3（候选范围变窄），或反之扫描继承 5（候选暴涨）。
 var currentCaution = 3;
 var currentDeep = 0;
+var currentHashMb = 0, currentThreads = 0, currentMaxDepth = -1, currentMaxNode = -1;
+var currentStrength = -1, currentPondering = -1, currentUseDb = -1;
+var currentTimeoutTurn = -1, currentTimeLeft = -1, currentTimeoutMatch = -1;
 
-// Rapfi 真正的强度开关：满强度、alphabeta、不限节点、全盘候选、关闭后台思考/数据库。
-// HASH_SIZE 单位为 KiB；THREAD_NUM 为 pthread 多线程版的实际搜索线程数。
+// YXBOARD C4 精确编码（站点 config.toml 为 coord_conversion_mode="flipY_X"，已在 WASM 上非对称坐标实测验证）：
+// - 站点 {x=列号 A=0..O=14, y=距顶行号(0=第15行)}，与引擎内部 Pos(col,rank0) 映射要求输入 token 为 (y, x, flag)，
+//   即第一个数是 m.y（距顶行号），第二个数是 m.x（列号）；实测非对角唯一胜 C11(x=2,y=4) 输入 '4,2'、引擎回 '4,2'；
+// - 输出坐标对同样按 (p,q) = (y, x) 还原为站点 {x: q, y: p}（两个数交换！），例：裸输出 '4,2' -> {x:2,y:4}='C11'，
+//   FORBID '0806' -> {x:06, y:08}={x:6,y:8}='G7'（非对角禁手实测一致）；
+// - flag 1=SELF(黑)、2=OPPO(白)（首 flag 为 1 时引擎设定 selfColor=BLACK）；
+// - 首子为白时前置 '-1,-1,1'（黑方 PASS，使后续 flag=2 被识别为白子）；行尾必须带 ' DONE'。
+function buildYxboard(moves) {
+  moves = moves || [];
+  var parts = [];
+  if (moves.length > 0 && Number(moves[0].color) === 2) parts.push('-1,-1,1');
+  for (var j = 0; j < moves.length; j++) {
+    var m = moves[j];
+    var fl = Number(m.color) === 2 ? 2 : (Number(m.color) === 1 ? 1 : (j % 2 === 0 ? 1 : 2));
+    parts.push((m.y | 0) + ',' + (m.x | 0) + ',' + fl);
+  }
+  return 'YXBOARD' + (parts.length ? ' ' + parts.join(' ') : '') + ' DONE';
+}
+
+function setRule(ruleId) {
+  var rid = Number(ruleId);
+  var engineRule = rid === 4 ? 4 : (rid === 2 ? 2 : (rid === 1 ? 1 : (rid === 5 ? 5 : (rid === 6 ? 6 : 0))));
+  if (currentRule !== engineRule) {
+    currentRule = engineRule;
+    cmd('INFO RULE ' + engineRule);
+    currentCaution = 0; // 切换规则可能重置候选范围/内部局面参数，下一行 diff 补发
+  }
+  if (currentDeep !== 2) { currentDeep = 2; cmd('INFO SHOW_DETAIL 2'); }
+}
+
+// 只在配置真正变化时下发 THREAD_NUM / HASH_SIZE / CAUTION_FACTOR：
+// 避免每步重发 HASH_SIZE 重分配哈希表（清 TT、卡内存）和 CAUTION_FACTOR 触发内部重建。
+function applyConfig(opts) {
+  opts = opts || {};
+  var wantT = ENGINE_MULTI ? clampInt(opts.threads, 1, 16, Math.min(8, Math.max(1, Number(navigator.hardwareConcurrency) || 8))) : 1;
+  if (wantT !== currentThreads) { currentThreads = wantT; cmd('INFO THREAD_NUM ' + wantT); }
+  var wantH = clampInt(opts.hashMb, 128, 1536, 256);
+  if (wantH !== currentHashMb) { currentHashMb = wantH; lastHashAllocKb = 0; cmd('INFO HASH_SIZE ' + (wantH * 1024)); }
+  var wantC = Number(opts.caution) === 5 ? 5 : 3;
+  if (wantC !== currentCaution) { currentCaution = wantC; cmd('INFO CAUTION_FACTOR ' + wantC); }
+}
+
+// 满强度搜索参数（本地 Meter 同口径）：MAX_DEPTH 99、MAX_NODE 0（分析不限节点）、STRENGTH 100、
+// PONDERING 0、USEDATABASE 0。绝不发送 INFO SEARCH_TYPE（C++ 源码会 Engine.clear(true) 清空 TT）、
+// 绝不发送 INFO DEEP_ANALYSIS（044 内核不支持该参数，会刷 Unknown Info Parameter）。
+function applyStrength(opts) {
+  opts = opts || {};
+  var md = clampInt(opts.maxDepth, 1, 200, 99);
+  if (md !== currentMaxDepth) { currentMaxDepth = md; cmd('INFO MAX_DEPTH ' + md); }
+  var mn = opts.nodesCap != null ? clampInt(opts.nodesCap, 0, 200000000, 0) : 0;
+  if (mn !== currentMaxNode) { currentMaxNode = mn; cmd('INFO MAX_NODE ' + mn); }
+  var st = clampInt(opts.strength, 0, 100, 100);
+  if (st !== currentStrength) { currentStrength = st; cmd('INFO STRENGTH ' + st); }
+  if (currentPondering !== 0) { currentPondering = 0; cmd('INFO PONDERING 0'); }
+  if (currentUseDb !== 0) { currentUseDb = 0; cmd('INFO USEDATABASE 0'); }
+}
+
+// 时间截止：movetimeMs <= 0 视为连续分析（TIMEOUT_TURN 1 小时），单段靠 STOP 握手收尾；
+// movetimeMs > 0 由引擎按 TIMEOUT_TURN 截止。TIME_LEFT 固定给大值，防止全局剩余时间提前收手。
+function applyTimeControl(movetimeMs) {
+  var turn = Number(movetimeMs) > 0 ? Math.round(Number(movetimeMs)) : 3600000;
+  if (turn !== currentTimeoutTurn) { currentTimeoutTurn = turn; cmd('INFO TIMEOUT_TURN ' + turn); }
+  if (currentTimeLeft !== 6000000) { currentTimeLeft = 6000000; cmd('INFO TIME_LEFT 6000000'); }
+  if (currentTimeoutMatch !== 6000000) { currentTimeoutMatch = 6000000; cmd('INFO TIMEOUT_MATCH 6000000'); }
+}
+
 function applySetup(ruleId, rawOptions, forceReset) {
   if (!engine) return null;
   var opts = normalizeOptions(rawOptions);
-  var key = setupKey(ruleId, opts);
-  // 同一局内配置不变时不重发 HASH_SIZE / START：START 会清空置换表，
-  // 复盘·最强与人机档都依赖相邻局面的 TT 复用换 1–2 层深度。
-  // 规则/档位变化、或主线程标记新局时才强制重置。
-  if (key === currentSetupKey && !forceReset) return opts;
-
-  var rid = Number(ruleId);
-  var engineRule = rid === 4 ? 4 : (rid === 1 ? 1 : 0);
-  currentRule = engineRule;
-  cmd('INFO RULE ' + engineRule);
-  cmd('INFO SHOW_DETAIL 2');
-  cmd('INFO SEARCH_TYPE alphabeta');
-  cmd('INFO STRENGTH ' + opts.strength);
-  cmd('INFO MAX_DEPTH 99');
-  cmd('INFO PONDERING 0');
-  cmd('INFO USEDATABASE 0');
-  cmd('INFO CAUTION_FACTOR ' + opts.caution);
-  currentCaution = opts.caution;
-  cmd('INFO DEEP_ANALYSIS ' + (opts.deepAnalysis ? 1 : 0));
-  currentDeep = opts.deepAnalysis ? 1 : 0;
-  cmd('INFO MAX_NODE ' + opts.nodesCap);
-  // 纯节点档把时间上限放到 1 小时，实际截止完全由 MAX_NODE 决定；
-  // 时间档在 applyLimits() 里按每手 movetime 覆盖。
-  cmd('INFO TIMEOUT_TURN 3600000');
-  cmd('INFO TIME_LEFT 2147483647');
-  cmd('INFO HASH_SIZE ' + (opts.hashMb * 1024));
-  cmd('INFO THREAD_NUM ' + opts.threads);
-  cmd('INFO SHOW_DETAIL 2');
-  cmd('START 15');
-  if (opts.ttClear === 'move') cmd('YXHASHCLEAR');
-  lastHashAllocKb = 0;
-  currentSetupKey = key;
+  setRule(ruleId);
+  applyConfig(opts);
+  applyStrength(opts);
+  applyTimeControl(opts.cutoff !== 'nodes' && opts.movetimeMs > 0 ? opts.movetimeMs : 0);
+  if (forceReset || opts.ttClear === 'move') cmd('YXHASHCLEAR');
+  currentSetupKey = setupKey(ruleId, opts);
   return opts;
 }
 
-// 每手截止条件。纯节点档不在这里下发时间，只依赖 MAX_NODE；
-// 混合档同时下发 MAX_NODE 与 TIMEOUT_TURN，先到者为准。
 function applyLimits(opts) {
-  cmd('INFO MAX_NODE ' + opts.nodesCap);
-  if (opts.cutoff !== 'nodes' && opts.movetimeMs > 0) {
-    // 照抄 Meter Gomoku 复盘器：TIME_LEFT 给一个远超单手预算的极大值，
-    // 让 Rapfi 的 timectl 不去按"全局剩余时间"拆分/提前收手，
-    // 每手的实际截止完全由 TIMEOUT_TURN 决定。
-    // 旧实现下发 TIME_LEFT=预算*4（如 10 秒档只给 40 秒全局），引擎据此在
-    // 预算到达前提前结束（advanced_stop_ratio=0.9），用户设的秒数因此"无效"。
-    // 探针实测：同样 TIMEOUT_TURN=1000，TIME_LEFT=6000000 比 *4 多跑 40% 时间、深 4 层。
-    cmd('INFO TIMEOUT_TURN ' + Math.round(opts.movetimeMs));
-    cmd('INFO TIME_LEFT 6000000');
-  } else {
-    cmd('INFO TIMEOUT_TURN 3600000');
-    cmd('INFO TIME_LEFT 2147483647');
+  opts = opts || {};
+  applyStrength(opts);
+  applyTimeControl(opts.cutoff !== 'nodes' && opts.movetimeMs > 0 ? opts.movetimeMs : 0);
+}
+
+/* ===== 官方 Meter calc worker 同款整轮提交解析（pend / commitRound / sortPvs） =====
+ * 只把「完整一轮所有 MultiPV 都收到 INFO PV DONE」的结果提交到 rPvs；
+ * 新轮 PV0 单独到达时只进 pend，绝不与上一轮 PV1..Pn 拼成半轮假帧推给 UI。
+ * 所有 PV 使用互不改写的独立对象，提交后的 rPvs 在下一轮结束前保持不变。
+ */
+var rPvs = [], rPend = [], rPendNumPv = 0, rPvIdx = -1, rCur = null;
+var rGlob = { speed: 0, totaltime: 0, totalnodes: 0 };
+var rLastBare = [], rSawPv = false;
+
+function resetRoundParser() {
+  rPvs = []; rPend = []; rPendNumPv = 0; rPvIdx = -1; rCur = null;
+  rGlob = { speed: 0, totaltime: 0, totalnodes: 0 };
+  rLastBare = []; rSawPv = false;
+}
+
+function rEvalNum(v) {
+  if (v == null || v === '') return null;
+  var s = String(v).trim(), sign = 1;
+  if (s[0] === '-') { sign = -1; s = s.slice(1); } else if (s[0] === '+') { s = s.slice(1); }
+  if (/^M/i.test(s)) return sign * (9900 + (parseInt(s.slice(1), 10) || 0));
+  var n = parseFloat(s);
+  return Number.isFinite(n) ? sign * n : null;
+}
+
+function rSortPvs(list, upto) {
+  var held = [];
+  for (var i = 0; i <= upto && i < list.length; i++) if (list[i] && list[i].pv && list[i].pv.length) held.push(list[i]);
+  held.sort(function (a, b) {
+    var va = rEvalNum(a.eval), vb = rEvalNum(b.eval);
+    if (va == null && vb == null) return 0;
+    if (va == null) return 1;
+    if (vb == null) return -1;
+    return vb - va;
+  });
+  var j = 0;
+  for (var k = 0; k <= upto && k < list.length; k++) if (list[k] && list[k].pv && list[k].pv.length) list[k] = held[j++];
+}
+
+var rLastCommitAt = 0;
+function rCommitRound() {
+  rPvIdx = -1; rCur = null;
+  var n = rPendNumPv > 0 ? rPendNumPv : rPend.length;
+  var out = [];
+  for (var i = 0; i < rPend.length && i < n; i++) {
+    var p = rPend[i];
+    if (p && p.pv && p.pv.length) out.push(p);
   }
+  if (!out.length) return false;
+  rPvs = out;
+  rLastCommitAt = Date.now();
+  rPend = []; rPendNumPv = 0;
+  return true;
+}
+
+function roundFeed(raw) {
+  var line = String(raw || '').replace(/\r/g, '').trim();
+  var res = { isBare: false, committed: false };
+  if (!line) return res;
+  if (line === 'INFO PV DONE') {
+    var doneIdx = rPvIdx;
+    if (doneIdx >= 0 && rCur) { rPend[doneIdx] = rCur; rSortPvs(rPend, doneIdx); }
+    rCur = null; rPvIdx = -1;
+    if (doneIdx >= 0 && rPendNumPv > 0 && doneIdx + 1 >= rPendNumPv) {
+      res.committed = rCommitRound();
+    }
+    return res;
+  }
+  if (line.indexOf('INFO PV ') === 0) {
+    var idx = +line.slice(8);
+    if (!Number.isFinite(idx) || idx < 0) return res;
+    if (idx === 0) { rPend = []; rPendNumPv = 0; }
+    rPvIdx = idx;
+    rCur = { win: null, eval: '', depth: 0, seldepth: 0, nodes: 0, nps: 0, pv: [] };
+    rPend[idx] = rCur;
+    rSawPv = true;
+    return res;
+  }
+  if (line.indexOf('INFO ') === 0) {
+    var sp = line.indexOf(' '), sp2 = line.indexOf(' ', sp + 1);
+    var key = line.slice(sp + 1, sp2 > 0 ? sp2 : undefined);
+    var val = sp2 > 0 ? line.slice(sp2 + 1).trim() : '';
+    if (key === 'TOTALTIME') rGlob.totaltime = +val || 0;
+    else if (key === 'TOTALNODES') rGlob.totalnodes = +val || 0;
+    else if (key === 'SPEED') rGlob.speed = +val || 0;
+    else if (key === 'NUMPV') {
+      var npv = +val;
+      if (Number.isFinite(npv) && npv >= 0) { rPendNumPv = npv; if (rPend.length > npv) rPend.length = npv; }
+    }
+    var p = rCur;
+    if (!p) return res;
+    if (key === 'DEPTH') p.depth = +val || 0;
+    else if (key === 'SELDEPTH') p.seldepth = +val || 0;
+    else if (key === 'EVAL') p.eval = val;
+    else if (key === 'WINRATE') { var w = parseFloat(val); p.win = Number.isFinite(w) ? (w > 1.0001 ? w / 100 : w) : null; }
+    else if (key === 'SPEED') p.nps = +val || 0;
+    else if (key === 'NODES') p.nodes = +val || 0;
+    else if (key === 'BESTLINE') {
+      var pv = [], re = /(\d{1,2}),(\d{1,2})/g, mm;
+      while ((mm = re.exec(val)) !== null) pv.push({ x: +mm[2], y: +mm[1] }); // C4: (p,q)=(y,x) -> {x:q,y:p}
+      p.pv = pv;
+    }
+    return res;
+  }
+  if (/^-?\d{1,2},-?\d{1,2}(?:\s+-?\d{1,2},-?\d{1,2})*$/.test(line)) {
+    var pts = line.split(/\s+/).map(function (s) { var a = s.split(','); return { x: +a[1], y: +a[0] }; }) // C4 swap
+      .filter(function (q) { return q.x >= 0 && q.x < 15 && q.y >= 0 && q.y < 15; });
+    if (pts.length) { rLastBare = pts; res.isBare = true; res.pts = pts; res.committed = rCommitRound(); }
+  }
+  return res;
 }
 
 // 引擎内核脚本只有 ~50KB，但 GitHub Pages 原域在国内经常 10~30 秒无响应甚至 503；
@@ -682,7 +886,7 @@ function engineScriptCandidates() {
 // 引擎内核 JS（~50KB）本机缓存：之前每次打开都 fetch(cache:'no-store') 走网络/镜像，
 // 实测暖启动仍要 2 秒多；按引擎文件名存进同一个 IndexedDB，下次毫秒级读取。
 // 引擎文件有更新时同步递增 ENGINE_SCRIPT_CACHE_VER（清理旧缓存由覆盖同名键完成）。
-var ENGINE_SCRIPT_CACHE_VER = '20261225-rapfi464-v302';
+var ENGINE_SCRIPT_CACHE_VER = '20261225-rapfi044-v308';
 function engineScriptCacheKey() { return '__engine_script__|' + ENGINE_SCRIPT; }
 function loadCachedEngineScript() {
   return dbGet('files', engineScriptCacheKey()).then(function (rec) {
@@ -757,9 +961,39 @@ function loadEngineScript() {
   });
 }
 
-// 引擎初始化预热：START/哈希表/NNUE 权重加载和线程池首次创建都发生在第一轮搜索里，
-// 旧实现 booted 后第一次分析还要白等 ~2 秒。boot 阶段先跑一轮极短搜索（64 节点），
-// 确保内核真正热起来再通知主线程 booted；配合进入拆棋页后的静默预热，点击即出结果。
+// 引擎初始化预热：提前完成线程池派生、NNUE 权重装载与首轮图搜索内存分配，
+// 让 booted 通知发出后用户第一次点「计算分析」就能直接满速出帧。
+// 与本地 Meter 原生 config.toml 完全对齐：本地 config.toml 特意移除了 value_readout_knots。
+// Meter 作者实测注释：knots 会把 classical value 放大、缩小 NNUE 切换余量，使更多节点回退到较弱的古典评估；
+// 去掉 knots 后连珠规则对战 Rapfi-YixinBoard 胜率由 0.438 提升到 0.667（总分 0.514 -> 0.625）。
+// 实现：rapfi-044.data 的虚拟文件系统里 /config.toml 位于包偏移 start=0,end=1781（共 1781 字节）。
+// 这里仅复制一份喂给预加载的 ArrayBuffer 内存副本，把 4 行 value_readout_knots* 首字符 'v' 替换为 '#' 注释，
+// 字节长度严格不变（不挪动后续任何权重文件的 start/end 偏移），不修改 IndexedDB / 网络原始包，也不触发重下。
+// 注意：getPreloadedPackage 返回的必须是 ArrayBuffer（胶水校验 constructor.name === 'ArrayBuffer'）。
+function patchDataConfigNoKnots(srcBuf) {
+  try {
+    if (!srcBuf || typeof srcBuf.byteLength !== 'number' || srcBuf.byteLength < 1781) return srcBuf;
+    var buf = (srcBuf instanceof ArrayBuffer) ? srcBuf.slice(0) : new Uint8Array(srcBuf).slice().buffer;
+    var u8 = new Uint8Array(buf);
+    var hdr = '';
+    for (var i = 0; i < 1781; i++) hdr += String.fromCharCode(u8[i]);
+    if (hdr.indexOf('[requirement]') < 0 || hdr.indexOf('[model]') < 0 || hdr.indexOf('value_readout_knots') < 0) return srcBuf;
+    var nl = hdr.indexOf('\r\n') >= 0 ? '\r\n' : '\n';
+    var lines = hdr.split(nl);
+    var replaced = 0;
+    for (var k = 0; k < lines.length; k++) {
+      if (lines[k].indexOf('value_readout_knots') === 0) { lines[k] = '#' + lines[k].slice(1); replaced++; }
+    }
+    if (replaced !== 4) return srcBuf;
+    var out = lines.join(nl);
+    if (out.length !== 1781) return srcBuf;
+    for (var j = 0; j < 1781; j++) u8[j] = out.charCodeAt(j);
+    return buf;
+  } catch (e) {
+    return srcBuf;
+  }
+}
+
 var bootWarmPending = false, bootWarmFinish = null, bootWarmTimer = 0;
 function warmupEngine() {
   return new Promise(function (resolve) {
@@ -769,18 +1003,27 @@ function warmupEngine() {
       if (done) return; done = true;
       bootWarmPending = false; bootWarmFinish = null;
       clearTimeout(bootWarmTimer); bootWarmTimer = 0;
-      resolve();
+      try {
+        if (ENGINE_MULTI && engineBusy) cmd('STOP');
+      } catch (e) {}
+      setTimeout(function () {
+        try { cmd('INFO MAX_NODE 0'); cmd('YXBLOCKRESET'); } catch (e) {}
+        clearLines();
+        resetRoundParser();
+        engineBusy = false;
+        resolve();
+      }, 80);
     }
     bootWarmPending = true;
     bootWarmFinish = finish;
     clearLines();
-    bootWarmTimer = setTimeout(finish, 4000);
+    resetRoundParser();
+    bootWarmTimer = setTimeout(finish, 3500);
     try {
-      cmd('YXBLOCKRESET');
-      cmd('YXBOARD DONE');
       cmd('INFO MAX_NODE 64');
       cmd('INFO TIMEOUT_TURN 3600000');
-      cmd('INFO TIME_LEFT 2147483647');
+      cmd('YXBLOCKRESET');
+      cmd('YXBOARD DONE');
       cmd('YXNBEST 1');
     } catch (e) { finish(); }
   });
@@ -789,95 +1032,75 @@ function warmupEngine() {
 async function boot(bootOpts) {
   if (booted || bootFail) return;
   bootOpts = bootOpts || {};
-  // 按主线程传入的设备自检结果选择引擎：multi 需要跨源隔离，否则强制 single。
   chooseEngine(!!bootOpts.multi);
+  // 1) 优先从真实同源 URL importScripts 引擎脚本：脚本内 scriptDirectory 正确、pthread 子线程可继承加载；
+  //    失败（例如极端网络抖动）再退回多镜像 fetch + eval 兜底。mainScriptUrlOrBlob 始终传同源真实 JS URL。
+  var engineJsHttpUrl = assetUrl(ENGINE_SCRIPT);
+  var loadedByImport = false;
   try {
-    await loadEngineScript();
-  } catch (e) {
-    bootFail = true;
-    self.postMessage({ evt: 'bootfail', message: '引擎脚本加载失败：' + (e && e.message || e) });
-    return;
+    self.postMessage({ evt: 'boot-status', message: '正在加载 Rapfi 0.44.01 引擎内核…' });
+    importScripts(engineJsHttpUrl);
+    loadedByImport = (typeof self.Rapfi === 'function');
+  } catch (eImp) { loadedByImport = false; }
+  if (!loadedByImport) {
+    try {
+      await loadEngineScript();
+    } catch (e) {
+      bootFail = true;
+      self.postMessage({ evt: 'bootfail', message: '引擎脚本加载失败：' + (e && e.message || e) });
+      return;
+    }
   }
-  var dataBuf = null, wasmBuf = null;
+  // 2) 权重与 wasm：优先 IndexedDB 缓存，缺失时多镜像下载 + SHA-256 校验（沿用进度事件供主界面进度条与超时看门狗使用）。
+  var dataBuf = null;
   try {
     var assets = await Promise.all([ensureAsset('data'), ensureAsset('wasm')]);
-    dataBuf = assets[0]; wasmBuf = assets[1];
-    if (!wasmBuf || !WebAssembly.validate(wasmBuf)) {
-      // 本机缓存的 wasm 损坏（极少见）：清掉缓存重新下载一次。
+    dataBuf = assets[0];
+    var wasmCheckBuf = assets[1];
+    if (!wasmCheckBuf || !WebAssembly.validate(wasmCheckBuf)) {
       await dbDelete('files', ASSETS.wasm.file).catch(function () {});
-      wasmBuf = await ensureAsset('wasm');
-      if (!wasmBuf || !WebAssembly.validate(wasmBuf)) throw new Error('WASM 文件校验失败');
+      wasmCheckBuf = await ensureAsset('wasm');
+      if (!wasmCheckBuf || !WebAssembly.validate(wasmCheckBuf)) throw new Error('WASM 文件校验失败');
     }
   } catch (e) {
     bootFail = true;
     self.postMessage({ evt: 'bootfail', message: '引擎资产下载失败：' + (e && e.message || e) });
     return;
   }
+  dataBuf = patchDataConfigNoKnots(dataBuf);
   self.Rapfi({
     arguments: [],
-    // 044 版 Emscripten 运行时不再自动回退 self.location.href 作为 pthread 主脚本地址；
-    // 本线程由 Blob 引导脚本 eval 起来，必须显式告知 pthread 子线程加载同一个引导脚本
-    // （引导脚本里的 em-pthread 分支会 importScripts 044 multi 内核）。
-    mainScriptUrlOrBlob: self.location.href,
+    // pthread 子线程脚本地址：必须是真实 HTTP(S) 同源引擎 JS URL，绝不能是 insight-worker.js 或 Blob URL。
+    mainScriptUrlOrBlob: engineJsHttpUrl,
     locateFile: function (p) {
-      // 044 版脚本内部仍写着旧的默认资源名（rapfi-*-simd128.wasm/.data）；
-      // 这里统一映射到本机缓存的 044 资产名，避免请求到仓库里遗留的旧版文件。
       var s = String(p || '');
       if (/\.wasm(\?|$)/.test(s)) return assetUrl(ASSETS.wasm.file);
       if (/\.data(\?|$)/.test(s)) return assetUrl(ASSETS.data.file);
       return assetUrl(s);
     },
-    // ★ 关键提速：Rapfi 这版 Emscripten 构建不读取 wasmBinary，仍会自己 fetch 一次
-    // rapfi-*-044-simd128.wasm（~1.2MB，GitHub Pages 在国内常要几秒到几十秒，正是
-    // 「已从本机读取缓存（NNUE 权重），正在启动引擎…」久等的元凶）。这里用官方支持的
-    // instantiateWasm 钩子直接把本机 IndexedDB 里已校验的 wasmBuf 交给 WebAssembly，
-    // 暖启动完全不发 wasm 网络请求。
-    instantiateWasm: function (imports, successCallback) {
-      var fail = function (err) {
-        try { self.postMessage({ evt: 'workerfault', token: 0, message: 'WASM 初始化失败：' + ((err && err.message) || err) }); } catch (e) {}
-      };
-      try {
-        WebAssembly.instantiate(wasmBuf, imports).then(function (out) {
-          try { successCallback(out.instance, out.module); } catch (e) { fail(e); }
-        }, fail);
-      } catch (e) { fail(e); }
-      return {};
-    },
-    // data 走 getPreloadedPackage：把设备上缓存的完整权重直接交给引擎。
+    // 直接以本机已校验的权重 ArrayBuffer 喂给 Emscripten 预加载包，权重只加载一次（所有 pthread 共享线性内存）。
     getPreloadedPackage: function (name, size) {
-      // locateFile 会给文件名追加 ?sharecode=...，这里必须忽略查询串再判断，
-      // 否则本机缓存的 10MB 权重被丢弃，引擎改从 Pages 慢速重下（表现为卡在启动）。
       return /\.data(\?|$)/.test(String(name || '')) ? dataBuf : null;
     },
-    // data/wasm 都来自本机缓存；pthread 子线程由引擎脚本自己派生。
-    wasmBinary: new Uint8Array(wasmBuf).buffer,
     onReceiveStdout: function (line) {
-      lines.push(line);
-      // 扫描（YXSEARCHDEFEND）每轮输出 60+ 条 PV、每秒上万行，必须能装下完整一轮；
-      // 平时 400 行足够。批量裁剪避免每行 splice 移位拖慢引擎输出线程。
-      var _lim = scanJob ? 6000 : 400;
+      var s = String(line == null ? '' : line).replace(/\r/g, '');
+      lines.push(s);
+      var _lim = (scanJob || bizInflight > 0) ? 12000 : 3000;
       if (lines.length > _lim * 1.5) lines.splice(0, lines.length - _lim);
-      // 捕获引擎实际分配的 TT 大小；分配失败时引擎会打印 "Allocated X KB" 的回退值。
-      var am = /Allocated (\d+) KB for transposition table/.exec(line);
+      var am = /Allocated (\d+) KB for transposition table/.exec(s);
       if (am) lastHashAllocKb = parseInt(am[1], 10);
-      var _trimLine = String(line).trim();
-      var _isCoord = /^\d{1,2},\d{1,2}$/.test(_trimLine);
-      var _isScanCoord = /^\d{1,2},\d{1,2}(?:\s+\d{1,2},\d{1,2})*$/.test(_trimLine);
-      // 拆棋分析：一轮 PV 输出完成时推一帧给主线程（含完整变化图）。
-      if (anSession && anSession.active && line.indexOf('INFO PV DONE') === 0) anEmitFrame(false);
-      // 空棋盘/定式局面：引擎直接吐坐标后结束，根本没有 PV DONE。
-      // 旧实现只盯 PV DONE，一帧都不推 → 界面永远 50%、候选空白，
-      // 表现为「点了计算分析引擎根本不动」。坐标行必须同样触发兜底帧。
-      if (anSession && anSession.active && _isCoord) anEmitFrame(!anSession.infinite, true);
-      // 扫描：引擎吐最终坐标行即本次 YXSEARCHDEFEND 结束（单线程超时/多线程 STOP 后），
-      // 延后一拍收尾，避免在引擎同步回调内重入解析与 postMessage。
-      if (scanJob && !scanJob.done && (_isScanCoord || _isCoord)) {
-        scanOnCoord(scanJob.token);
+      var rEv = roundFeed(s);
+      if (rEv.isBare) {
+        engineBusy = false;
+        pumpSchedule(0); // 引擎确认空闲：立即唤醒串行命令泵（泵内仍遵守 CMD_GAP_MS 间隔）
+        if (bootWarmPending && rEv.pts.length === 1 && typeof bootWarmFinish === 'function') bootWarmFinish();
+        if (scanJob && !scanJob.done) scanOnCoord(scanJob.token, true);
+        if (anSession && anSession.active && !anSession.chunked) anFinishByBare();
+        else if (anSession && anSession.active && anSession.chunked && !anSession.stopping && !anEngineDirty) anContinueChunk(anSession.token);
+        if (anEngineDirty) anReleaseEngineIdle();
+      } else if (anSession && anSession.active && rEv.committed) {
+        anScheduleEmit(false);
       }
-      // 启动预热搜索完成（吐坐标行）即认为内核已真正就绪，结束 warmupEngine 等待。
-      if (bootWarmPending && _isCoord && typeof bootWarmFinish === 'function') bootWarmFinish();
-      // 被 STOP 中断的搜索最终一定会吐坐标行；这就是 Rapfi 已空闲的确认信号。
-      if (anEngineDirty && _isCoord) anReleaseEngineIdle();
     },
     onReceiveStderr: function () {},
     onExit: function () {},
@@ -885,22 +1108,32 @@ async function boot(bootOpts) {
   }).then(function (mod) {
     engine = mod;
     booted = true;
-    // 启动时按用户设置初始化：分析会话有意不重发 START，必须在这里把 THREAD_NUM/HASH_SIZE 设对。
-    // 单线程引擎下 threads>1 无意义，钳到 1；多线程引擎按用户选择。
+    // 新引擎实例参数缓存清零，确保初始参数全部真实下发。
+    currentRule = -1; currentCaution = 0; currentDeep = -1;
+    currentHashMb = 0; currentThreads = 0; currentMaxDepth = -1; currentMaxNode = -1;
+    currentStrength = -1; currentPondering = -1; currentUseDb = -1;
+    currentTimeoutTurn = -1; currentTimeLeft = -1; currentTimeoutMatch = -1;
+    engineBusy = false; anEngineDirty = false;
+
     var bootThreads = ENGINE_MULTI
-      ? clampInt(bootOpts.threads, 1, 16, 2)
+      ? clampInt(bootOpts.threads, 1, 16, Math.min(8, Math.max(1, Number(navigator.hardwareConcurrency) || 8)))
       : 1;
-    var bootHash = clampInt(bootOpts.hashMb, 128, 1536, 512);
-    applySetup(1, { caution: 3, threads: bootThreads, hashMb: bootHash, cutoff: 'nodes', nodesCap: 0, ttClear: 'game', strength: 100 }, true);
-    self.postMessage({ evt: 'boot-status', message: '正在预热引擎线程与权重…' });
-    warmupEngine().then(function () {
+    var bootHash = clampInt(bootOpts.hashMb, 128, 1536, 256);
+    try { cmd('START 15'); } catch (e0) {}
+    self.postMessage({ evt: 'boot-status', message: '正在初始化搜索线程与哈希表…' });
+    setTimeout(function () {
       try {
-        cmd('INFO MAX_NODE 0');
-        cmd('YXBLOCKRESET');
-      } catch (e) {}
-      clearLines();
-      self.postMessage({ evt: 'booted', multi: !!ENGINE_MULTI, threads: bootThreads, hashMb: bootHash });
-    });
+        setRule(bootOpts.ruleId != null ? bootOpts.ruleId : 4);
+        applyConfig({ threads: bootThreads, hashMb: bootHash, caution: 3 });
+        applyStrength({ maxDepth: 99, nodesCap: 0, strength: 100 });
+        applyTimeControl(0);
+      } catch (e1) {}
+      setTimeout(function () {
+        warmupEngine().then(function () {
+          self.postMessage({ evt: 'booted', multi: !!ENGINE_MULTI, threads: bootThreads, hashMb: bootHash, engine: '0.44.01', noKnots: true });
+        });
+      }, 260);
+    }, 480); // Emscripten pthread 池需约 300~500ms 完成派生后再下发 THREAD_NUM 才能稳定拉起全部子线程
   }).catch(function (e) {
     bootFail = true;
     self.postMessage({ evt: 'bootfail', message: '引擎初始化失败：' + (e && e.message || e) });
@@ -920,7 +1153,7 @@ function parseLine() {
   var re = /^(\d{1,2}),(\d{1,2})$/;
   for (var i = lines.length - 1; i >= 0; i--) {
     var m = re.exec(lines[i].trim());
-    if (m) return { x: parseInt(m[1], 10), y: parseInt(m[2], 10) };
+    if (m) return { x: parseInt(m[2], 10), y: parseInt(m[1], 10) }; // C4 swap
   }
   return null;
 }
@@ -996,368 +1229,338 @@ function completeSearchBest() {
   if (!done) return null;
   var txt = blockInfo('BESTLINE', block) || '';
   var mm = /(?:^|\s)(\d{1,2}),(\d{1,2})/.exec(txt);
-  return mm ? { x: parseInt(mm[1], 10), y: parseInt(mm[2], 10) } : null;
+  return mm ? { x: parseInt(mm[2], 10), y: parseInt(mm[1], 10) } : null; // C4 swap
 }
 
-/* ===== 拆棋分析：多候选 + 完整变化图解析 ===== */
-// Rapfi 每轮把每个 PV 依次输出：INFO PV i / INFO DEPTH i / INFO WINRATE i /
-// INFO BESTLINE i ... / INFO PV DONE。同一 PV idx 在迭代中多次输出，取最深的即可。
-// 与 parseMultiPV 不同，这里保留完整 BESTLINE（变化图），并带出 depth/nodes/speed。
-function anParseCandidates() {
-  var byIdx = {}, cur = null;
-  for (var i = 0; i < lines.length; i++) {
-    var l = lines[i];
-    if (/^INFO PV \d+$/.test(l)) {
-      var idx = parseInt(l.slice(8), 10);
-      cur = byIdx[idx] || { idx: idx, win: null, eval: '', depth: 0, seldepth: 0, nodes: 0, nps: 0, pv: [] };
-      byIdx[idx] = cur;
-    } else if (l.indexOf('INFO PV DONE') === 0) {
-      cur = null;
-    } else if (cur) {
-      if (l.indexOf('INFO WINRATE ') === 0) {
-        var w = parseFloat(l.slice(13));
-        if (isFinite(w)) cur.win = Math.max(0, Math.min(1, w));
-      } else if (l.indexOf('INFO EVAL ') === 0) {
-        cur.eval = l.slice(10).trim();
-      } else if (l.indexOf('INFO DEPTH ') === 0) {
-        cur.depth = parseInt(l.slice(11), 10) || 0;
-      } else if (l.indexOf('INFO SELDEPTH ') === 0) {
-        cur.seldepth = parseInt(l.slice(13), 10) || 0;
-      } else if (l.indexOf('INFO NODES ') === 0) {
-        cur.nodes = parseInt(l.slice(11), 10) || 0;
-      } else if (l.indexOf('INFO SPEED ') === 0) {
-        cur.nps = parseInt(l.slice(11), 10) || 0;
-      } else if (l.indexOf('INFO BESTLINE ') === 0) {
-        var pv = [], re = /(\d+),(\d+)/g, mm;
-        var txt = l.slice(13);
-        while ((mm = re.exec(txt)) !== null) pv.push({ x: parseInt(mm[1], 10), y: parseInt(mm[2], 10) });
-        cur.pv = pv;
-      }
-    }
-  }
-  var out = [];
-  for (var k in byIdx) {
-    var c = byIdx[k];
-    if (c.pv.length) out.push(c);
-  }
-  out.sort(function (a, b) {
-    var wa = a.win == null ? -1 : a.win, wb = b.win == null ? -1 : b.win;
-    if (wb !== wa) return wb - wa;
-    return a.idx - b.idx;
-  });
-  return out;
+/* ===== 拆棋分析 / 扫描会话（v93：连续不切片深搜 + STOP 握手 + 整轮 pend 提交推帧） =====
+ * 多线程 multi-044：sendCommand 非阻塞，后台协议线程独立搜索，可连续搜到自然终局或用户 STOP，
+ *   绝不按 300ms 切片重启（旧切片导致深度卡在 16–19 层、评估在浅层与深层之间反复跳变）。
+ * 单线程 single-044（非跨源隔离兜底）：YXNBEST 同步阻塞 JS，按 1000ms 段长连续续算，段间保留 TT，
+ *   让出 25ms 消息循环接收落子/停止/新分析命令。
+ */
+var scanJob = null;
+var anPendingScanMsg = null;
+var anPendingCustom = null;
+var engineBusy = false;
+var bizInflight = 0;
+var anChunkTimer = 0, anEmitTimer = 0;
+
+function anClearPending() {
+  anPendingStartMsg = null; anPendingScanMsg = null; anPendingCustom = null;
 }
 
-// 引擎直接给坐标（空盘天元、定式、胜势秒杀）时没有 INFO PV / PV DONE。
-// 这里从同一输出块里拼出一个可读候选，保证空棋盘也能立刻看到引擎落点与胜率。
-function anFallbackCandidates() {
-  var cands = anParseCandidates();
-  if (cands.length) return cands;
-  var best = parseLine();
-  if (!best) return [];
-  var block = currentBlock();
-  var wTxt = blockInfo('WINRATE', block);
-  var w = wTxt == null ? null : parseFloat(wTxt);
-  if (w != null && isFinite(w)) w = Math.max(0, Math.min(1, w)); else w = null;
-  var pv = [], bl = blockInfo('BESTLINE', block) || '', re = /(\d+),(\d+)/g, mm;
-  while ((mm = re.exec(bl)) !== null) pv.push({ x: parseInt(mm[1], 10), y: parseInt(mm[2], 10) });
-  if (!pv.length) pv = [best];
-  return [{
-    idx: 0, win: w, eval: blockInfo('EVAL', block) || '',
-    depth: parseInt(blockInfo('DEPTH', block), 10) || 0,
-    seldepth: 0,
-    nodes: parseInt(blockInfo('NODES', block), 10) || 0,
-    nps: parseInt(blockInfo('SPEED', block), 10) || 0,
-    pv: pv, book: true
-  }];
-}
-
-function anStats(cands) {
-  var depth = 0, nodes = 0, nps = 0, time = 0, sel = 0, evalTxt = '', win = 0.5, pv = [];
-  for (var i = 0; i < cands.length; i++) {
-    var c = cands[i];
-    if (c.depth > depth) depth = c.depth;
-    if (c.seldepth > sel) sel = c.seldepth;
-    if ((c.nodes || 0) > nodes) nodes = c.nodes; // 取各 PV 中最大，不相加
-    if ((c.nps || 0) > nps) nps = c.nps;         // NPS 取最大，不相加
-  }
-  // 全局累计值优先（引擎的 TOTALTIME/TOTALNODES/SPEED 才是真实总吞吐）
-  var tl = lastInfo('TOTALTIME'); if (tl != null) time = parseInt(tl, 10) || 0;
-  var tn = lastInfo('TOTALNODES'); if (tn != null && (+tn) > nodes) nodes = +tn;
-  var sp = lastInfo('SPEED'); if (sp != null && (+sp) > nps) nps = +sp;
-  if (cands.length) {
-    var top = cands[0];
-    evalTxt = top.eval || ''; win = top.win == null ? 0.5 : top.win; pv = top.pv || [];
-  }
-  return { depth: depth, seldepth: sel, eval: evalTxt, win: win, nodes: nodes, nps: nps, time: time, pv: pv };
-}
-
-function anParseBalance() {
-  // YXBALANCEONE / YXBALANCETWO 与普通搜索共用 INFO PV 0 输出：BESTLINE 的前 1~2 个坐标即平衡点。
-  // 取最后一个完整的 INFO PV 0 轮次；单线程分段搜索/多线程实时迭代都按最新值刷新。
-  var res = null;
-  for (var i = 0; i < lines.length; i++) {
-    if (!/^INFO PV 0$/.test(lines[i])) continue;
-    var cur = { win: null, eval: '', depth: 0, seldepth: 0, nodes: 0, nps: 0, bestline: '' };
-    var j = i + 1;
-    for (; j < lines.length; j++) {
-      var t = lines[j];
-      if (/^INFO PV \d+$/.test(t) || t.indexOf('INFO PV DONE') === 0) break;
-      if (t.indexOf('INFO WINRATE ') === 0) { var w = parseFloat(t.slice(13)); cur.win = isFinite(w) ? Math.max(0, Math.min(1, w)) : null; }
-      else if (t.indexOf('INFO EVAL ') === 0) cur.eval = t.slice(10).trim();
-      else if (t.indexOf('INFO DEPTH ') === 0) cur.depth = parseInt(t.slice(11), 10) || 0;
-      else if (t.indexOf('INFO SELDEPTH ') === 0) cur.seldepth = parseInt(t.slice(13), 10) || 0;
-      else if (t.indexOf('INFO NODES ') === 0) cur.nodes = parseInt(t.slice(11), 10) || 0;
-      else if (t.indexOf('INFO SPEED ') === 0) cur.nps = parseInt(t.slice(11), 10) || 0;
-      else if (t.indexOf('INFO BESTLINE ') === 0) cur.bestline = t.slice(13);
-    }
-    var pv = [], re = /(\d+),(\d+)/g, mm;
-    while ((mm = re.exec(cur.bestline)) !== null) {
-      var bx = parseInt(mm[1], 10), by = parseInt(mm[2], 10);
-      if (bx >= 0 && bx < 15 && by >= 0 && by < 15) pv.push({ x: bx, y: by });
-    }
-    if (pv.length) { cur.pv = pv; cur.best = pv[0]; res = cur; }
-    i = j - 1;
-  }
-  return res;
-}
-
-function anEmitFrame(final, heartbeat) {
-  if (!anSession || !anSession.active) return;
-  var now = Date.now();
-  if (!final && !heartbeat && now - anSession.lastEmit < AN_EMIT_MS) return;
-  anSession.lastEmit = now;
-  if (anSession.mode === 'balance') {
-    var bp = anParseBalance();
-    var bc = bp ? [{ idx: 0, win: bp.win, eval: bp.eval, depth: bp.depth, seldepth: bp.seldepth,
-      nodes: bp.nodes, nps: bp.nps, pv: bp.pv, best: bp.best }] : [];
-    var bstats = anStats(bc);
-    if (!bstats.depth && bp) bstats.depth = bp.depth || 0;
-    if (anSession.bestDepth > 0 && bstats.depth < anSession.bestDepth) bstats.depth = anSession.bestDepth;
-    if (bstats.depth > anSession.bestDepth) anSession.bestDepth = bstats.depth;
-    self.postMessage({
-      evt: final ? 'analyze-done' : 'analyze-frame', token: anSession.token,
-      mode: 'balance', stats: bstats, candidates: bc, final: !!final, heartbeat: !!heartbeat,
-      balance: bp ? { x: bp.best.x, y: bp.best.y, win: bp.win, eval: bp.eval, depth: bp.depth } : null,
-      linesLen: lines.length, tail: lines.slice(-3), bootTail: anBootTail, multi: !!ENGINE_MULTI
-    });
-    return;
-  }
-  var cands = anFallbackCandidates();
-  // 还没收到任何 PV：普通帧不发空内容；但心跳帧要发（带 stats 让面板显示引擎在算），
-  // final 帧也要发（STOP 时哪怕没候选也要收尾）。
-  if (!cands.length && !final && !heartbeat) return;
-  var stats = anStats(cands);
-  // 分段搜索每一段都会从浅层快速迭代（虽然 TT 命中很快），
-  // 显示深度取历史最高值，避免数字回落造成「自动重算」的观感；
-  // 引擎真实深度仍在累积，超过历史最高值后继续递增。
-  if (anSession) {
-    if (!(anSession.bestDepth > 0) || stats.depth > anSession.bestDepth) anSession.bestDepth = stats.depth;
-    if (stats.depth < anSession.bestDepth) stats.depth = anSession.bestDepth;
-  }
-  stats.book = !!(cands.length && cands[0].book);
-  self.postMessage({
-    evt: final ? 'analyze-done' : 'analyze-frame', token: anSession.token,
-    mode: anSession.mode, stats: stats, candidates: cands, final: !!final,
-    heartbeat: !!heartbeat,
-    // ?diag=1 诊断用：把引擎原始输出尾部带回主线程，定位「引擎不动」时到底卡在哪一步。
-    linesLen: lines.length, tail: lines.slice(-3), bootTail: anBootTail, multi: !!ENGINE_MULTI
-  });
-}
-// 持续分析心跳：每 600ms 推一帧 stats（深度/节点/用时/NPS 随引擎迭代更新）。
-// 引擎每轮 PV DONE 也会推帧（含完整候选），心跳只是保证「看得到引擎在动」。
-function anStartHeartbeat() {
+function anClearJobTimers() {
+  clearTimeout(anChunkTimer); anChunkTimer = 0;
+  clearTimeout(anEmitTimer); anEmitTimer = 0;
   anStopHeartbeat();
-  anHeartbeat = setInterval(function () {
-    if (!anSession || !anSession.active) { anStopHeartbeat(); return; }
-    anEmitFrame(false, true);
-  }, 600);
 }
+
 function anStopHeartbeat() {
   if (anHeartbeat) { clearInterval(anHeartbeat); anHeartbeat = 0; }
 }
 
-// ---- 引擎空闲握手 ----
-function anReleaseEngineIdle() {
-  if (!anEngineDirty) return;
-  anEngineDirty = false;
-  clearTimeout(anIdleTimer); anIdleTimer = 0;
-  self.postMessage({ evt: 'analyze-idle', waiting: false });
-  var pendingScan = anPendingScanMsg; anPendingScanMsg = null;
-  if (pendingScan) {
-    setTimeout(function () {
-      try { analyzeScan(pendingScan); } catch (e) { reportFault('scanboardfault', pendingScan.token, e); }
-    }, 30);
+function anStartHeartbeat() {
+  anStopHeartbeat();
+  // 心跳只重发「已提交的完整一轮」快照；尚无完整轮次时不推空候选，避免清空棋盘候选圈。
+  anHeartbeat = setInterval(function () {
+    if (anSession && anSession.active && rPvs.length) anEmitFrame(false, true);
+  }, 700);
+}
+
+function anBuildCandidates() {
+  var src = rPvs && rPvs.length ? rPvs.slice() : [];
+  src.sort(function (a, b) {
+    var va = rEvalNum(a.eval), vb = rEvalNum(b.eval);
+    if (va != null && vb != null && va !== vb) return vb - va;
+    var wa = typeof a.win === 'number' ? a.win : -1, wb = typeof b.win === 'number' ? b.win : -1;
+    return wb - wa;
+  });
+  var out = [], seen = {};
+  for (var i = 0; i < src.length; i++) {
+    var p = src[i];
+    if (!p || !p.pv || !p.pv.length) continue;
+    var k = p.pv[0].x + ',' + p.pv[0].y;
+    if (seen[k]) continue;
+    seen[k] = true;
+    out.push({
+      idx: out.length,
+      win: typeof p.win === 'number' && isFinite(p.win) ? Math.max(0, Math.min(1, p.win)) : null,
+      eval: p.eval || '',
+      depth: p.depth || 0,
+      seldepth: p.seldepth || p.depth || 0,
+      nodes: p.nodes || 0,
+      nps: p.nps || rGlob.speed || 0,
+      pv: p.pv.map(function (q) { return { x: q.x, y: q.y }; })
+    });
+  }
+  if (!out.length && rLastBare.length) {
+    out.push({
+      idx: 0, win: 0.5, eval: '', depth: 0, seldepth: 0, nodes: 0, nps: rGlob.speed || 0,
+      pv: rLastBare.map(function (q) { return { x: q.x, y: q.y }; })
+    });
+  }
+  return out;
+}
+
+function anStatsObj(cands) {
+  var depth = 0, seldepth = 0;
+  for (var i = 0; i < rPvs.length; i++) {
+    if (rPvs[i].depth > depth) depth = rPvs[i].depth;
+    if (rPvs[i].seldepth > seldepth) seldepth = rPvs[i].seldepth;
+  }
+  var c0 = cands[0] || null;
+  if (!depth && c0) depth = c0.depth || 0;
+  if (!seldepth) seldepth = depth;
+  var elapsed = (anSession && anSession.startedAt) ? Math.max(0, Date.now() - anSession.startedAt) : 0;
+  return {
+    depth: depth,
+    seldepth: seldepth,
+    eval: c0 ? (c0.eval || '') : '',
+    win: c0 && c0.win != null ? c0.win : null,
+    nodes: rGlob.totalnodes || (c0 && c0.nodes) || 0,
+    nps: rGlob.speed || (c0 && c0.nps) || 0,
+    time: (anSession && anSession.infinite) ? elapsed : (rGlob.totaltime || elapsed),
+    commitAge: rLastCommitAt ? Math.max(0, Date.now() - rLastCommitAt) : elapsed,
+    topN: anSession ? (anSession.n || 0) : 0,
+    pv: c0 ? c0.pv : [],
+    book: !rSawPv
+  };
+}
+
+function anEmitFrame(final, heartbeat) {
+  if (!anSession) return;
+  if (!anSession.active && !final) return;
+  var now = Date.now();
+  if (!final && !heartbeat && anSession.lastEmit && now - anSession.lastEmit < 30) return;
+  anSession.lastEmit = now;
+  clearTimeout(anEmitTimer); anEmitTimer = 0;
+  var cands = anBuildCandidates();
+  var stats = anStatsObj(cands);
+  self.postMessage({
+    evt: final ? 'analyze-done' : 'analyze-frame',
+    token: anSession.token,
+    mode: anSession.msgMode || anSession.mode || 'analysis',
+    stats: stats,
+    candidates: cands,
+    final: !!final,
+    heartbeat: !!heartbeat
+  });
+}
+
+function anScheduleEmit(force) {
+  if (!anSession || !anSession.active) return;
+  var elapsed = Date.now() - (anSession.lastEmit || 0);
+  if (force || elapsed >= AN_EMIT_MS) { anEmitFrame(false, false); return; }
+  if (!anEmitTimer) {
+    anEmitTimer = setTimeout(function () {
+      anEmitTimer = 0;
+      if (anSession && anSession.active) anEmitFrame(false, false);
+    }, Math.max(16, AN_EMIT_MS - elapsed));
+  }
+}
+
+// 引擎自然结束（裸坐标行已到，rCommitRound 已把最后一轮提交到 rPvs）时的收尾。
+function anFinishByBare() {
+  if (!anSession || !anSession.active || anSession.chunked) return;
+  // 若正在给排队的新任务让路（非用户主动 stop），直接静默结束旧会话，新任务马上接棒。
+  var silent = anEngineDirty && !anSession.stopping && (anPendingStartMsg || anPendingScanMsg || anPendingCustom);
+  anSession.stopping = false;
+  if (!silent) anEmitFrame(true);
+  anSession.active = false;
+  anClearJobTimers();
+}
+
+// 空闲握手：STOP 中断后台搜索，裸坐标行在引擎 thinking=false 之后打印，收到即确认引擎可接新命令。
+function anRequestIdle(ms) {
+  if (!ENGINE_MULTI) {
+    anEngineDirty = false; engineBusy = false;
+    anReleaseEngineIdle();
     return;
   }
-  var pending = anPendingStartMsg; anPendingStartMsg = null;
-  if (pending) {
-    // 等一个事件循环再下发，避免 STOP 的收尾输出与新搜索交错。
-    setTimeout(function () { try { analyzeStartCore(pending); } catch (e) { reportFault('analyzefault', pending && pending.token, e); } }, 30);
-  }
-}
-function anWaitEngineIdle(ms) {
   anEngineDirty = true;
   clearTimeout(anIdleTimer);
-  anIdleDeadline = Date.now() + Math.max(1000, ms || 4000);
-  self.postMessage({ evt: 'analyze-idle', waiting: true });
-  try { cmd('STOP'); } catch (e) {}
-  (function tick() {
+  anIdleDeadline = Date.now() + Math.max(500, ms || 2000);
+  if (engineBusy) { try { cmd('STOP'); } catch (e) {} }
+  var tick = function () {
     if (!anEngineDirty) return;
     if (Date.now() >= anIdleDeadline) {
-      // 超时兜底：不能把队列永久卡死，放行后由下一次命令尽量接管引擎。
-      anReleaseEngineIdle();
-      return;
+      // 超时保护：若仍未收到裸坐标，再发一次 STOP 并短暂再等一轮，绝不无限卡死界面。
+      if (!tick.extended) {
+        tick.extended = true;
+        anIdleDeadline = Date.now() + 1500;
+        try { cmd('STOP'); } catch (e) {}
+      } else {
+        engineBusy = false;
+        anReleaseEngineIdle();
+        return;
+      }
     }
-    try { cmd('STOP'); } catch (e) {}
-    anIdleTimer = setTimeout(tick, 400);
-  })();
+    if (engineBusy) { try { cmd('STOP'); } catch (e) {} }
+    anIdleTimer = setTimeout(tick, 250);
+  };
+  anIdleTimer = setTimeout(tick, 150);
 }
-// 启动/停止分析。moves 为 [{x,y,color}]，下一手行棋方由调用端在 UI 显示。
+
+function anReleaseEngineIdle() {
+  if (!anEngineDirty && !anPendingStartMsg && !anPendingScanMsg && !anPendingCustom) return;
+  anEngineDirty = false;
+  engineBusy = false;
+  clearTimeout(anIdleTimer); anIdleTimer = 0;
+  self.postMessage({ evt: 'analyze-idle' });
+  var fn = anPendingCustom, mStart = anPendingStartMsg, mScan = anPendingScanMsg;
+  anClearPending();
+  if (fn) setTimeout(fn, 0);
+  else if (mStart) setTimeout(function () { analyzeStartCore(mStart); }, 0);
+  else if (mScan) setTimeout(function () { analyzeScanStartCore(mScan); }, 0);
+}
+
 function analyzeStart(msg) {
-  anPendingScanMsg = null; // 最新指令优先：排队的扫描作废
-  // 扫描进行中切回分析/平衡点：多发 STOP 让扫描收手；多线程需等坐标行确认空闲。
-  if (scanJob && !scanJob.done) {
-    cancelScanJob();
-    if (ENGINE_MULTI) { anPendingStartMsg = msg; anWaitEngineIdle(4000); return; }
-    anEngineDirty = false;
+  anPendingScanMsg = null; anPendingCustom = null;
+  if (!engine || !booted) {
+    self.postMessage({ evt: 'analyze-fail', token: msg && msg.token, message: '引擎尚未就绪' });
+    return;
   }
-  // 只有引擎确实处于「刚 STOP、尚未确认空闲」状态时才排队握手；
-  // 单线程引擎首次启动直接下发命令，避免STOP后等不到坐标行而卡住队列。
-  if (ENGINE_MULTI && anEngineDirty) { anPendingStartMsg = msg; anWaitEngineIdle(4000); return; }
+  if (scanJob && !scanJob.done) cancelScanJob();
+  // 若后台还有洞察 scan / AI 思考在跑，取消它们的 token 并等它们退出（防止共用引擎互相吐坐标）。
+  if (bizInflight > 0) {
+    scanToken++;
+    anPendingStartMsg = msg;
+    var t0 = Date.now();
+    var waitBiz = function () {
+      if (anPendingStartMsg !== msg) return;
+      if ((bizInflight === 0 && !engineBusy && !anEngineDirty) || Date.now() - t0 > 2500) {
+        anPendingStartMsg = null;
+        anEngineDirty = false; engineBusy = false;
+        setTimeout(function () { analyzeStartCore(msg); }, 20);
+        return;
+      }
+      if (ENGINE_MULTI && engineBusy) { try { cmd('STOP'); } catch (e) {} }
+      setTimeout(waitBiz, 100);
+    };
+    setTimeout(waitBiz, 50);
+    return;
+  }
+  anCancelAndCloseSession();
+  if (ENGINE_MULTI && engineBusy) {
+    anPendingStartMsg = msg;
+    anRequestIdle(2000);
+    return;
+  }
+  anEngineDirty = false;
   analyzeStartCore(msg);
 }
+
+// 关闭当前会话但不往正在搜索的引擎里乱塞命令；返回 true 表示已关闭一个活动会话。
+function anCancelAndCloseSession(emitFinal) {
+  anCancelChunkTimerOnly();
+  if (anSession && anSession.active) {
+    if (emitFinal) anEmitFrame(true);
+    anSession.active = false;
+    anClearJobTimers();
+    return true;
+  }
+  return false;
+}
+
+function anCancelChunkTimerOnly() {
+  clearTimeout(anChunkTimer); anChunkTimer = 0;
+}
+
 function analyzeStartCore(msg) {
-  var token = msg.token || ++scanToken;
-  scanToken = token;
-  if (!booted) { self.postMessage({ evt: 'analyze-fail', token: token, message: '引擎尚未就绪' }); return; }
-  var mode = msg.mode === 'scan' ? 'scan' : (msg.mode === 'balance' ? 'balance' : 'analysis');
-  var rule = msg.ruleId == null ? 0 : Number(msg.ruleId);
-  // 单线程引擎在 boot 时已经完成 START/哈希表分配。这里只切规则和截止条件，
-  // 绝不重发 HASH_SIZE + START：那会让浏览器端重新初始化，YXNBEST 长时间无输出。
-  var opts = normalizeOptions(msg.options);
-  var engineRule = rule === 4 ? 4 : (rule === 1 ? 1 : 0);
-  if (currentRule !== engineRule) {
-    currentRule = engineRule;
-    cmd('INFO RULE ' + engineRule);
-    cmd('INFO SHOW_DETAIL 2');
-  }
-  // 扫描（YXSEARCHDEFEND）会把候选范围临时切到 3；普通分析/平衡点用用户口径。
-  var wantCaution = mode === 'scan' ? 3 : opts.caution;
-  if (currentCaution !== wantCaution) {
-    currentCaution = wantCaution;
-    cmd('INFO CAUTION_FACTOR ' + wantCaution);
-  }
-  var wantDeep = opts.deepAnalysis ? 1 : 0;
-  if (currentDeep !== wantDeep) {
-    currentDeep = wantDeep;
-    cmd('INFO DEEP_ANALYSIS ' + wantDeep);
-  }
-  anBootTail = lines.slice(-6);
-  clearLines();
-  // 分析用 NBEST 多候选；平衡点只需 PV0 的前几个坐标。
-  var n = mode === 'analysis' ? clampInt(msg.count, 1, 20, 5) : 1;
-  var board = 'YXBOARD';
-  var moves = msg.moves || [];
-  for (var j = 0; j < moves.length; j++) {
-    var m = moves[j];
-    board += ' ' + m.x + ',' + m.y + ',' + (m.color === 2 ? 2 : 1);
-  }
-  board += ' DONE';
-  // 持续分析（Meter Gomoku 同款）：movetimeMs===0 表示无限——TIMEOUT_TURN 给 3600000，
-  // 引擎持续迭代、每轮 PV DONE 推一帧，只有用户点「停止」发 STOP 才结束。
-  // 限时分析：按调用端给的 movetimeMs 由引擎截止。
-  // 注意：不能用 clampInt(msg.movetimeMs, 200, ...) —— 会把 0（无限）夹成 200ms，
-  // 引擎算 200ms 就停，表现为「点了分析引擎根本不动」。0 必须原样保留为无限。
-  // 单线程 YXNBEST 会同步阻塞，不能给 TIMEOUT_TURN 1 小时，否则 STOP/摆子/心跳都进不来。
-  // 无限分析改为 AN_CHUNK_MS（300ms）短段连续续算：段内正常推 PV 帧，段间让出事件循环，
-  // 用户落子/停止/换局面能在一段之内被 worker 收到并立刻开算新局；用户不点停止就一直算。
-  // 将来若把 pthread 引擎迁到独立真实 Worker，可切回无限 TIMEOUT_TURN。
+  if (!engine || !msg) return;
+  var token = msg.token || 0;
+  var rawMode = msg.mode || 'analysis';
+  var mode = rawMode === 'balance' ? 'balance' : 'analysis';
+  var msgMode = rawMode === 'focus' ? 'focus' : mode;
+  var opts = normalizeOptions(msg.options || {});
+  var ruleId = msg.ruleId == null ? 4 : Number(msg.ruleId);
+  setRule(ruleId);
+  applyConfig({ threads: opts.threads, hashMb: opts.hashMb, caution: opts.caution });
+  // 拆棋分析始终满强度、不限节点、最大深度 99（与本地 Meter 分析模式一致）。
+  applyStrength({ maxDepth: 99, nodesCap: 0, strength: 100 });
+
   var infinite = !(Number(msg.movetimeMs) > 0);
   var chunked = infinite && !ENGINE_MULTI;
-  // 平衡点单线程分段给 450ms，避免 300ms 段太浅时连第一个 PV 都未成形。
-  var chunkMs = mode === 'balance' ? 450 : AN_CHUNK_MS;
-  var movetimeMs = infinite ? (chunked ? chunkMs : 0) : clampInt(msg.movetimeMs, 200, 3600000, 5000);
-  applyLimits({ cutoff: (infinite && !chunked) ? 'nodes' : 'movetime', movetimeMs: movetimeMs, nodesCap: opts.nodesCap });
-  // 必须先置 anSession：YBALANCE / YXNBEST 会在 sendCommand 内同步吐出 PV 行。
-  if (anSession && anSession.active) anStopHeartbeat();
+  var chunkMs = mode === 'balance' ? 600 : AN_CHUNK_MS;
+  var turnMs = infinite ? (chunked ? chunkMs : 3600000) : clampInt(msg.movetimeMs, 100, 3600000, 5000);
+  applyTimeControl(turnMs);
+
+  if (msg.options && msg.options.reset) cmd('YXHASHCLEAR');
+
+  var n = mode === 'balance' ? 1 : (rawMode === 'focus' ? 1 : clampInt(msg.count, 1, 20, 2));
+  var board = buildYxboard(msg.moves || []);
   var searchCmd = mode === 'balance' ? 'YXBALANCEONE 0' : ('YXNBEST ' + n);
-  anSession = { token: token, mode: mode, active: true, infinite: infinite, startedAt: Date.now(), lastEmit: 0, movetimeMs: movetimeMs, board: board, n: n, searchCmd: searchCmd, bestDepth: 0 };
+
+  anBootTail = lines.slice(-6);
+  clearLines();
+  resetRoundParser();
+  anSession = {
+    token: token, mode: mode, msgMode: msgMode, active: true,
+    infinite: infinite, chunked: chunked, startedAt: Date.now(), lastEmit: 0,
+    movetimeMs: turnMs, board: board, n: n, searchCmd: searchCmd, stopping: false
+  };
   anStartHeartbeat();
+  self.postMessage({ evt: 'analyze-start', token: token, mode: msgMode });
   cmd('YXBLOCKRESET');
   cmd(board);
   cmd(searchCmd);
+  if (!anSession || !anSession.active) return;
   if (chunked) anContinueChunk(token);
-  self.postMessage({ evt: 'analyze-start', token: token, mode: mode });
+  else if (!ENGINE_MULTI && anSession.active) anFinishByBare();
 }
 
-// 无限分析分段续算：每段先重发 YXBOARD（校正单线程引擎行棋方），再 YXNBEST，绝不清块。
-// 实测（qj-depth-probe）：清块重发整局面时第二段深度从 2 重新爬到 15，
-// 用户看到的就是「自动重算」；不清块（保留置换表）时深度能快速复用并继续累积；
-// 只发 YXNBEST 不重发 YXBOARD 则会让单线程引擎翻行棋方（详见 v268 修复说明）。
 function anContinueChunk(token) {
-  setTimeout(function () {
-    if (!anSession || !anSession.active || anSession.token !== token) return;
-    // ★ 单线程引擎分段续算必须重发 YXBOARD 重置盘面/行棋方。
-    // 实测（Rapfi single WASM）：一次搜索超时后只重发 YXNBEST，引擎会按「对侧行棋」继续，
-    // 下一段 WINRATE/EVAL 整体取反、PV 盘面漂移——界面表现为分析到 8 秒后
-    // 黑方胜率从 68% 突然跳成 28%、候选分数由 + 变 -、甚至冒出 -M17 这种荒谬杀棋。
-    // 重发 YXBOARD 不重发 YXBLOCKRESET，置换表保留，深度继续累积，视角全程稳定。
-    // 平衡点搜索会改引擎盘面，续算前重发 block reset + 真实盘面；TT 保留。
+  clearTimeout(anChunkTimer);
+  anChunkTimer = setTimeout(function () {
+    anChunkTimer = 0;
+    if (!anSession || !anSession.active || anSession.token !== token || anSession.stopping) return;
+    if (engineBusy) { anContinueChunk(token); return; } // 上一段仍在跑：不堆积命令，等空闲后续算
+    // 单线程分段续算：重发 YXBOARD 校正面板行棋方，不重发 YXHASHCLEAR，TT 保留累积深度。
+    // 不在这里自我循环重排，下一段由 onReceiveStdout 裸坐标回调里的 anContinueChunk 精确触发。
     if (anSession.mode === 'balance') cmd('YXBLOCKRESET');
     cmd(anSession.board);
     cmd(anSession.searchCmd || ('YXNBEST ' + anSession.n));
-    anContinueChunk(token);
-  }, 20);
+  }, 25);
 }
+
 function analyzeStop(msg) {
   var tok = msg && msg.token != null ? msg.token : null;
-  // 停止请求同时作废「还在等引擎空闲」的排队任务，否则用户点了停止它又自己开算。
   if (anPendingStartMsg && (tok == null || anPendingStartMsg.token === tok)) anPendingStartMsg = null;
   if (anPendingScanMsg && (tok == null || anPendingScanMsg.token === tok)) anPendingScanMsg = null;
+  if (tok == null) anPendingCustom = null;
   if (scanJob && !scanJob.done && (tok == null || scanJob.token === tok)) {
     stopScanJob();
     return;
   }
-  if (!anSession || !anSession.active) return;
-  anStopHeartbeat();
-  anEmitFrame(true); // 先推最后一帧，保留当前最深结果
+  if (!anSession || !anSession.active) {
+    if (ENGINE_MULTI && engineBusy) anRequestIdle(1500);
+    return;
+  }
+  anSession.stopping = true;
+  anEmitFrame(true); // 最后一帧只包含已提交的完整轮次
   anSession.active = false;
-  scanToken++;
-  // 多线程引擎在独立线程里搜索，必须发 STOP 并等坐标行确认空闲；
-  // 单线程 WASM 的 YXNBEST 同步阻塞 worker，能走到这里说明当前段已返回、引擎已空闲，
-  // 再发 STOP 等 4 秒只会白白拖慢「下一手 → 新结果」的响应（旧实现每手多等 4~12 秒）。
-  if (ENGINE_MULTI) { anWaitEngineIdle(4000); }
-  else { anEngineDirty = false; anReleaseEngineIdle(); }
+  anClearJobTimers();
+  if (ENGINE_MULTI && engineBusy) anRequestIdle(1500);
+  else { anEngineDirty = false; engineBusy = false; }
 }
 
-/* ---------------- 拆棋·全盘扫描（YXSEARCHDEFEND） ----------------
- * 旧实现逐点串行 aiSearch：每个空点各搜 1.5 秒，40+ 个点要一两分钟，
- * 进度每 4 点才推一次、且整轮结束前棋盘不画任何结果 → 又慢又像卡死。
- * 新实现用 Rapfi 原生 YXSEARCHDEFEND：一次搜索给引擎候选范围内的每个空点
- * 分配根 PV，每秒可迭代多轮；worker 每 ~220ms 解析最新完整一轮并推帧，
- * 前端扫描圈实时出现、胜率随深度刷新，默认 1.5 秒内整体收敛。
- */
-var scanJob = null;        // { token, done, stopping, infinite, chunked, sawCoord, budget, stopTimer, emitTimer, chunkTimer, board }
-var anPendingScanMsg = null;
-
-function scanPointsFromLines() {
-  var cands = parseMultiPV() || [];
+/* ---------------- 拆棋·全盘扫描（YXSEARCHDEFEND，同样走整轮 pend 提交） ---------------- */
+function scanPointsFromRound() {
+  var src = rPvs || [];
   var pts = [], maxDepth = 0;
-  for (var i = 0; i < cands.length; i++) {
-    var c = cands[i];
-    if (!c || !c.best || c.win === null || c.win === undefined || !isFinite(c.win)) continue;
-    if ((c.depth || 0) > maxDepth) maxDepth = c.depth || 0;
-    pts.push({ x: c.best.x, y: c.best.y, win: c.win, depth: c.depth || 0, eval: c.eval || '', score: c.score, mate: c.mate });
+  for (var i = 0; i < src.length; i++) {
+    var p = src[i];
+    if (!p || !p.pv || !p.pv.length || p.win == null || !isFinite(p.win)) continue;
+    if ((p.depth || 0) > maxDepth) maxDepth = p.depth || 0;
+    pts.push({ x: p.pv[0].x, y: p.pv[0].y, win: p.win, depth: p.depth || 0, eval: p.eval || '' });
   }
-  // 稳定排序：胜率高在前，前端 top8 列表与棋盘绘制顺序一致，帧间不抖动。
   pts.sort(function (a, b) { return b.win - a.win || a.y - b.y || a.x - b.x; });
   return { points: pts, depth: maxDepth };
 }
 
 function emitScanProgress(job) {
   if (!job || job.done) return;
-  var r = scanPointsFromLines();
+  var r = scanPointsFromRound();
   if (!r.points.length) return;
   self.postMessage({
     evt: 'scanboard-progress', token: job.token,
@@ -1365,162 +1568,175 @@ function emitScanProgress(job) {
   });
 }
 
-function finishScan(stopped) {
+function finishScan(stopped, skipIdle) {
   var job = scanJob;
   if (!job || job.done) return;
   job.done = true;
   clearTimeout(job.stopTimer);
+  clearTimeout(job.stopGuard);
   clearInterval(job.emitTimer);
   clearTimeout(job.chunkTimer);
   scanJob = null;
-  var r = scanPointsFromLines();
+  var r = scanPointsFromRound();
+  if (!r.points.length && job.lastPoints && job.lastPoints.length) r = { points: job.lastPoints, depth: job.lastDepth || 0 };
   self.postMessage({
     evt: 'scanboard-done', token: job.token, points: r.points, depth: r.depth, stopped: !!stopped
   });
-  // 多线程被 STOP 打断且未收到坐标行时，补一次空闲握手；单线程分段已同步返回，直接空闲。
-  if (ENGINE_MULTI && !job.sawCoord) anWaitEngineIdle(3000);
+  if (!skipIdle) {
+    if (ENGINE_MULTI && engineBusy && !job.sawCoord) anRequestIdle(1500);
+    else anReleaseEngineIdle();
+  }
 }
 
 function cancelScanJob() {
   var job = scanJob;
   if (!job || job.done) return;
   job.done = true;
-  job.stopping = true;
   clearTimeout(job.stopTimer);
+  clearTimeout(job.stopGuard);
   clearInterval(job.emitTimer);
   clearTimeout(job.chunkTimer);
   scanJob = null;
-  if (ENGINE_MULTI) { try { cmd('STOP'); } catch (e) {} }
+  if (ENGINE_MULTI && engineBusy) { try { cmd('STOP'); } catch (e) {} }
+  if (job.pendingAfterCancel && typeof job.pendingAfterCancel === 'function') {
+    var cb = job.pendingAfterCancel;
+    job.pendingAfterCancel = null;
+    if (ENGINE_MULTI) {
+      anPendingCustom = cb;
+      if (engineBusy) anRequestIdle(2000); else { anEngineDirty = false; engineBusy = false; anReleaseEngineIdle(); }
+    } else setTimeout(cb, 10);
+  } else if (ENGINE_MULTI && engineBusy) anRequestIdle(1500);
+  else { anEngineDirty = false; engineBusy = false; }
+}
+
+function scanOnCoord(token, fromBare) {
+  var job = scanJob;
+  if (!job || job.done || job.token !== token) return;
+  job.sawCoord = true;
+  job.wasInfinite = job.infinite;
+  job.hasPv = rSawPv;
+  var r = scanPointsFromRound();
+  if (r.points.length) { job.lastPoints = r.points; job.lastDepth = r.depth; }
+  // 延迟一拍收尾，确保在引擎同步回调栈外做 postMessage 与释放握手。
+  setTimeout(function () {
+    if (!scanJob || scanJob !== job || job.done) return;
+    finishScan(true);
+  }, 10);
 }
 
 function stopScanJob() {
   var job = scanJob;
-  if (!job || job.done) return;
-  if (job.stopping) return;
+  if (!job || job.done || job.stopping) return;
   job.stopping = true;
-  clearInterval(job.emitTimer);
-  clearTimeout(job.chunkTimer);
+  // 先立即推一次已有完整轮次，再发 STOP 收尾。
+  emitScanProgress(job);
   if (ENGINE_MULTI) {
-    try { cmd('STOP'); } catch (e) {}
-    clearTimeout(job.stopTimer);
-    job.stopTimer = setTimeout(function () {
-      if (scanJob === job && !job.done) finishScan(true);
-    }, 2500);
+    cmd('STOP');
+    job.stopGuard = setTimeout(function () {
+      if (scanJob && scanJob === job && !job.done) finishScan(true);
+    }, 1200);
   } else {
-    clearTimeout(job.stopTimer);
-    job.stopTimer = setTimeout(function () {
-      if (scanJob === job && !job.done) finishScan(true);
-    }, 0);
+    // 单线程 sendCommand 返回即已空闲；若尚未见坐标（理论少见）延后一拍收尾。
+    setTimeout(function () { finishScan(true); }, 30);
   }
 }
 
 function scanIssueChunk(job) {
-  if (!job || scanJob !== job || job.done || job.stopping) return;
-  clearLines();
-  job.sawCoord = false;
+  if (!job || job.done) return;
   cmd(job.board);
   cmd('YXSEARCHDEFEND');
 }
 
-function scanOnCoord(token) {
-  var job = scanJob;
-  if (!job || job.done || job.token !== token) return;
-  job.sawCoord = true;
-  if (job.stopping) {
-    setTimeout(function () { if (scanJob === job && !job.done) finishScan(true); }, 0);
-    return;
-  }
-  if (job.infinite) {
-    // 持续扫描：单线程分段续算（TT 保留）；多线程若自行结束则重开一轮，直到用户停止。
-    if (job.chunked) emitScanProgress(job);
-    clearTimeout(job.chunkTimer);
-    job.chunkTimer = setTimeout(function () {
-      if (!job || scanJob !== job || job.done || job.stopping) return;
-      scanIssueChunk(job);
-    }, job.chunked ? 20 : 50);
-    return;
-  }
-  clearTimeout(job.stopTimer);
-  job.stopTimer = setTimeout(function () { if (scanJob === job && !job.done) finishScan(false); }, 0);
-}
-
 function analyzeScan(msg) {
-  var token = msg.token || ++scanToken;
-  scanToken = token;
-  if (!booted) { self.postMessage({ evt: 'scanboard-fail', token: token, message: '引擎尚未就绪' }); return; }
-  anPendingStartMsg = null; // 最新指令优先：排队的分析/平衡点作废
-  var wasBusy = false;
-  if (scanJob && !scanJob.done) {
-    cancelScanJob();
-    wasBusy = (wasBusy || ENGINE_MULTI);
+  anPendingStartMsg = null; anPendingCustom = null;
+  if (!engine || !booted) {
+    self.postMessage({ evt: 'scanboard-fail', token: msg && msg.token, message: '引擎尚未就绪' });
+    return;
   }
   if (anSession && anSession.active) {
-    anStopHeartbeat();
+    anSession.stopping = true;
     anEmitFrame(true);
     anSession.active = false;
-    if (ENGINE_MULTI) { try { cmd('STOP'); } catch (e) {} wasBusy = true; }
-    else { anEngineDirty = false; }
+    anClearJobTimers();
   }
-  if (wasBusy || (ENGINE_MULTI && anEngineDirty)) {
-    // 引擎还在思考/收尾：排队等它吐坐标确认空闲后再真正下发扫描，避免命令被吞造成「点了没反应」。
+  if (scanJob && !scanJob.done) {
+    var prev = scanJob;
+    prev.pendingAfterCancel = null;
+    cancelScanJob();
+  }
+  if (ENGINE_MULTI && engineBusy) {
     anPendingScanMsg = msg;
-    anWaitEngineIdle(4000);
+    anRequestIdle(2000);
     return;
   }
-  scanStartCore(msg);
+  anEngineDirty = false; engineBusy = false;
+  analyzeScanStartCore(msg);
 }
 
-function scanStartCore(msg) {
-  var token = msg.token || ++scanToken;
-  scanToken = token;
-  var rule = msg.ruleId == null ? 0 : Number(msg.ruleId);
-  var opts = normalizeOptions(msg.options);
-  var engineRule = rule === 4 ? 4 : (rule === 1 ? 1 : 0);
-  if (currentRule !== engineRule) {
-    currentRule = engineRule;
-    cmd('INFO RULE ' + engineRule);
-    cmd('INFO SHOW_DETAIL 2');
-  }
-  // 扫描固定用 CAUTION_FACTOR 3（square3_line4）：每颗棋子 7x7 加四向延伸 4 格，
-  // 与 Meter/Banbu 的 YXSEARCHDEFEND 扫描候选集一致；下次普通分析会恢复用户口径。
-  if (currentCaution !== 3) {
-    currentCaution = 3;
-    cmd('INFO CAUTION_FACTOR 3');
-  }
-  var wantDeep = opts.deepAnalysis ? 1 : 0;
-  if (currentDeep !== wantDeep) {
-    currentDeep = wantDeep;
-    cmd('INFO DEEP_ANALYSIS ' + wantDeep);
-  }
-  // movetimeMs<=0 表示持续扫描（Meter 同款）：多线程无限跑直到 STOP；单线程每 300ms 续算。
+function analyzeScanStartCore(msg) {
+  if (!engine) return;
+  var token = msg.token || 0;
+  var rule = msg.ruleId == null ? 4 : Number(msg.ruleId);
+  var opts = normalizeOptions(Object.assign({}, msg.options || {}, { caution: 3 }));
+  setRule(rule);
+  applyConfig({ threads: opts.threads, hashMb: opts.hashMb, caution: 3 });
+  applyStrength({ maxDepth: 99, nodesCap: 0, strength: 100 });
   var infinite = !(Number(msg.movetimeMs) > 0);
   var chunked = infinite && !ENGINE_MULTI;
-  var budget = infinite ? (chunked ? AN_CHUNK_MS : 0) : clampInt(msg.movetimeMs, 100, 10000, 1200);
-  applyLimits({ cutoff: (infinite && !chunked) ? 'nodes' : 'movetime', movetimeMs: infinite ? (chunked ? AN_CHUNK_MS : 0) : budget, nodesCap: 0 });
-  var moves = msg.moves || [];
-  var board = 'YXBOARD';
-  for (var j = 0; j < moves.length; j++) {
-    var m = moves[j];
-    board += ' ' + m.x + ',' + m.y + ',' + (m.color === 2 ? 2 : 1);
-  }
-  board += ' DONE';
-  anBootTail = lines.slice(-6);
+  var budget = infinite ? (chunked ? AN_CHUNK_MS : 0) : clampInt(msg.movetimeMs, 100, 10000, 1500);
+  applyTimeControl(infinite ? (chunked ? AN_CHUNK_MS : 3600000) : budget);
+  var board = buildYxboard(msg.moves || []);
   clearLines();
+  resetRoundParser();
+  anBootTail = lines.slice(-6);
   scanJob = { token: token, done: false, stopping: false, infinite: infinite, chunked: chunked,
-    sawCoord: false, budget: budget, stopTimer: 0, emitTimer: 0, chunkTimer: 0, board: board };
-  // 先推空帧再下发：单线程首段同步返回时，空帧不会覆盖刚算出的 60+ 点。
+    sawCoord: false, budget: budget, stopTimer: 0, emitTimer: 0, chunkTimer: 0, board: board, lastPoints: [], lastDepth: 0 };
   self.postMessage({ evt: 'scanboard-progress', token: token, done: 0, total: 0, points: [], depth: 0 });
   cmd('YXBLOCKRESET');
   scanIssueChunk(scanJob);
   if (!scanJob || scanJob.done) return;
   scanJob.emitTimer = setInterval(function () {
     if (scanJob && !scanJob.done) emitScanProgress(scanJob);
-  }, 220);
-  if (!infinite) {
+  }, AN_EMIT_MS);
+  if (chunked) {
+    var sjob = scanJob;
+    var loop = function (j) {
+      if (!scanJob || scanJob !== j || j.done || j.stopping) return;
+      j.chunkTimer = setTimeout(function () {
+        if (!scanJob || scanJob !== j || j.done || j.stopping) return;
+        emitScanProgress(j);
+        // 单线程：上一段 YXSEARCHDEFEND 已同步跑完，重发盘面续下一段（保留 TT）。
+        scanIssueChunk(j);
+        loop(j);
+      }, 25);
+    };
+    loop(sjob);
+  } else if (!infinite) {
     scanJob.stopTimer = setTimeout(function () {
       if (!scanJob || scanJob.done) return;
       if (ENGINE_MULTI) stopScanJob(); else finishScan(false);
-    }, budget + (ENGINE_MULTI ? 30 : 200));
+    }, budget + (ENGINE_MULTI ? 50 : 250));
+  }
+}
+
+// 逐手洞察 scan / AI 落子 / 候选搜索 / 解题应答 与拆棋分析共用同一引擎时的互斥调度：
+// 先停掉拆棋分析/扫描会话，多线程等 STOP 裸坐标确认空闲后再启动业务任务（fn 只执行一次）。
+function runBusinessWhenIdle(fn) {
+  anClearPending();
+  anPendingCustom = fn;
+  if (scanJob && !scanJob.done) {
+    var sjob = scanJob;
+    sjob.done = true; sjob.pendingAfterCancel = null;
+    clearTimeout(sjob.stopTimer); clearTimeout(sjob.stopGuard);
+    clearInterval(sjob.emitTimer); clearTimeout(sjob.chunkTimer);
+    scanJob = null;
+  }
+  anCancelAndCloseSession(false);
+  if (ENGINE_MULTI && engineBusy) {
+    anRequestIdle(2000);
+  } else {
+    anEngineDirty = false; engineBusy = false;
+    anReleaseEngineIdle();
   }
 }
 
@@ -1693,12 +1909,7 @@ function aiCandidates(b, moves, aiColor, primary, banned, limit) {
 
 function aiSearch(moves, budgetMs, opts, watchdogMs) {
   clearLines();
-  var board = 'YXBOARD';
-  for (var j = 0; j < moves.length; j++) {
-    var m = moves[j];
-    board += ' ' + m.x + ',' + m.y + ',' + (m.color === 2 ? 2 : 1);
-  }
-  board += ' DONE';
+  var board = buildYxboard(moves);
   applyLimits(opts);
   // 044 版与 Meter-Gomoku 同序列：YXBLOCKRESET → YXBOARD → YXNBEST 才真正开始搜索；
   // 旧 043 的 BOARD 兼容命令只摆盘不启动搜索，044 不再隐式触发。
@@ -1717,7 +1928,7 @@ function aiSearch(moves, budgetMs, opts, watchdogMs) {
     var nps = parseInt(blockInfo('SPEED', block), 10) || 0;
     var pvText = blockInfo('BESTLINE', block) || '';
     var pv = [], re = /(\d+),(\d+)/g, mm;
-    while ((mm = re.exec(pvText)) !== null) pv.push({ x: parseInt(mm[1], 10), y: parseInt(mm[2], 10) });
+    while ((mm = re.exec(pvText)) !== null) pv.push({ x: parseInt(mm[2], 10), y: parseInt(mm[1], 10) }); // C4 swap
     return { best: best, win: Math.max(0, Math.min(1, win)), eval: ev, nodes: node,
       depth: dep, seldepth: sel, nps: nps, pv: pv, watchdog: lastWatchdogFired };
   });
@@ -1759,7 +1970,7 @@ function parseMultiPV() {
       if (isFinite(v)) cur.win = Math.max(0, Math.min(1, v));
     } else if (l.indexOf('INFO BESTLINE ') === 0) {
       var pv = [], re = /(\d+),(\d+)/g, mm;
-      while ((mm = re.exec(l.slice(13))) !== null) pv.push({ x: parseInt(mm[1], 10), y: parseInt(mm[2], 10) });
+      while ((mm = re.exec(l.slice(13))) !== null) pv.push({ x: parseInt(mm[2], 10), y: parseInt(mm[1], 10) }); // C4 swap
       cur.pv = pv;
       cur.best = pv[0] || null;
     } else if (l.indexOf('INFO EVAL ') === 0) {
@@ -1809,12 +2020,7 @@ function pickPrimaryCandidate(cands, best) {
 // 用引擎原生 nbest 一次给出多个候选，全部由同一深度的真实搜索评估。
 async function aiSearchMulti(moves, budgetMs, n, opts, watchdogMs) {
   clearLines();
-  var board = 'YXBOARD';
-  for (var j = 0; j < moves.length; j++) {
-    var m = moves[j];
-    board += ' ' + m.x + ',' + m.y + ',' + (m.color === 2 ? 2 : 1);
-  }
-  board += ' DONE';
+  var board = buildYxboard(moves);
   applyLimits(opts);
   cmd('YXBLOCKRESET');
   cmd(board);
@@ -1885,12 +2091,7 @@ function puzzleReply(token, moves, aiColor, banned) {
   };
   applySetup(1, opts, false);
   clearLines();
-  var boardCmd = 'YXBOARD';
-  for (var j = 0; j < moves.length; j++) {
-    var m = moves[j] || {};
-    boardCmd += ' ' + (m.x | 0) + ',' + (m.y | 0) + ',' + (m.color === 2 ? 2 : 1);
-  }
-  boardCmd += ' DONE';
+  var boardCmd = buildYxboard(moves);
   cmd('YXBLOCKRESET');
   cmd(boardCmd);
   cmd('YXNBEST 1');
@@ -2306,12 +2507,7 @@ async function scan(token, moves, budgetMs, ruleId, skipOpening, rawOptions, sta
     // 评级必须用「落子前同一轮搜索」的候选胜率。旧实现只取单 best，
     // 再把上一手行胜率当一选、下一手行胜率当实战，跨局面重新搜索会把
     // 引擎推荐手自己判成 100% 损失（报告里第 28/29/32/38/39 手）。
-    var board = 'YXBOARD';
-    for (var j = 0; j < i; j++) {
-      var mv = moves[j];
-      board += ' ' + mv.x + ',' + mv.y + ',' + colorOfPly(j + 1);
-    }
-    board += ' DONE';
+    var board = buildYxboard(moves.slice(0, i));
     cmd(board);
     cmd('YXNBEST 8');
     var moveFullBudget = moveOpts.cutoff === 'nodes' ? 0 : (moveOpts.movetimeMs || fullBudgetMs || 0);
@@ -2378,7 +2574,7 @@ async function scan(token, moves, budgetMs, ruleId, skipOpening, rawOptions, sta
       pv = [];
       var pvText = blockInfo('BESTLINE', block) || '';
       var re0 = /(\d+),(\d+)/g, mm0;
-      while ((mm0 = re0.exec(pvText)) !== null) pv.push({ x: parseInt(mm0[1], 10), y: parseInt(mm0[2], 10) });
+      while ((mm0 = re0.exec(pvText)) !== null) pv.push({ x: parseInt(mm0[2], 10), y: parseInt(mm0[1], 10) }); // C4 swap
       if (!best && pv.length) best = pv[0];
       primarySource = 'block';
     }
@@ -2483,44 +2679,62 @@ self.onmessage = qjWorkerMessage;
 function handleMessage(msg) {
   if (msg.cmd === 'boot') { boot(msg); return; }
   if (msg.cmd === 'scan') {
-    // 同一 token + 同一起始手 + 同一分片已经有一轮在跑：重复投递直接丢弃，绝不并发两轮搜索。
-    // 分片模式下每片 shard 不同，去重键必须带上 shard，否则并行分片会被误判为重复而被吞。
     var scanKey = String(msg.token || 0) + '|' + clampInt(msg.startPly, 1, (msg.moves || []).length, 1) + '|' + (msg.shard || 0);
     if (scanInflightKey === scanKey) return;
     scanInflightKey = scanKey;
-    scanToken = msg.token || ++scanToken;
+    var myToken = msg.token || (++scanToken);
     var budget = clampInt(msg.budgetMs, 100, 600000, 5000);
     var rule = msg.ruleId === undefined || msg.ruleId === null ? 0 : Number(msg.ruleId);
-    Promise.resolve(scan(scanToken, msg.moves || [], budget, rule, !!msg.skipOpening, msg.options,
-      clampInt(msg.startPly, 1, (msg.moves || []).length, 1), clampInt(msg.watchdogMs, 500, 1800000, 15000),
-      msg.endPly == null ? null : Number(msg.endPly), Number(msg.shard) || 0, Number(msg.shardCount) || 1))
-      .catch(function (err) { reportFault('scanfault', msg.token, err); })
-      .then(function () { if (scanInflightKey === scanKey) scanInflightKey = ''; });
+    runBusinessWhenIdle(function () {
+      bizInflight++;
+      scanToken = myToken;
+      Promise.resolve(scan(myToken, msg.moves || [], budget, rule, !!msg.skipOpening, msg.options,
+        clampInt(msg.startPly, 1, (msg.moves || []).length, 1), clampInt(msg.watchdogMs, 500, 1800000, 15000),
+        msg.endPly == null ? null : Number(msg.endPly), Number(msg.shard) || 0, Number(msg.shardCount) || 1))
+        .catch(function (err) { reportFault('scanfault', myToken, err); })
+        .then(function () {
+          bizInflight = Math.max(0, bizInflight - 1);
+          if (scanInflightKey === scanKey) scanInflightKey = '';
+        });
+    });
     return;
   }
   if (msg.cmd === 'ai' && (msg.purpose === 'puzzle-opponent' || msg.purpose === 'puzzle-hint')) {
-    puzzleReply(msg.token, msg.moves || [], msg.aiColor, msg.banned || []);
+    runBusinessWhenIdle(function () {
+      bizInflight++;
+      Promise.resolve(puzzleReply(msg.token, msg.moves || [], msg.aiColor, msg.banned || []))
+        .catch(function (err) { reportFault('puzzlefault', msg.token, err); })
+        .then(function () { bizInflight = Math.max(0, bizInflight - 1); });
+    });
     return;
   }
   if (msg.cmd === 'ai') {
-    scanToken = msg.token || ++scanToken;
-    // 单手预算硬上限 20s：局时再长也不允许一步吞掉几分钟，否则观感就是「一直不下子」。
-    // app 侧上限 12s，这里留余量给局面复杂度系数（最高 1.5×）。
     var AIbudget = clampInt(msg.budgetMs, 200, 20000, 1500);
     var AIrule = msg.ruleId === undefined || msg.ruleId === null ? 0 : Number(msg.ruleId);
-    Promise.resolve(aiMove(scanToken, msg.moves || [], AIbudget, AIrule, msg.options, msg.style, msg.aiColor,
-      msg.banned || [], clampInt(msg.candCount, 1, 10, 5), clampInt(msg.watchdogMs, 500, 1800000, 15000)))
-      .catch(function (err) { reportFault('aifault', msg.token, err); });
+    runBusinessWhenIdle(function () {
+      bizInflight++;
+      var ait = msg.token || (++scanToken);
+      scanToken = ait;
+      Promise.resolve(aiMove(ait, msg.moves || [], AIbudget, AIrule, msg.options, msg.style, msg.aiColor,
+        msg.banned || [], clampInt(msg.candCount, 1, 10, 5), clampInt(msg.watchdogMs, 500, 1800000, 15000)))
+        .catch(function (err) { reportFault('aifault', ait, err); })
+        .then(function () { bizInflight = Math.max(0, bizInflight - 1); });
+    });
     return;
   }
   if (msg.cmd === 'ai-candidates') {
-    scanToken = msg.token || ++scanToken;
     var Cbudget = clampInt(msg.budgetMs, 400, 20000, 1600);
     var Crule = msg.ruleId === undefined || msg.ruleId === null ? 0 : Number(msg.ruleId);
-    Promise.resolve(aiCandidateSearch(scanToken, msg.moves || [], Cbudget, Crule, msg.options,
-      clampInt(msg.count, 1, 30, 2), msg.aiColor, msg.banned || [],
-      clampInt(msg.watchdogMs, 500, 1800000, 15000)))
-      .catch(function (err) { reportFault('candidatesfault', msg.token, err); });
+    runBusinessWhenIdle(function () {
+      bizInflight++;
+      var ct = msg.token || (++scanToken);
+      scanToken = ct;
+      Promise.resolve(aiCandidateSearch(ct, msg.moves || [], Cbudget, Crule, msg.options,
+        clampInt(msg.count, 1, 30, 2), msg.aiColor, msg.banned || [],
+        clampInt(msg.watchdogMs, 500, 1800000, 15000)))
+        .catch(function (err) { reportFault('candidatesfault', ct, err); })
+        .then(function () { bizInflight = Math.max(0, bizInflight - 1); });
+    });
     return;
   }
   if (msg.cmd === 'analyze') { analyzeStart(msg); return; }
@@ -2528,14 +2742,12 @@ function handleMessage(msg) {
   if (msg.cmd === 'analyze-scan') { analyzeScan(msg); return; }
   if (msg.cmd === 'halt') {
     if (scanJob && !scanJob.done) cancelScanJob();
-    anPendingScanMsg = null;
-    anPendingStartMsg = null;
-    if (anSession) anSession.active = false;
-    anStopHeartbeat(); // 离开页面/全局停止时一并清掉持续分析心跳
+    anClearPending();
+    anCancelAndCloseSession(false);
     scanToken++;
-    scanInflightKey = ''; // 允许之后用新 token 从断点续算
-    if (ENGINE_MULTI) { cmd('STOP'); anWaitEngineIdle(4000); }
-    else { anEngineDirty = false; try { cmd('STOP'); } catch (e) {} }
+    scanInflightKey = '';
+    if (ENGINE_MULTI && engineBusy) anRequestIdle(1500);
+    else { anEngineDirty = false; engineBusy = false; try { cmd('STOP'); } catch (e) {} }
     return;
   }
 }
