@@ -10,7 +10,7 @@
  *   上游开源项目 Rapfi（作者 dhbloo，GPLv3）：https://github.com/dhbloo/rapfi
  */
 
-var QJ_WORKER_VERSION = 95; // v310: C4(flipY_X) 坐标精确互换 + 32ms 串行命令泵 + thinking 空闲门控 + 8线程/256MB 最优参数
+var QJ_WORKER_VERSION = 96; // v310: C4(flipY_X) 坐标精确互换 + 32ms 串行命令泵 + thinking 空闲门控 + 8线程/256MB 最优参数
 
 // Emscripten pthread 子工作线程会以 name="em-pthread" 加载本脚本。
 // 此时只需加载引擎脚本，其末尾的 `isPthread && Rapfi()` 会自动接管线程，
@@ -103,7 +103,7 @@ function assetDownloadUrl(file) {
     var m = /^([^.]+)\.github\.io$/i.exec(u.hostname || '');
     var parts = (u.pathname || '').split('/').filter(Boolean);
     if (!m || !parts.length) return fallback;
-    return 'https://cdn.jsdelivr.net/gh/' + m[1] + '/' + parts[0] + '@main/engine/' + file + '?v=' + encodeURIComponent(ENGINE_SCRIPT_CACHE_VER);
+    return 'https://cdn.jsdelivr.net/gh/' + m[1] + '/' + parts[0] + '@f71d32ca26340b478e50a60b081bc22b628b3974/engine/' + file + '?v=' + encodeURIComponent(ENGINE_SCRIPT_CACHE_VER);
   } catch (e) { return fallback; }
 }
 // 下载候选源：jsDelivr 主站 + fastly/gcore 镜像 + 原站兜底（去重）。
