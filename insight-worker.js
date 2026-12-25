@@ -10,7 +10,7 @@
  *   上游开源项目 Rapfi（作者 dhbloo，GPLv3）：https://github.com/dhbloo/rapfi
  */
 
-var QJ_WORKER_VERSION = 96; // v310: C4(flipY_X) 坐标精确互换 + 32ms 串行命令泵 + thinking 空闲门控 + 8线程/256MB 最优参数
+var QJ_WORKER_VERSION = 97; // v313: 搜索/坐标/泵完全继承 v95 精确内核；权重与 wasm 改 fastly/cdn/testingcf 正文竞速（8s 空闲超时+90KB/s 下限）
 
 // Emscripten pthread 子工作线程会以 name="em-pthread" 加载本脚本。
 // 此时只需加载引擎脚本，其末尾的 `isPthread && Rapfi()` 会自动接管线程，
@@ -111,13 +111,12 @@ function assetDownloadUrl(file) {
 // 否则 jsDelivr 直接 403、只能落到很慢的 GitHub Pages 原站。
 function assetUrlCandidates(file) {
   var primary = assetDownloadUrl(file);
-  var list = [primary];
   if (/^https:\/\/cdn\.jsdelivr\.net\//.test(primary)) {
-    list.push(primary.replace('//cdn.jsdelivr.net/', '//fastly.jsdelivr.net/'));
-    list.push(primary.replace('//cdn.jsdelivr.net/', '//gcore.jsdelivr.net/'));
+    var fastly = primary.replace('//cdn.jsdelivr.net/', '//fastly.jsdelivr.net/');
+    var testingcf = primary.replace('//cdn.jsdelivr.net/', '//testingcf.jsdelivr.net/');
+    return [fastly, primary, testingcf].filter(function (u, i, a) { return a.indexOf(u) === i; });
   }
-  list.push(assetUrl(file));
-  return list.filter(function (u, i, a) { return a.indexOf(u) === i; });
+  return [primary];
 }
 
 // ---- 引擎资产自动下载 + 本机缓存 + 分块续传 + SHA-256 校验 ----
@@ -261,55 +260,132 @@ function getChunk(key, idx) { return dbGet('chunks', chunkKey(key, idx)); }
 // 关键：不再发 Range 请求——GitHub Pages 的 206 响应在部分网络下「头已到、正文永不来」，
 // 表现为进度永久停在 0%。改为一次 GET 拿整文件，用 ReadableStream 实时报进度，
 // 到达后本地切成 2MB 块写 IndexedDB；下次只补缺失块，仍然支持断点续传。
-// 多段资产（多线程权重）：3 段并发从镜像下载、流式报总进度；单段 15 秒无数据即
-// 中止并切换下一个镜像，避免某个慢/挂起的 CDN 拖死整个 38MB 下载。
-// 多镜像测速：并发探测各下载源的前 128KB，谁先送到就用谁。
-// 旧实现按固定顺序只用 jsDelivr 主域，遇到限速（实测 20~30KB/s）会一直拖，
-// 不会触发「15 秒无数据」超时，38MB 权重能拖十几分钟；这里直接选最快源。
-function probeFastestUrl(urls) {
-  if (!urls || urls.length <= 1) return Promise.resolve(urls && urls[0] || null);
-  return new Promise(function (resolve) {
-    var settled = false, pending = urls.length, ctrls = [];
-    function finish(u) {
-      if (settled) return; settled = true;
-      for (var i = 0; i < ctrls.length; i++) { try { ctrls[i].abort(); } catch (e) {} }
-      resolve(u);
+// v313 竞速下载：完整读入正文才返回；8.5s 无字节立即中止；10s 宽限期后每 5s 窗口不足 450KB 判为降速流淘汰。
+// 单流异常断连/大小不符/SHA-256 错误均 reject，交给外层多源竞速自动重开新连接。
+function fetchStreamBuffer(url, expectBytes, ctl, onBytes, hardMs) {
+  return new Promise(function (resolve, reject) {
+    var done = false, hardTimer = 0, idleTimer = 0, winTimer = 0, winBytes = 0;
+    var tStart = Date.now(), got = 0;
+    function cleanup() { clearTimeout(hardTimer); clearTimeout(idleTimer); clearInterval(winTimer); }
+    function fail(msg) {
+      if (done) return; done = true; cleanup();
+      try { ctl && ctl.abort(); } catch (e) {}
+      reject(new Error(msg));
     }
-    urls.forEach(function (url) {
-      var ctl = (typeof AbortController === 'function') ? new AbortController() : null;
-      if (ctl) ctrls.push(ctl);
-      var done = false;
-      var timer = setTimeout(function () {
-        if (done) return; done = true;
-        try { ctl && ctl.abort(); } catch (e) {}
-        if (--pending <= 0) finish(null);
-      }, 4500);
-      fetch(url, { cache: 'no-store', signal: ctl ? ctl.signal : undefined }).then(function (res) {
-        if (!res || !res.ok) throw new Error('HTTP ' + (res && res.status));
-        if (!res.body || !res.body.getReader) return res.arrayBuffer().then(function (b) { return b.byteLength; });
-        var reader = res.body.getReader(), got = 0;
-        function pump() {
-          return reader.read().then(function (r) {
-            if (done || settled) return got;
-            if (r.done) return got;
-            got += r.value.byteLength;
-            if (got >= 131072) return got;
-            return pump();
-          });
+    function armIdle() {
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(function () { fail('8.5s 无数据'); }, 8500);
+    }
+    armIdle();
+    hardTimer = setTimeout(function () { fail('超过硬时限 ' + hardMs + 'ms'); }, hardMs || 50000);
+    var opts = { cache: 'no-store' };
+    if (ctl) opts.signal = ctl.signal;
+    fetch(url, opts).then(function (res) {
+      if (done) return;
+      if (!res.ok) { fail('HTTP ' + res.status); return; }
+      if (!res.body || !res.body.getReader) {
+        return res.arrayBuffer().then(function (b) {
+          if (done) return;
+          if (expectBytes && b.byteLength !== expectBytes) { fail('大小不符 ' + b.byteLength); return; }
+          done = true; cleanup(); onBytes && onBytes(b.byteLength);
+          resolve(b);
+        });
+      }
+      var reader = res.body.getReader(), chunks = [];
+      winBytes = 0;
+      winTimer = setInterval(function () {
+        if (done) return;
+        var now = Date.now();
+        if (now - tStart > 10000 && got - winBytes < 450 * 1024) {
+          try { reader.cancel(); } catch (e) {}
+          fail('流降速淘汰 (' + (got - winBytes) + 'B/5s)');
         }
-        return pump();
-      }).then(function (bytes) {
-        clearTimeout(timer);
-        if (done) return; done = true;
-        if (bytes > 0) finish(url);
-        else if (--pending <= 0) finish(null);
-      }).catch(function () {
-        clearTimeout(timer);
-        if (done) return; done = true;
-        if (--pending <= 0) finish(null);
+        winBytes = got;
+      }, 5000);
+      function pump() {
+        if (done) return;
+        return reader.read().then(function (r) {
+          if (done) return;
+          if (r.done) {
+            if (expectBytes && got !== expectBytes) { fail('大小不符 ' + got + '/' + expectBytes); return; }
+            var out = new Uint8Array(got), off = 0;
+            for (var i = 0; i < chunks.length; i++) { out.set(chunks[i], off); off += chunks[i].byteLength; }
+            done = true; cleanup();
+            resolve(out.buffer);
+            return;
+          }
+          chunks.push(r.value); got += r.value.byteLength;
+          onBytes && onBytes(got);
+          armIdle();
+          return pump();
+        });
+      }
+      return pump().catch(function () { fail('读取中断'); });
+    }).catch(function () { fail('连接失败'); });
+  });
+}
+
+function fetchPartRaced(file, expectBytes, onGot) {
+  var sources = partRaceSources(file);
+  function runRound(roundNo) {
+    return new Promise(function (resolve, reject) {
+      var settled = false, finishedFails = 0, ctrls = [], timers = [];
+      var candGot = sources.map(function () { return 0; });
+      function report() {
+        var m = 0;
+        for (var k = 0; k < candGot.length; k++) if (candGot[k] > m) m = candGot[k];
+        onGot(m);
+      }
+      function abortAll() {
+        ctrls.forEach(function (c) { try { c.abort(); } catch (e) {} });
+        timers.forEach(function (t) { clearTimeout(t); });
+      }
+      function oneFail() {
+        if (settled) return;
+        if (++finishedFails >= sources.length) {
+          settled = true; abortAll();
+          if (roundNo < 4) {
+            onGot(0);
+            setTimeout(function () { runRound(roundNo + 1).then(resolve, reject); }, 600);
+          } else {
+            reject(new Error('所有下载源均失败：' + file + '（已重试4轮）'));
+          }
+        }
+      }
+      sources.forEach(function (src, i) {
+        var t = setTimeout(function () {
+          if (settled) return;
+          var u = src.u;
+          if (roundNo > 1) u += (u.indexOf('?') >= 0 ? '&' : '?') + '_r=' + roundNo + '_' + Date.now() + '_' + i;
+          var ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+          if (ctl) ctrls.push(ctl);
+          fetchStreamBuffer(u, expectBytes, ctl, function (bytes) { candGot[i] = bytes; report(); }, roundNo === 1 ? 45000 : 40000)
+            .then(function (buf) {
+              if (settled) return;
+              settled = true; abortAll();
+              onGot(expectBytes);
+              resolve(buf);
+            }).catch(function () { oneFail(); });
+        }, roundNo === 1 ? src.d : src.d * 0.5);
+        timers.push(t);
       });
     });
-  });
+  }
+  return runRound(1);
+}
+
+// 多段资产（多线程权重）：3 段并行，每段同时竞速 fastly / cdn（0ms 立即发）与 testingcf（1.2s 保底加入），
+// 谁先完整读完该段正文用谁并立即中止其余流；彻底摒弃 15KB/s 的 Pages 原站与挂死的 gcore。
+function partRaceSources(file) {
+  var primary = assetDownloadUrl(file);
+  if (/^https:\/\/cdn\.jsdelivr\.net\//.test(primary)) {
+    return [
+      { u: primary.replace('//cdn.jsdelivr.net/', '//fastly.jsdelivr.net/'), d: 0 },
+      { u: primary, d: 0 },
+      { u: primary.replace('//cdn.jsdelivr.net/', '//testingcf.jsdelivr.net/'), d: 1200 }
+    ];
+  }
+  return [{ u: primary, d: 0 }];
 }
 
 function downloadAssetParts(key) {
@@ -321,76 +397,15 @@ function downloadAssetParts(key) {
     return Math.min(total, s);
   }
   self.postMessage({ evt: 'asset-download', name: key, loaded: 0, total: total, resumed: 0 });
-  function fetchPart(part, idx, urls) {
-    var i = 0;
-    function tryNext() {
-      if (i >= urls.length) return Promise.reject(new Error('所有下载源均失败：' + part.file));
-      var url = urls[i++];
-      gotByPart[idx] = 0;
-      var ctrl = (typeof AbortController === 'function') ? new AbortController() : null;
-      var timer = 0;
-      function arm() {
-        if (!ctrl) return;
-        clearTimeout(timer);
-        timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 15000);
-      }
-      arm();
-      return fetch(url, { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined }).then(function (res) {
-        if (!res.ok) throw new Error('HTTP ' + res.status + ' ' + part.file);
-        if (!res.body || !res.body.getReader) {
-          return res.arrayBuffer().then(function (buf) {
-            if (buf.byteLength !== part.size) throw new Error(part.file + ' 大小不符（' + buf.byteLength + '/' + part.size + '）');
-            gotByPart[idx] = part.size;
-            self.postMessage({ evt: 'asset-download', name: key, loaded: sumGot(), total: total, resumed: 0 });
-            return buf;
-          });
-        }
-        var reader = res.body.getReader(), chunks = [], got = 0;
-        var winT = Date.now(), winB = 0;
-        function pump() {
-          arm();
-          return reader.read().then(function (r) {
-            if (r.done) {
-              clearTimeout(timer);
-              if (got !== part.size) throw new Error(part.file + ' 大小不符（' + got + '/' + part.size + '）');
-              var out = new Uint8Array(got), off = 0;
-              for (var k = 0; k < chunks.length; k++) { out.set(chunks[k], off); off += chunks[k].byteLength; }
-              gotByPart[idx] = part.size;
-              self.postMessage({ evt: 'asset-download', name: key, loaded: sumGot(), total: total, resumed: 0 });
-              return out.buffer;
-            }
-            chunks.push(r.value); got += r.value.byteLength;
-            if (Date.now() - winT >= 6000) {
-              if (got - winB < 180 * 1024) { try { reader.cancel(); } catch (e) {} throw new Error('下载速度过慢'); }
-              winT = Date.now(); winB = got;
-            }
-            gotByPart[idx] = Math.min(part.size, got);
-            self.postMessage({ evt: 'asset-download', name: key, loaded: sumGot(), total: total, resumed: 0 });
-            return pump();
-          });
-        }
-        return pump();
-      }).catch(function (e) {
-        clearTimeout(timer);
-        gotByPart[idx] = 0;
-        self.postMessage({ evt: 'asset-retry', name: key, message: '下载源失败，切换备用：' + ((e && e.message) || e) });
-        return tryNext();
-      });
-    }
-    return tryNext();
-  }
-  var firstUrls = assetUrlCandidates(parts[0].file);
-  return probeFastestUrl(firstUrls).then(function (best) {
-    var bestIdx = best ? firstUrls.indexOf(best) : -1;
-    return Promise.all(parts.map(function (part, idx) {
-      var urls = assetUrlCandidates(part.file);
-      if (bestIdx >= 0 && bestIdx < urls.length) {
-        var chosen = urls[bestIdx];
-        urls = [chosen].concat(urls.filter(function (u) { return u !== chosen; }));
-      }
-      return fetchPart(part, idx, urls);
-    }));
-  }).then(function (buffers) {
+  return Promise.all(parts.map(function (part, idx) {
+    return fetchPartRaced(part.file, part.size, function (g) {
+      gotByPart[idx] = g;
+      self.postMessage({ evt: 'asset-download', name: key, loaded: sumGot(), total: total, resumed: 0 });
+    }).then(function (buf) {
+      if (!buf || buf.byteLength !== part.size) throw new Error(part.file + ' 下载后大小不符');
+      return buf;
+    });
+  })).then(function (buffers) {
     var out = new Uint8Array(total), off = 0;
     for (var k = 0; k < buffers.length; k++) { out.set(new Uint8Array(buffers[k]), off); off += buffers[k].byteLength; }
     if (off !== total) throw new Error(meta.file + ' 分段总大小不符（' + off + '/' + total + '）');
@@ -414,62 +429,12 @@ function downloadAsset(key) {
   var resumed = 0;
   var resumedBytes = 0;
   var fullFile = null;
-  // 镜像优先，原站兜底；本地/自建托管时两者相同，自动去重。
-  var urls = assetUrlCandidates(meta.file);
-  var bestPromise = probeFastestUrl(urls);
-
-  function fetchOne(url) {
-    return fetch(url, { cache: 'no-store' }).then(function (res) {
-      if (!res.ok) throw new Error('HTTP ' + res.status + ' ' + meta.file);
-      // 平台可能回压缩过的 200；content-length 只是给进度条参考，真实大小以读到的正文为准。
-      if (!res.body || !res.body.getReader) return res.arrayBuffer();
-      var reader = res.body.getReader(), parts = [], got = 0;
-      var winT = Date.now(), winB = 0;
-      function pump() {
-        return reader.read().then(function (r) {
-          if (r.done) {
-            var out = new Uint8Array(got), off = 0;
-            for (var i = 0; i < parts.length; i++) { out.set(parts[i], off); off += parts[i].byteLength; }
-            return out.buffer;
-          }
-          parts.push(r.value);
-          got += r.value.byteLength;
-          if (Date.now() - winT >= 6000) {
-            if (got - winB < 180 * 1024) { try { reader.cancel(); } catch (e) {} throw new Error('下载速度过慢'); }
-            winT = Date.now(); winB = got;
-          }
-          var shown = Math.min(total, resumedBytes + Math.min(got, Math.max(0, total - resumedBytes)));
-          self.postMessage({ evt: 'asset-download', name: key, loaded: shown, total: total, resumed: resumed });
-          return pump();
-        });
-      }
-      return pump();
-    }).then(function (buf) {
-      if (buf.byteLength !== total) throw new Error(meta.file + ' 整文件大小不符（' + buf.byteLength + '/' + total + '）');
-      return buf;
-    });
-  }
-
+  // v313：wasm 等小体积二进制同样用 fastly/cdn/testingcf 完整正文竞速，杜绝 15KB/s 原站挂起。
+  var fullFile = null;
   function fetchFull() {
     if (fullFile) return Promise.resolve(fullFile);
-    return bestPromise.then(function (best) {
-      var list = urls;
-      if (best) {
-        var chosen = urls.filter(function (u) { return u.indexOf(best.replace(/[^/]*$/, '')) === 0 || u === best; });
-        // probe 返回的是实际请求 URL；按候选次序保留同一镜像为首选，其余兜底。
-        list = urls.slice().sort(function (a, b) { return (a === best ? -1 : 0) - (b === best ? -1 : 0); });
-      }
-      var i = 0;
-      function next() {
-        if (i >= list.length) return Promise.reject(new Error('所有下载源均失败：' + meta.file));
-        var url = list[i++];
-        self.postMessage({ evt: 'asset-download', name: key, loaded: resumedBytes, total: total, resumed: resumed });
-        return fetchOne(url).catch(function (e) {
-          self.postMessage({ evt: 'asset-retry', name: key, message: '下载源失败，切换备用：' + ((e && e.message) || e) });
-          return next();
-        });
-      }
-      return next();
+    return fetchPartRaced(meta.file, total, function (shown) {
+      self.postMessage({ evt: 'asset-download', name: key, loaded: Math.max(resumedBytes, shown), total: total, resumed: resumed });
     }).then(function (buf) {
       fullFile = buf;
       self.postMessage({ evt: 'asset-download', name: key, loaded: total, total: total, resumed: resumed });
@@ -875,7 +840,7 @@ function engineScriptCandidates() {
     var m = /^([^.]+)\.github\.io$/i.exec(u.hostname || '');
     var parts = (u.pathname || '').split('/').filter(Boolean);
     if (m && parts.length) {
-      var base = 'https://cdn.jsdelivr.net/gh/' + m[1] + '/' + parts[0] + '@main/engine/' + ENGINE_SCRIPT;
+      var base = 'https://cdn.jsdelivr.net/gh/' + m[1] + '/' + parts[0] + '@f71d32ca26340b478e50a60b081bc22b628b3974/engine/' + ENGINE_SCRIPT;
       list.push(base);
       list.push(base.replace('//cdn.jsdelivr.net/', '//fastly.jsdelivr.net/'));
       list.push(base.replace('//cdn.jsdelivr.net/', '//gcore.jsdelivr.net/'));
