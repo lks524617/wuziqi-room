@@ -10,7 +10,7 @@
  *   上游开源项目 Rapfi（作者 dhbloo，GPLv3）：https://github.com/dhbloo/rapfi
  */
 
-var QJ_WORKER_VERSION = 100; // v316: 多线程分析加规则/摆盘屏障(YXSHOWFORBID 应答)+派发自愈+迟到裸坐标防护+STOP 去重；精确 044 内核/评估/规则/坐标不动
+var QJ_WORKER_VERSION = 101; // v319: 修复复盘后盘自动 150ms 降档、MultiPV 取旧轮次、节点统计误取单候选、STOP 残留污染；精确 044 内核/评估/规则/坐标不动
 
 // Emscripten pthread 子工作线程会以 name="em-pthread" 加载本脚本。
 // 此时只需加载引擎脚本，其末尾的 `isPthread && Rapfi()` 会自动接管线程，
@@ -1949,7 +1949,9 @@ function waitForMove(timeoutMs, needEval, watchdogMs, waitFullBudget) {
       // 时间档必须跑满用户设定的每手预算：第一个 PV DONE 只是浅层迭代，
       // 旧实现一看到它立刻结算，短思考时间下胜率会在相邻手之间剧烈跳。
       // 看门狗触发后引擎会因 STOP 吐出最后结果，ready 时收尾；正常到期则直接结算。
-      var settle = hardStop || (lastWatchdogFired ? ready : (waitFullBudget ? expired : (ready || expired)));
+      // v319：ready 已要求「INFO PV DONE + 独立裸坐标」，裸坐标只在本次搜索结束时输出；
+      // 到点自然结束应立即结算，不再白等 timeout 里额外的 800ms。
+      var settle = hardStop || (lastWatchdogFired ? ready : (ready || expired));
       if (settle) {
         clearInterval(timer);
         if (wd) clearTimeout(wd);
@@ -1959,6 +1961,18 @@ function waitForMove(timeoutMs, needEval, watchdogMs, waitFullBudget) {
         resolve(mv || ((expired || lastWatchdogFired) ? completeSearchBest() : null));
       }
     }, 25);
+  });
+}
+
+// v319：STOP 之后必须等引擎吐出裸坐标确认空闲，再清行缓冲/发下一手命令。
+// 旧实现收尾直接 resolve，下一手 clearLines() 后上一条 STOP 的尾块才到，会混进新一手 lines。
+function waitEngineIdle(ms) {
+  return new Promise(function (resolve) {
+    var deadline = Date.now() + Math.max(100, ms || 1500);
+    (function tick() {
+      if (!engineBusy || Date.now() >= deadline) { resolve(!engineBusy); return; }
+      setTimeout(tick, 25);
+    })();
   });
 }
 
@@ -2155,13 +2169,20 @@ function parseMultiPV() {
   }
   closeGroup();
   if (!groups.length) return [];
-  // WINRATE 是行棋方视角，这里正是 AI 视角，无需换算。
-  // 取候选数最多的一组（最深、最完整的最终迭代）；候选数相同时取更晚的一组——
-  // 越晚的迭代越深，若一轮被 STOP 截断，其候选数必然少于之前的完整轮次。
-  var final = groups[0];
-  for (var g = 1; g < groups.length; g++) {
-    if (groups[g].length >= final.length) final = groups[g];
+  // v319：按「最深迭代」选组，同深度取更晚的一组。
+  // 旧实现按候选数最多选组：STOP 打断最后一轮时（只剩 3~5 个候选），会把前面
+  // 浅层 8 候选整组当成最终结果，与独立 best/下一局面搜索冲突（候选 59% vs 落子后 44%，
+  // 于是 0 损失却被评良、一选被标成转折）。候选数会随深度因剪枝变少，不能当质量指标。
+  var final = null, bestGroupDepth = -1;
+  for (var gi = 0; gi < groups.length; gi++) {
+    var grp = groups[gi], gd = 0;
+    for (var gj = 0; gj < grp.length; gj++) {
+      var gdep = grp[gj].depth || 0;
+      if (gdep > gd) gd = gdep;
+    }
+    if (gd >= bestGroupDepth) { bestGroupDepth = gd; final = grp; }
   }
+  final = final || groups[groups.length - 1];
   final.sort(function (a, b) { return a.idx - b.idx; });
   return final;
 }
@@ -2569,9 +2590,8 @@ async function scan(token, moves, budgetMs, ruleId, skipOpening, rawOptions, sta
   var skip = !!skipOpening && Number(ruleId) === 4;
   var rows = [];
   var total = moves.length;
-  // v87：引擎已判出必胜/必败或简单和棋后，剩余手数自动切换为短预算收尾，
-  // 不再按用户设定的每手大预算逐手空等；每手仍输出真实引擎评估供明细/评级使用。
-  var fastMode = false, fastDecisive = false;
+  // v319：删除「判出必胜/必败或和棋后自动切 150ms/30K 节点收尾」的 fastMode。
+  // 30 秒档下后盘只剩浅层搜索，杀棋会被浅评反复翻转，是「后盘完全乱分析」的主因。
   var boardArr = new Array(225).fill(0);
   var terminalPly = 0, terminalWinner = null;
   // ★ v19：权威终局由主线程用 G.winResult + forbiddenMove 判定后下发（options.authoritativeTerminal）。
@@ -2661,14 +2681,14 @@ async function scan(token, moves, budgetMs, ruleId, skipOpening, rawOptions, sta
       self.postMessage({ evt: 'scan-progress', token: token, done: i, total: total, row: terminalRow, terminal: terminalPly === i });
       continue;
     }
+    // v319：上一手若被 STOP 截断仍忙，先等空闲再清缓冲，避免残留块污染本手。
+    if (engineBusy) {
+      try { cmd('STOP'); } catch (eIdle0) {}
+      await waitEngineIdle(1500);
+      if (token !== scanToken) return;
+    }
     clearLines();
     var moveOpts = scanOptions;
-    if (fastMode) {
-      moveOpts = {};
-      for (var ok in scanOptions) moveOpts[ok] = scanOptions[ok];
-      if (moveOpts.cutoff !== 'nodes' && moveOpts.movetimeMs > 0) moveOpts.movetimeMs = Math.min(moveOpts.movetimeMs, 150);
-      moveOpts.nodesCap = moveOpts.nodesCap > 0 ? Math.min(moveOpts.nodesCap, 30000) : 30000;
-    }
     // 可复现档每手清哈希；复盘最强/快速预览整局保留置换表以多换 1–2 层深度。
     if (moveOpts.ttClear === 'move') cmd('YXHASHCLEAR');
     applyLimits(moveOpts);
@@ -2680,12 +2700,19 @@ async function scan(token, moves, budgetMs, ruleId, skipOpening, rawOptions, sta
     cmd('YXNBEST 8');
     var moveFullBudget = moveOpts.cutoff === 'nodes' ? 0 : (moveOpts.movetimeMs || fullBudgetMs || 0);
     var moveWaitFull = moveFullBudget > 0;
-    var moveWatchdog = fastMode ? Math.min(safetyMs, 2500) : safetyMs;
+    var moveWatchdog = safetyMs;
     var moveTimeout = moveWaitFull
-      ? (fastMode ? Math.min(moveFullBudget + 130, fullBudgetMs + 800) : fullBudgetMs + 800)
-      : moveWatchdog + 1200;
+      ? (fullBudgetMs + 800)
+      : (moveWatchdog + 1200);
     var best = await waitForMove(moveTimeout, true, moveWatchdog, moveWaitFull);
     if (token !== scanToken) return;
+    // v319：超时/看门狗发出 STOP 后，等引擎空闲并把 STOP 后的最终输出纳入本手评估，
+    // 防止上一搜索尾块留到下一手才被解析。
+    if (engineBusy) {
+      try { cmd('STOP'); } catch (eIdle1) {}
+      await waitEngineIdle(1500);
+      if (token !== scanToken) return;
+    }
     // ★ v19：正常的时间档到期、看门狗安全截断是两件事。waitForMove 现在只在
     // 真正的安全计时器触发时才置 lastWatchdogFired；这里保留计数用于状态欄说明。
     if (lastWatchdogFired) watchdogHits++;
@@ -2703,10 +2730,17 @@ async function scan(token, moves, budgetMs, ruleId, skipOpening, rawOptions, sta
     var diagBlock = currentBlock();
     var diag = {
       board: board.slice(0, 120) + (board.length > 120 ? '…' : ''),
-      raw: lines.slice(diagBlock.from, diagBlock.to)
-        .filter(function (l) { return l.indexOf('INFO EVAL ') === 0 || l.indexOf('INFO WINRATE ') === 0 || l.indexOf('INFO NODES ') === 0 || l.indexOf('INFO PV DONE') === 0; })
-        .slice(-4)
+      raw: lines.slice(-8)
     };
+    // v319：节点/速度取引擎全局统计（INFO TOTALNODES / TOTALTIME / SPEED）。
+    // 旧实现取 INFO NODES，它是单个 multiPV 候选子树的节点数（常仅几百~两万），
+    // 造成「速度 838K/s、节点 18K」「很多手只有十几节点」的假数据。
+    var globalNodes = parseInt(lastInfo('TOTALNODES'), 10);
+    if (!isFinite(globalNodes) || globalNodes < 0) globalNodes = 0;
+    var globalTime = parseInt(lastInfo('TOTALTIME'), 10);
+    if (!isFinite(globalTime) || globalTime < 0) globalTime = 0;
+    var globalSpeed = parseInt(lastInfo('SPEED'), 10);
+    if (!isFinite(globalSpeed) || globalSpeed < 0) globalSpeed = 0;
 
     // ★★ v19 核心：best / win / eval / depth / nodes / pv 全部来自同一主候选。
     // 旧实现把「独立 best 坐标 + 最后 PV 块的 WINRATE + idx0 的 pv」拼在一起，
@@ -2737,7 +2771,7 @@ async function scan(token, moves, budgetMs, ruleId, skipOpening, rawOptions, sta
       else { var evNum = parseFloat(evalText); if (isFinite(evNum)) evalScore = evNum; }
       depth = parseInt(blockInfo('DEPTH', block), 10) || 0;
       seldepth = parseInt(blockInfo('SELDEPTH', block), 10) || 0;
-      nodes = parseInt(blockInfo('NODES', block), 10) || 0;
+      nodes = parseInt(blockInfo('TOTALNODES', block) || blockInfo('NODES', block), 10) || 0;
       nps = parseInt(blockInfo('SPEED', block), 10) || 0;
       pv = [];
       var pvText = blockInfo('BESTLINE', block) || '';
@@ -2774,6 +2808,8 @@ async function scan(token, moves, budgetMs, ruleId, skipOpening, rawOptions, sta
     // 引擎评估与候选，供主线程用它评估第 6 手（落子前局面）并计入开局阶段。
     var openingPlaceholder = opening && i < 5;
 
+    var displayNodes = globalNodes > 0 ? globalNodes : (nodes || 0);
+    var displaySpeed = globalSpeed > 0 ? globalSpeed : (globalNodes > 0 && globalTime > 0 ? Math.round(globalNodes / globalTime * 1000) : (nps || 0));
     rows.push({
       ply: i,
       color: colorOfPly(i),
@@ -2787,8 +2823,10 @@ async function scan(token, moves, budgetMs, ruleId, skipOpening, rawOptions, sta
       mate: evalMate,
       depth: depth,
       seldepth: seldepth,
-      nodes: nodes,
-      nps: nps,
+      nodes: displayNodes,
+      nps: displaySpeed,
+      timeMs: globalTime || 0,
+      candidateNodes: nodes || 0,
       hashMb: hashMb,
       watchdog: lastWatchdogFired,
       primarySource: primarySource,
@@ -2799,15 +2837,7 @@ async function scan(token, moves, budgetMs, ruleId, skipOpening, rawOptions, sta
       diag: diag
     });
     self.postMessage({ evt: 'scan-progress', token: token, done: i, total: total, row: rows[rows.length - 1] });
-    if (!opening) {
-      var mateNow = (typeof evalMate === 'number' && isFinite(evalMate) && evalMate !== 0);
-      var decisiveNow = hasEvalData && (rawWin >= 0.995 || rawWin <= 0.005);
-      var simpleDrawNow = !mateNow && !decisiveNow && evalScore !== null && isFinite(evalScore) && Math.abs(evalScore) < 1e-9 &&
-        Math.abs(rawWin - 0.5) <= 0.05 && depth >= 8 && i >= 20;
-      if (mateNow || decisiveNow) { fastMode = true; fastDecisive = true; }
-      else if (simpleDrawNow) { fastMode = true; }
-      else if (fastMode && !fastDecisive) { fastMode = false; }
-    }
+    // v319：不再因单行接近 0%/100% 就自动降档；剩余手数一律按用户设定预算完整搜索。
   }
   self.postMessage({ evt: 'scan-done', token: token, rows: rows, skipOpening: skip, protocolVersion: 4,
     startPly: begin, endPly: finish, shard: shard || 0, shardCount: shardCount || 1,
