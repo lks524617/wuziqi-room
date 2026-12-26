@@ -26,16 +26,16 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 }
 </script>
 <script>
-window.QJ_APP_VERSION = '317';
+window.QJ_APP_VERSION = '318';
 (function () {
   // v313：纯预取，不在 <head> 执行任何业务脚本。
   // 1) dep-bundle.js（内含 12 个依赖脚本，与远端 git blob sha 逐一核对一致）与 app.js 各自在 fastly/cdn 双主力 + testingcf 保底源上并发竞速，读满完整正文才胜出；
   // 2) 若 SW 已接管，同源 ./ 缓存路径同时参与竞速（20ms 秒中）；
   // 3) 底部 __QJ_APP_CONSUME 在 DOM 就绪后先按序 eval 12 个依赖，再 eval app.js，绝不提前执行。
-  var sha = 'deeaca4f581fab96ccd93f7c2f4ec25fa3771a01';
-  var wantBuild = "QJ_BUILD = '20261226-1215'";
+  var sha = '716ebc2a8f3ec10950e534ca4e4f6d05cba4bc7b';
+  var wantBuild = "QJ_BUILD = '20261226-1555'";
   var bundleMark = '__QJ_DEP_BUNDLE_VER__ = "20261226-0015"';
-  var localApp = './app.js?v=317';
+  var localApp = './app.js?v=318';
   var localDep = './dep-bundle.js?v=313';
 
   function httpUrl(u) {
@@ -247,6 +247,58 @@ window.QJ_APP_VERSION = '317';
 #view-analysis .an-gear{-webkit-appearance:none!important;appearance:none!important;flex:0 0 auto;width:36px;height:36px;padding:0;border:1px solid #e5dccd;border-radius:11px;
   background:#fff;color:#5f5548;display:grid;place-items:center;cursor:pointer;box-shadow:0 3px 10px -6px rgba(61,48,31,.22)}
 @media(max-width:960px){#view-analysis .an-rulebar-hint{display:none}}
+</style>
+<style id="qj-insight-extra-style">
+#insight-extra{display:flex;flex-direction:column;gap:12px;padding:4px 0 2px}
+.qjx-block{border:1px solid #e9e0d0;border-radius:10px;background:#fdfbf7;padding:10px 11px}
+.qjx-h{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;font-weight:800;color:#3c3328;margin-bottom:8px}
+.qjx-h span{font-size:10px;font-weight:500;color:#948674;text-align:right}
+.qjx-empty,.qjx-empty-line,.qjx-note,.qjx-vcf-hint{font-size:10.5px;line-height:1.55;color:#8b7e6c}
+.qjx-note{margin-top:7px}
+.qjx-phase-row{display:grid;grid-template-columns:38px 1fr;gap:8px;align-items:center;padding:3px 0}
+.qjx-phase-name{font-size:10.5px;font-weight:700;color:#7b6b57}
+.qjx-phase-bars{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.qjx-pbar{min-width:0}
+.qjx-pb-label{display:flex;align-items:center;gap:4px;font-size:10px;color:#665b4c;margin-bottom:3px}
+.qjx-pb-label b{font-weight:700;color:#3c3328}
+.qjx-pb-label i{font-style:normal;color:#8b7e6c;margin-left:auto}
+.qjx-pb-track{height:5px;border-radius:3px;background:#efe9dd;overflow:hidden}
+.qjx-pb-track i{display:block;height:100%;border-radius:3px;transition:width .25s}
+.qjx-turn-head,.qjx-turn-row{display:grid;grid-template-columns:112px 150px 1fr;gap:6px;align-items:center;font-size:10.5px}
+.qjx-turn-head{color:#9a8b77;font-size:9.5px;padding-bottom:4px;border-bottom:1px solid #eee6d8;margin-bottom:2px}
+.qjx-turn-row{padding:4px 0;border-bottom:1px dashed #f0e8da}
+.qjx-turn-row:last-child{border-bottom:none}
+.qjx-turn-mv{color:#6b5f4e;white-space:nowrap}
+.qjx-turn-mv b{color:#3c3328}
+.qjx-turn-delta{color:#3c3328;font-weight:600;white-space:nowrap}
+.qjx-turn-delta i{font-style:normal;font-size:9.5px;margin-left:2px;padding:1px 4px;border-radius:4px}
+.qjx-turn-delta i.up{color:#1a7f5a;background:#e8f4ee}
+.qjx-turn-delta i.down{color:#b23a2e;background:#fbe9e6}
+.qjx-turn-text{color:#6b5f4e;line-height:1.35}
+.qjx-place-wrap{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.qjx-grid{display:grid;grid-template-columns:repeat(3,36px);grid-template-rows:repeat(3,28px);gap:4px;flex:0 0 auto}
+.qjx-grid-cell{display:grid;place-items:center;border:1px solid #e7dcc9;border-radius:6px;background:#faf7f0;font-size:10.5px;color:#a3947e}
+.qjx-grid-cell.has{color:#5d421e}
+.qjx-grid-cell b{font-weight:800}
+.qjx-place-stats{flex:1;min-width:170px;font-size:10.5px;line-height:1.65;color:#665b4c}
+.qjx-place-stats b{color:#3c3328}
+.qjx-style{border:1px solid #eee5d6;border-radius:8px;background:#fff;padding:8px 9px;margin-bottom:7px}
+.qjx-style:last-of-type{margin-bottom:0}
+.qjx-style-head{display:flex;align-items:center;gap:7px;margin-bottom:5px}
+.qjx-pill{display:inline-flex;align-items:center;padding:2px 7px;border-radius:999px;background:#f4ecdf;border:1px solid #e4d6be;color:#7a5c2c;font-size:9.5px;font-weight:700;white-space:nowrap}
+.qjx-pill.ok{background:#e8f4ee;border-color:#bfdfcf;color:#1a7f5a}
+.qjx-style-sum{font-size:10.5px;line-height:1.45;color:#3c3328;margin-bottom:4px}
+.qjx-style-line{font-size:10px;line-height:1.55;color:#7b6e5c}
+.qjx-btn{-webkit-appearance:none;appearance:none;border:1px solid #dfc9a6;border-radius:999px;background:linear-gradient(180deg,#fffdf8,#f5ead7);color:#6b4a22;font-family:inherit;font-size:10px;font-weight:700;line-height:1.2;padding:4px 10px;cursor:pointer}
+.qjx-btn:hover{background:#f2e2c8}
+.qjx-btn:disabled{opacity:.5;cursor:default}
+.qjx-vcf-card{border:1px solid #eee5d6;border-radius:8px;background:#fff;padding:7px 9px;margin-bottom:7px}
+.qjx-vcf-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px}
+.qjx-vcf-head b{font-size:10.5px;color:#3c3328}
+.qjx-vcf-row{font-size:10.2px;line-height:1.5;color:#6b5f4e;padding:1px 0}
+.qjx-vcf-row.ok{color:#1a7f5a}
+.qjx-vcf-line{font-size:9.8px;color:#7b6e5c;margin-top:2px;word-break:break-word}
+@media(max-width:640px){.qjx-turn-head,.qjx-turn-row{grid-template-columns:94px 1fr}.qjx-turn-head span:last-child,.qjx-turn-text{grid-column:1/-1}.qjx-phase-bars{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -755,9 +807,13 @@ window.QJ_APP_VERSION = '317';
           </aside>
           <aside class="insight-assess">
             <div class="ins-card grade-card">
-              <div class="ins-card-title">棋力评估 <span>v18 · 主候选同源评级 · 三阶段分别评估 · 多解一选逐手判定 · 等级按有效手给区间或点估计</span></div>
+              <div class="ins-card-title">棋力评估 <span>v20 · 主候选同源评级 · 三阶段分别评估 · 多解一选逐手判定 · 等级按有效手给区间或点估计</span></div>
               <div id="insight-grade-summary" class="grade-summary">分析完成后显示双方本局指标</div>
               <div id="insight-performance" class="insight-performance">本局表现分将在分析完成后显示</div>
+            </div>
+            <div class="ins-card" id="insight-extra-card">
+              <div class="ins-card-title">深度画像 <span>吻合度 · 转折点 · 九宫格 · 棋风威胁链 · VCF/VCT</span></div>
+              <div id="insight-extra" class="insight-extra"><div class="qjx-empty">分析完成后显示阶段吻合度、转折点、落点九宫格、棋风威胁链与杀法机会。</div></div>
             </div>
             <div class="ins-card rating-card">
               <div class="ins-card-title">棋手等级 <span>按棋手分别建档 · 执黑执白合并 · 双闸门</span></div>
@@ -1140,7 +1196,7 @@ window.__QJ_APP_CONSUME();
 /* 构建号自检：页面若跑的是旧缓存（HTML/JS 未更新），自动刷新一次拿到新版本。
    三处必须一致：本脚本 BUILD、app.js 的 QJ_BUILD、version.json 的 build。 */
 (function () {
-  var BUILD = '20261226-1215';
+  var BUILD = '20261226-1555';
   var KEY = 'qj_build_reload';
   // 全局强制更新入口：任何页面都能调用。刷新前把已分析好的洞察结果落盘，
   // 结果缓存跨构建号有效（键里只有评级协议+设置+棋谱，不含 BUILD），刷新后秒开恢复。
@@ -1186,7 +1242,7 @@ window.__QJ_APP_CONSUME();
     var sc = share();
     var ts = Date.now();
     var url = 'version.json?t=' + ts + (sc ? '&sharecode=' + encodeURIComponent(sc) : '');
-    var mirrorUrl = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@deeaca4f581fab96ccd93f7c2f4ec25fa3771a01/version.json?t=' + ts;
+    var mirrorUrl = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@716ebc2a8f3ec10950e534ca4e4f6d05cba4bc7b/version.json?t=' + ts;
     function fetchVersionOne(u) {
       var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
       var timer = setTimeout(function () { try { ctl && ctl.abort(); } catch (e) {} }, 3500);

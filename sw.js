@@ -12,13 +12,13 @@
  */
 'use strict';
 
-var SW_VERSION = 'wzq-cache-20261226-1215';
+var SW_VERSION = 'wzq-cache-20261226-1555';
 var CACHE = 'wzq-static-' + SW_VERSION;
 // 固定不可变 commit 镜像：jsDelivr @branch 有 12h 缓存且忽略 ?v=，会把旧 worker/app 写进新缓存键。
 // 固定 40 位 commit sha 内容永不变，再叠加正文版本标记二次校验，彻底杜绝新旧混装。
-var MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@deeaca4f581fab96ccd93f7c2f4ec25fa3771a01/';
+var MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@716ebc2a8f3ec10950e534ca4e4f6d05cba4bc7b/';
 var EXPECT_WORKER_TAG = 'QJ_WORKER_VERSION = 100';
-var EXPECT_APP_TAG = "QJ_BUILD = '20261226-1215'";
+var EXPECT_APP_TAG = "QJ_BUILD = '20261226-1555'";
 
 // 首屏核心资源：这些走缓存优先，命中即秒开。URL 带 ?v= 版本号，升级后自动失效。
 // insight-worker.js 按带 ?v=95 的完整查询串缓存（每次 Worker 版本升级 URL 随之变化），
@@ -29,7 +29,7 @@ var PRECACHE = [
   './styles.css?v=100',
   './mobile.css?v=65',
   './dep-bundle.js?v=313',
-  './app.js?v=317',
+  './app.js?v=318',
   './library-worker.js?v=1',
   './insight-worker.js?v=100',
   './engine/rapfi-single-044-simd128.js',
@@ -234,7 +234,7 @@ function precacheOne(cache, url, ms) {
   }).catch(function () {});
 }
 
-var CORE_PRECACHE = ['./', './index.html', './styles.css?v=100', './mobile.css?v=65', './dep-bundle.js?v=313', './app.js?v=317', './insight-worker.js?v=100', './engine/rapfi-multi-044-simd128.js', './engine/rapfi-single-044-simd128.js'];
+var CORE_PRECACHE = ['./', './index.html', './styles.css?v=100', './mobile.css?v=65', './dep-bundle.js?v=313', './app.js?v=318', './insight-worker.js?v=100', './engine/rapfi-multi-044-simd128.js', './engine/rapfi-single-044-simd128.js'];
 
 // 安装必须毫秒级完成：绝不阻塞等待国内慢速 GitHub Pages 网络预缓存，
 // 立即 skipWaiting，让 sw.js 一旦下载完立刻进入 activate 接管当前页面（拿到 COOP/COEP）。

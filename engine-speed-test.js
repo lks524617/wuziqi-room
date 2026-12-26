@@ -392,7 +392,7 @@ function createWorkerVm() {
   check('v318 app 含双槽衍生缓存与 VCF 页面扫描', app.includes('_insightFactsCache') && app.includes('insightDerivedFactsCached') && app.includes('qjRunVcfScan'));
   check('v318 app PDF 含 05 阶段与落点 / 06 攻防画像 / 07 杀法机会 且九宫格推进 y', app.includes("secBar('05', '阶段与落点'") && app.includes("secBar('06', '攻防画像'") && app.includes("secBar('07', '杀法机会'") && app.includes('y += 118;'));
   check('v318 app 棋风字段使用 styleLabel / chainText / defense', app.includes('st.styleLabel || st.style') && app.includes('st.chainText || st.summary') && app.includes('st.defense || st.opponentThreats'));
-  check('v318 index 含深度画像卡片与 qjx 样式', html.includes('id="insight-extra-card"') && html.includes('id="qjx-vcf-btn"') && html.includes('qj-insight-extra-style'));
+  check('v318 index 含深度画像卡片与 qjx 样式', html.includes('id="insight-extra-card"') && html.includes('id="insight-extra"') && html.includes('.qjx-vcf-card') && html.includes('qj-insight-extra-style'));
   check('v318 worker 未改（仍 v100）', /QJ_WORKER_VERSION = 100/.test(worker));
   console.log('\n通过 ' + pass + ' 项，失败 ' + fail + ' 项');
   process.exit(fail ? 1 : 0);
