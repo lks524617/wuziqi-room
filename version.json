@@ -1,7 +1,7 @@
 {
-  "build": "20261226-0100",
+  "build": "20261226-0950",
   "resources": {
-    "app.js": "314",
+    "app.js": "315",
     "peer-cloud.js": "1",
     "peerjs.min.js": "1",
     "local-cloud.js": "1",
@@ -9,7 +9,7 @@
     "gomoku.js": "31",
     "renju-forbidden.js": "1",
     "puzzles-data.js": "2",
-    "insight-worker.js": "98",
+    "insight-worker.js": "99",
     "styles.css": "100",
     "mobile.css": "65",
     "lizzie-assets.js": "4",
@@ -21,5 +21,5 @@
     "library-worker.js": "1",
     "renju-lib-loader.js": "1"
   },
-  "note": "v314 (20261226-0100)：① 修复冷启动多线程权重下完后还要白等约40秒——Emscripten 胶水原生支持 wasmBinary，boot 直接喂入已校验的 1.2MB wasmCheckBuf，不再回源慢速 GitHub Pages 拉 .wasm；SW 的 .wasm 分支同步改为多镜像缓冲竞速并缓存。② 根治思考中切规则/改盘面偶发假停：新增会话 dispatched 门控，新会话 YXNBEST 实际下发给引擎之前收到的旧裸坐标只视作引擎空闲、绝不触发 anFinishByBare；analyzeStartCore 清理命令队列中残留的 STOP 与旧 YX 命令并清空残留 idle 定时器。③ dep-bundle.js 内容未变，直接固定到已缓存的不可变 commit 源秒取。精确搜索内核、NNUE 网络、坐标与参数均保持不动。app v314 / worker v98。"
+  "note": "v315 (20261226-0950)：① 根治拆棋「分析几手/一阵后莫名停下」——持续分析改真无限分析模式：TIMEOUT_MATCH 0 + TIMEOUT_TURN 0 让 Rapfi 进入 Infinite（isAnalysisMode），不再受 OptiTime(约285s) 自然收手、也不再从 TIME_LEFT 累计扣减搜索预算；分析页只有用户停止/摆子/切规则（或引擎立即成五秒解）才结束，停下来后无需再点计算分析。② 速度：线程上限从 min(8, 核数) 放开到 min(16, 逻辑核心数)，本机 i5-12400(6C/12T) 同局面实测 8 线程约 0.49~0.74M NPS、12 线程约 0.75~0.78M NPS（+25~55%），并迁移旧默认值 8 到新上限（手选过的尊重用户）。精确 044 内核 / NNUE 权重 / 坐标 / 规则完全未动。app v315 / worker v99。"
 }

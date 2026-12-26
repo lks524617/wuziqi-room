@@ -10,7 +10,7 @@
  *   上游开源项目 Rapfi（作者 dhbloo，GPLv3）：https://github.com/dhbloo/rapfi
  */
 
-var QJ_WORKER_VERSION = 98; // v313: 搜索/坐标/泵完全继承 v95 精确内核；权重与 wasm 改 fastly/cdn/testingcf 正文竞速（8s 空闲超时+90KB/s 下限）
+var QJ_WORKER_VERSION = 99; // v315: 持续分析改真无限分析模式（TIMEOUT_TURN/TIMEOUT_MATCH=0，不再被 OptiTime 自然收手并扣减 TIME_LEFT）；线程默认上限放到逻辑核心数(<=16)；精确 044 内核/评估/规则/坐标不动
 
 // Emscripten pthread 子工作线程会以 name="em-pthread" 加载本脚本。
 // 此时只需加载引擎脚本，其末尾的 `isPthread && Rapfi()` 会自动接管线程，
@@ -540,7 +540,7 @@ function normalizeOptions(raw) {
     // 旧实现这里硬编码 threads:1，导致界面设多少线程引擎都只跑 1 线程（速度只有几十 K nps）。
     // 实测 i5-12400(6P/12T) 上 threads=8 + hashMb=256（与官方 Meter 网页版默认完全一致）收敛最深最稳：
     // P13 10s 达 d22 J6 54.7%/d22、12s 达 d23 稳定不回跳；512MB 哈希/超 8 线程反而增加 TT 争用拖慢加深。
-    threads: ENGINE_MULTI ? clampInt(raw.threads, 1, 16, Math.min(8, Math.max(1, Number(navigator.hardwareConcurrency) || 8))) : 1,
+    threads: ENGINE_MULTI ? clampInt(raw.threads, 1, 16, Math.min(16, Math.max(1, Number(navigator.hardwareConcurrency) || 8))) : 1,
     hashMb: clampInt(raw.hashMb, 128, 1536, 256),
     // 评级档只走 nodes，绝不下发有效的 TIMEOUT_TURN；其它档按节点/时间先到为准。
     cutoff: cutoff,
@@ -665,7 +665,7 @@ function setRule(ruleId) {
 // 避免每步重发 HASH_SIZE 重分配哈希表（清 TT、卡内存）和 CAUTION_FACTOR 触发内部重建。
 function applyConfig(opts) {
   opts = opts || {};
-  var wantT = ENGINE_MULTI ? clampInt(opts.threads, 1, 16, Math.min(8, Math.max(1, Number(navigator.hardwareConcurrency) || 8))) : 1;
+  var wantT = ENGINE_MULTI ? clampInt(opts.threads, 1, 16, Math.min(16, Math.max(1, Number(navigator.hardwareConcurrency) || 8))) : 1;
   if (wantT !== currentThreads) { currentThreads = wantT; cmd('INFO THREAD_NUM ' + wantT); }
   var wantH = clampInt(opts.hashMb, 128, 1536, 256);
   if (wantH !== currentHashMb) { currentHashMb = wantH; lastHashAllocKb = 0; cmd('INFO HASH_SIZE ' + (wantH * 1024)); }
@@ -688,13 +688,23 @@ function applyStrength(opts) {
   if (currentUseDb !== 0) { currentUseDb = 0; cmd('INFO USEDATABASE 0'); }
 }
 
-// 时间截止：movetimeMs <= 0 视为连续分析（TIMEOUT_TURN 1 小时），单段靠 STOP 握手收尾；
-// movetimeMs > 0 由引擎按 TIMEOUT_TURN 截止。TIME_LEFT 固定给大值，防止全局剩余时间提前收手。
+// 时间控制（v99 真无限分析模式）：
+//   movetimeMs <= 0（拆棋页「计算分析」/全盘扫描/单点深算的持续分析）：
+//     TIMEOUT_MATCH 0 + TIMEOUT_TURN 0 -> Rapfi setTimeControl(0, 0) 进入 Infinite（timeLimit=false、
+//     isAnalysisMode()=true）。搜索不再受 OptiTime 时间管理约束、也不会从 TIME_LEFT 扣减余额，
+//     只有 STOP（用户停止/摆子/切规则）或引擎秒解（立即成五）才会吐出裸坐标。
+//   v98 及以前发的是 TIMEOUT_TURN 3600000 + TIME_LEFT/TIMEOUT_MATCH 6000000，timeLimit=true：
+//     引擎跑完自己的 OptiTime（20261226 原生 044 实测 OptiTime 285s / MaxTime 857s）会自然打印裸坐标，
+//     worker 把它当「分析完成」发 analyze-done，界面便莫名停算、要再点一次计算分析；更糟的是每次搜索还从
+//     TIME_LEFT 扣减用时，拆棋越久预算越短（OptiTime 约 = 剩余时间/22），最后几秒就停。
+//   movetimeMs > 0（复盘报告/逐手洞察/有限思考）：Turn-only 计时：TIMEOUT_MATCH 0 + TIMEOUT_TURN=N。
+// 发送顺序固定先 TIMEOUT_MATCH 再 TIMEOUT_TURN：后发的 TIMEOUT_TURN 会按「当前 matchTime」重新 setTimeControl，
+// 必须确保那时 matchTime 已是 0，否则会被解析成 Match+Turn 模式而不是 Turn-only / Infinite。
 function applyTimeControl(movetimeMs) {
-  var turn = Number(movetimeMs) > 0 ? Math.round(Number(movetimeMs)) : 3600000;
+  var turn = Number(movetimeMs) > 0 ? Math.round(Number(movetimeMs)) : 0;
+  if (currentTimeoutMatch !== 0) { currentTimeoutMatch = 0; cmd('INFO TIMEOUT_MATCH 0'); }
   if (turn !== currentTimeoutTurn) { currentTimeoutTurn = turn; cmd('INFO TIMEOUT_TURN ' + turn); }
-  if (currentTimeLeft !== 6000000) { currentTimeLeft = 6000000; cmd('INFO TIME_LEFT 6000000'); }
-  if (currentTimeoutMatch !== 6000000) { currentTimeoutMatch = 6000000; cmd('INFO TIMEOUT_MATCH 6000000'); }
+  if (currentTimeLeft !== 2147483647) { currentTimeLeft = 2147483647; cmd('INFO TIME_LEFT 2147483647'); }
 }
 
 function applySetup(ruleId, rawOptions, forceReset) {
@@ -987,7 +997,7 @@ function warmupEngine() {
     bootWarmTimer = setTimeout(finish, 3500);
     try {
       cmd('INFO MAX_NODE 64');
-      cmd('INFO TIMEOUT_TURN 3600000');
+      // v99：预热沿用 boot 的无限分析模式（TIMEOUT_TURN 0），不再单独改成 3600000；预热由 MAX_NODE 64 收束。
       cmd('YXBLOCKRESET');
       cmd('YXBOARD DONE');
       cmd('YXNBEST 1');
@@ -1085,7 +1095,7 @@ async function boot(bootOpts) {
     engineBusy = false; anEngineDirty = false;
 
     var bootThreads = ENGINE_MULTI
-      ? clampInt(bootOpts.threads, 1, 16, Math.min(8, Math.max(1, Number(navigator.hardwareConcurrency) || 8)))
+      ? clampInt(bootOpts.threads, 1, 16, Math.min(16, Math.max(1, Number(navigator.hardwareConcurrency) || 8)))
       : 1;
     var bootHash = clampInt(bootOpts.hashMb, 128, 1536, 256);
     try { cmd('START 15'); } catch (e0) {}
@@ -1453,7 +1463,8 @@ function analyzeStartCore(msg) {
   var infinite = !(Number(msg.movetimeMs) > 0);
   var chunked = infinite && !ENGINE_MULTI;
   var chunkMs = mode === 'balance' ? 600 : AN_CHUNK_MS;
-  var turnMs = infinite ? (chunked ? chunkMs : 3600000) : clampInt(msg.movetimeMs, 100, 3600000, 5000);
+  // v99：多线程无限分析传 0（真 Infinite），只有单线程分段兜底才用 chunkMs 限时收尾。
+  var turnMs = infinite ? (chunked ? chunkMs : 0) : clampInt(msg.movetimeMs, 100, 3600000, 5000);
   applyTimeControl(turnMs);
 
   if (msg.options && msg.options.reset) cmd('YXHASHCLEAR');
@@ -1668,7 +1679,7 @@ function analyzeScanStartCore(msg) {
   var infinite = !(Number(msg.movetimeMs) > 0);
   var chunked = infinite && !ENGINE_MULTI;
   var budget = infinite ? (chunked ? AN_CHUNK_MS : 0) : clampInt(msg.movetimeMs, 100, 10000, 1500);
-  applyTimeControl(infinite ? (chunked ? AN_CHUNK_MS : 3600000) : budget);
+  applyTimeControl(infinite ? (chunked ? AN_CHUNK_MS : 0) : budget);
   var board = buildYxboard(msg.moves || []);
   clearLines();
   resetRoundParser();
@@ -2109,9 +2120,8 @@ async function aiMove(token, moves, budgetMs, ruleId, rawOptions, styleKey, aiCo
   // 具体 movetimeMs 在下方 probe 算出 obvious.factor 后写入，让复杂度系数也生效。
   opts.cutoff = 'movetime';
   opts.nodesCap = 0;
-  // 照抄复盘器：匹配总超时给极大值，避免引擎按总时长提前收手；
-  // 真正的单手截止由 applyLimits 的 TIMEOUT_TURN 决定，卡死兜底交给主线程 watchdog。
-  cmd('INFO TIMEOUT_MATCH 6000000');
+  // v315：时间限制统一交给下方 aiSearch/aiSearchMulti -> applyLimits -> applyTimeControl 下发（TIMEOUT_MATCH 0 + Turn-only）。
+  // 旧版在这里手写 TIMEOUT_MATCH 6000000 会绕过 worker 的时间控制缓存，导致引擎残留 matchTime 污染后续无限分析。
   var style = AI_STYLES[styleKey] || AI_STYLES.balanced;
   var board = aiBoardFromMoves(moves);
   var ban = Object.create(null);
@@ -2271,7 +2281,7 @@ async function aiCandidateSearch(token, moves, budgetMs, ruleId, rawOptions, cou
   if (!booted) { self.postMessage({ evt: 'ai-candidates-fail', token: token, message: '引擎尚未就绪' }); return; }
   if (token !== scanToken) return;
   var opts = applySetup(ruleId, rawOptions, rawOptions && rawOptions.reset) || normalizeOptions(rawOptions);
-  cmd('INFO TIMEOUT_MATCH 6000000');
+  // v315：时间限制由 aiSearchMulti -> applyLimits -> applyTimeControl 统一下发，不再手写 TIMEOUT_MATCH 6000000。
   var board = aiBoardFromMoves(moves);
   var ban = Object.create(null);
   for (var i = 0; i < (banned || []).length; i++) ban[banned[i].x + ',' + banned[i].y] = 1;
@@ -2413,9 +2423,8 @@ async function scan(token, moves, budgetMs, ruleId, skipOpening, rawOptions, sta
       terminalWinner = pc === 1 ? '黑胜' : '白胜';
     }
   }
-  // 照抄复盘器：整局扫描时匹配总超时给极大值，让每手 TIMEOUT_TURN 真正跑满；
-  // 单手卡死由主线程 watchdog（safetyMs）兜底，不再用总时长约束引擎。
-  cmd('INFO TIMEOUT_MATCH 6000000');
+  // v315：每手时间限制统一由 applyLimits -> applyTimeControl 下发（TIMEOUT_MATCH 0 + Turn-only），
+  // 不再手写 TIMEOUT_MATCH 6000000（绕过缓存会污染后续拆棋无限分析）；单手卡死仍由主线程 watchdog 兜底。
   for (var i = begin; i <= finish; i++) {
     if (token !== scanToken) return;
     // 连珠定式前 5 手不进入胜率统计，也不浪费引擎时间逐手搜索。
