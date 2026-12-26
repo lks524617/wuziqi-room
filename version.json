@@ -1,7 +1,7 @@
 {
-  "build": "20261226-0950",
+  "build": "20261226-1200",
   "resources": {
-    "app.js": "315",
+    "app.js": "316",
     "peer-cloud.js": "1",
     "peerjs.min.js": "1",
     "local-cloud.js": "1",
@@ -9,7 +9,7 @@
     "gomoku.js": "31",
     "renju-forbidden.js": "1",
     "puzzles-data.js": "2",
-    "insight-worker.js": "99",
+    "insight-worker.js": "100",
     "styles.css": "100",
     "mobile.css": "65",
     "lizzie-assets.js": "4",
@@ -21,5 +21,5 @@
     "library-worker.js": "1",
     "renju-lib-loader.js": "1"
   },
-  "note": "v315 (20261226-0950)：① 根治拆棋「分析几手/一阵后莫名停下」——持续分析改真无限分析模式：TIMEOUT_MATCH 0 + TIMEOUT_TURN 0 让 Rapfi 进入 Infinite（isAnalysisMode），不再受 OptiTime(约285s) 自然收手、也不再从 TIME_LEFT 累计扣减搜索预算；分析页只有用户停止/摆子/切规则（或引擎立即成五秒解）才结束，停下来后无需再点计算分析。② 速度：线程上限从 min(8, 核数) 放开到 min(16, 逻辑核心数)，本机 i5-12400(6C/12T) 同局面实测 8 线程约 0.49~0.74M NPS、12 线程约 0.75~0.78M NPS（+25~55%），并迁移旧默认值 8 到新上限（手选过的尊重用户）。精确 044 内核 / NNUE 权重 / 坐标 / 规则完全未动。app v315 / worker v99。"
+  "note": "v315 (20261226-0950)：① 根治拆棋「分析几手/一阵后莫名停下」——持续分析改真无限分析模式：TIMEOUT_MATCH 0 + TIMEOUT_TURN 0 让 Rapfi 进入 Infinite（isAnalysisM | v316 (20261226-1200)：多线程拆棋分析加屏障：每次开局强制重发 INFO RULE/SHOW_DETAIL/CAUTION（幂等）并按 BLOCKRESET→YXBOARD→YXSHOWFORBID 下发，等引擎 FORBID 应答确认空闲且规则/棋盘生效后才发 YXNBEST；结束补发一条 YXSHOWFORBID 清队列。屏障 1.3s 无应答 / YXNBEST 后 1.5s 无 PV 则 STOP 握手重放（≤5 次）；刚派发 <1.2s 无 PV 裸坐标判为迟到 STOP 确认按重放处理；STOP 去重并把忙泵 350→700ms、idle tick 250→700ms 节流。评估/搜索/规则/坐标/胜率显示未动。app v316 / worker v100。"
 }

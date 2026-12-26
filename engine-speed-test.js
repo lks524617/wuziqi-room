@@ -38,19 +38,19 @@ check('AN_HASH_DEFAULT=256', /const AN_HASH_DEFAULT = 256;/.test(app));
 check('未显式设置旧 512 一次性迁移 256 且尊重后续手选', app.includes('qj_analysis_hash_v310_opt') && app.includes("qj_analysis_hash_explicit") && app.includes("localStorage.setItem('qj_analysis_hash', String(AN_HASH_DEFAULT))"));
 check('worker 默认 hashMb=256', /hashMb: clampInt\(raw\.hashMb, 128, 1536, 256\)/.test(worker));
 
-console.log('\n=== 版本链一致（build 20261226-0950 / app v315 / worker v99）===');
-check('version.json build=20261226-0950', ver.build === '20261226-0950');
-check('version.json app.js=315', ver.resources['app.js'] === '315');
-check('version.json insight-worker.js=99', ver.resources['insight-worker.js'] === '99');
-check('app.js QJ_BUILD=20261226-0950', /QJ_BUILD = '20261226-0950'/.test(app));
-check('index.html BUILD=20261226-0950', /var BUILD = '20261226-0950'/.test(html));
-check('index.html wantBuild=20261226-0950', /QJ_BUILD = '20261226-0950'/.test(html));
-check('index.html app.js?v=315', /app\.js\?v=315/.test(html));
-check('index.html QJ_APP_VERSION=315', /QJ_APP_VERSION = '315'/.test(html));
+console.log('\n=== 版本链一致（build 20261226-1200 / app v316 / worker v100）===');
+check('version.json build=20261226-1200', ver.build === '20261226-1200');
+check('version.json app.js=316', ver.resources['app.js'] === '316');
+check('version.json insight-worker.js=100', ver.resources['insight-worker.js'] === '100');
+check('app.js QJ_BUILD=20261226-1200', /QJ_BUILD = '20261226-1200'/.test(app));
+check('index.html BUILD=20261226-1200', /var BUILD = '20261226-1200'/.test(html));
+check('index.html wantBuild=20261226-1200', /QJ_BUILD = '20261226-1200'/.test(html));
+check('index.html app.js?v=316', /app\.js\?v=316/.test(html));
+check('index.html QJ_APP_VERSION=316', /QJ_APP_VERSION = '316'/.test(html));
 check('index.html 提前注册 sw.js?v=10', /serviceWorker\.register\('\.\/sw\.js\?v=10'/.test(html));
-check('sw.js SW_VERSION 为新缓存名', /SW_VERSION = 'wzq-cache-20261226-0950'/.test(sw));
-check('sw.js PRECACHE app.js?v=315 与 worker?v=99', /app\.js\?v=315/.test(sw) && /insight-worker\.js\?v=99/.test(sw));
-check('app.js 使用 insight-worker.js?v=99', (app.match(/insight-worker\.js\?v=99/g) || []).length >= 2);
+check('sw.js SW_VERSION 为新缓存名', /SW_VERSION = 'wzq-cache-20261226-1200'/.test(sw));
+check('sw.js PRECACHE app.js?v=316 与 worker?v=100', /app\.js\?v=316/.test(sw) && /insight-worker\.js\?v=100/.test(sw));
+check('app.js 使用 insight-worker.js?v=100', (app.match(/insight-worker\.js\?v=100/g) || []).length >= 2);
 check('app.js 注册 sw.js?v=10 并禁用 HTTP 缓存', /serviceWorker\.register\('\.\/sw\.js\?v=10', \{ updateViaCache: 'none' \}\)/.test(app));
 
 console.log('\n=== 044 精确内核接入与内嵌一致（禁止 464 / 禁止近似优化）===');
@@ -59,10 +59,10 @@ check('worker 使用 rapfi-044.data 与正确 SHA256', worker.includes('rapfi-04
 check('worker multi wasm SHA 正确', worker.includes('b0be2080d83b144686e01d0e6c4065a8debb1d76f3d158348d1435fdcf83740a'));
 check('worker single wasm SHA 正确', worker.includes('1aa6a4e095785a289fdb071a8c8a0abc96476856ae69dddba9575f3a49fef689'));
 check('worker 无残留 464 内核引用', !worker.includes('rapfi-single-464-simd128.js') && !worker.includes('rapfi-multi-464-simd128.js') && !worker.includes('rapfi-464.data'));
-check('worker QJ_WORKER_VERSION=99', /QJ_WORKER_VERSION = 99/.test(worker));
+check('worker QJ_WORKER_VERSION=100', /QJ_WORKER_VERSION = 100/.test(worker));
 check('权重分片下载固定不可变 commit（不用 @main/engine）', worker.slice(worker.indexOf('function assetDownloadUrl'), worker.indexOf('function assetUrlCandidates')).indexOf('@main/engine/') < 0 && worker.slice(worker.indexOf('function assetDownloadUrl'), worker.indexOf('function assetUrlCandidates')).indexOf('@f71d32ca26340b478e50a60b081bc22b628b3974/engine/') >= 0);
 check('worker 传 arguments: []', /arguments: \[\]/.test(worker));
-check('app.js 内嵌 worker v99', app.includes('window.__QJ_WORKER_EMBED_VERSION__ = 99'));
+check('app.js 内嵌 worker v100', app.includes('window.__QJ_WORKER_EMBED_VERSION__ = 100'));
 const embedSeg = app.slice(app.indexOf('/* QJ_EMBED_BEGIN */'), app.indexOf('/* QJ_EMBED_END */'));
 check('app.js 内嵌 044 引擎键且无 464 键', embedSeg.includes('"rapfi-single-044-simd128.js":') && embedSeg.includes('"rapfi-multi-044-simd128.js":') && !embedSeg.includes('464'));
 check('worker 保留 Meter-Gomoku / dhbloo 来源标注', worker.includes('https://github.com/xiaoxu4452/Meter-Gomoku/tree/main/calc/engine') && worker.includes('https://github.com/dhbloo/rapfi'));
@@ -114,7 +114,7 @@ check('index.html <head> 仅预取 dep-bundle 与 app.js（底部独立标签才
 check('index.html 底部消费函数按 1..12 顺序执行依赖后执行 app.js，且无裸 <script src> 依赖', !/<script src="(?!https?:)[^"]+"><\/script>/.test(html) && html.lastIndexOf('window.__QJ_APP_CONSUME();') > html.indexOf('</head>') && html.indexOf('for (var i = 0; i < 12; i++)') > 0 && html.indexOf('window.__QJ_DEPS_READY__ = true;') > html.indexOf('for (var i = 0; i < 12; i++)'));
 check('index.html 不再用阻塞原域连接的 app.js preload', !html.includes('<link rel="preload" as="script" href="./app.js'));
 check('worker 权重分片竞速含 fastly/cdn/testingcf 且无 gcore 主源', worker.indexOf("partRaceSources") >= 0 && worker.indexOf("fastly.jsdelivr.net") >= 0 && worker.indexOf("testingcf.jsdelivr.net") >= 0 && worker.indexOf("fetchPartRaced") >= 0);
-check('app.js 内嵌 worker v99', app.includes('window.__QJ_WORKER_EMBED_VERSION__ = 99'));
+check('app.js 内嵌 worker v100', app.includes('window.__QJ_WORKER_EMBED_VERSION__ = 100'));
 const swEngSeg = sw.slice(sw.indexOf("if (url.pathname.indexOf('/engine/') >= 0) {"), sw.indexOf("if (url.pathname.indexOf('/engine/') >= 0) {") + 1800);
 check('SW engine 目录 js 缓存命中返回 withIsolation(hit, false)', /if \(hit\) return withIsolation\(hit, false\);/.test(swEngSeg) && /return withIsolation\(r, false\);/.test(swEngSeg));
 
@@ -316,7 +316,7 @@ function createWorkerVm() {
   check('v314 app.js 内嵌 worker 与 insight-worker.js 逐字节一致', (function(){ const m = app.match(/^window\.__QJ_WORKER_SRC__ = (.*);$/m); return !!(m && JSON.parse(m[1]) === worker); })());
   check('v314 精确内核参数/去knots/来源标注未动', worker.includes('3600000') && worker.includes('patchDataConfigNoKnots') && app.includes('github.com/xiaoxu4452/Meter-Gomoku'));
   console.log('\n=== v315 真无限分析模式 + 线程扩容专项 ===');
-  check('v315 worker 版本 99', /QJ_WORKER_VERSION = 99/.test(worker));
+  check('v316 worker 版本 100', /QJ_WORKER_VERSION = 100/.test(worker));
   check('v315 worker 工作线程默认上限 min(16, 逻辑核心)', (worker.match(/Math\.min\(16, Math\.max\(1, Number\(navigator\.hardwareConcurrency\) \|\| 8\)\)/g) || []).length === 3 && !/Math\.min\(8, Math\.max\(1, Number\(navigator\.hardwareConcurrency\)/.test(worker));
   check('v315 app 迁移旧默认 8 线程 + 手选标记', app.includes('function anMigrateThreadsV315()') && app.includes('qj_analysis_threads_v315_migrated') && app.includes("localStorage.setItem('qj_analysis_threads_v315_explicit', '1')") && app.includes('anMigrateThreadsV315();'));
   check('v315 精确内核权重/规则/坐标/去knots 均未动', worker.includes('patchDataConfigNoKnots') && worker.includes('rapfi-044.data') && worker.includes('flipY_X') && /maxDepth: 99|md, 1, 200, 99/.test(worker) && app.includes('github.com/xiaoxu4452/Meter-Gomoku'));
@@ -338,6 +338,43 @@ function createWorkerVm() {
       const q2 = s2.cmdQueue.slice();
       check('VM applyTimeControl 5000 -> 0：发 TIMEOUT_TURN 0 回到真 Infinite', JSON.stringify(q2) === JSON.stringify(['INFO TIMEOUT_TURN 0']), JSON.stringify(q2));
     } catch (e) { fail++; console.log('FAIL v315 VM applyTimeControl 异常: ' + e.message); }
+  })();
+
+  console.log('\n=== v316 规则屏障 + 派发自愈专项 ===');
+  check('v316 worker 版本 100', /QJ_WORKER_VERSION = 100/.test(worker));
+  check('v316 含 setRuleForce（每次分析强制重发 INFO RULE/SHOW_DETAIL）', worker.includes('function setRuleForce(ruleId)') && worker.includes('setRuleForce(ruleId)') && worker.includes("cmd('INFO RULE ' + engineRule)"));
+  check('v316 屏障 YXSHOWFORBID + FORBID 拦截 + 自愈/看门狗/迟到裸坐标防护', worker.includes("cmd('YXSHOWFORBID')") && worker.includes('function anOnForbidLine()') && worker.includes('function anRecoverSession(reason)') && worker.includes('function anArmDispatchWatch(token)') && worker.includes("anRecoverSession('stale-bare')") && worker.includes("anRecoverSession('prep-timeout')") && worker.includes("anRecoverSession('dispatch-no-output')"));
+  check('v316 purge 正则含 YXSHOWFORBID，且禁止旧版裸塞 YXNBEST（ENGINE_MULTI 走 anIssuePrep）', /YXSHOWFORBID\|BEGIN\|BOARD/.test(worker) && worker.includes('if (ENGINE_MULTI) {') && worker.includes('anIssuePrep(anSession);'));
+  check('v316 STOP 去重 + 忙泵/空闲 tick 节流 700ms', worker.includes('now - lastStopSentAt > 700') && worker.includes('Date.now() - lastStopSentAt > 700') && worker.includes('if (/^STOP\\b/.test(t)) {'));
+  (function(){
+    try {
+      const s = createWorkerVm(); s.ENGINE_MULTI = true; s.booted = true; s.engine = { sendCommand: function(){} };
+      s.anResetPrepState(); s.cmdQueue.length = 0;
+      s.anSession = { token: 7, mode: 'analysis', msgMode: 'analysis', active: true, dispatched: false, infinite: true, chunked: false, startedAt: Date.now(), lastEmit: 0, movetimeMs: 0, board: 'YXBOARD 8,7,1 DONE', n: 2, searchCmd: 'YXNBEST 2', stopping: false, ruleId: 4, opts: { threads: 12, hashMb: 256, caution: 3 }, resetReq: false, attempt: 0, sawOutput: false, dispatchedAt: 0 };
+      s.anStartHeartbeat();
+      s.anIssuePrep(s.anSession);
+      const q0 = s.cmdQueue.slice();
+      check('v316 VM：屏障批次含强制 INFO RULE 4 / CAUTION / BLOCKRESET / YXBOARD / 末尾 YXSHOWFORBID，且未掺入 YXNBEST',
+        q0.indexOf('INFO RULE 4') >= 0 && q0.indexOf('INFO CAUTION_FACTOR 3') >= 0 && q0.indexOf('YXBLOCKRESET') !== -1 && q0.indexOf('YXBOARD 8,7,1 DONE') !== -1 && q0[q0.length - 1] === 'YXSHOWFORBID' && q0.indexOf('YXNBEST 2') < 0 && q0.indexOf('INFO RULE 4') < q0.indexOf('YXBOARD 8,7,1 DONE'), JSON.stringify(q0));
+      // 屏障未发出前收到 FORBID：必须忽略（迟到应答）
+      s.anPrepBarrier.sent = false; s.anOnForbidLine();
+      check('v316 VM：屏障未进入等待（sent=false）时 FORBID 不会提前派发 YXNBEST', s.anSession.dispatched === false && s.cmdQueue.indexOf('YXNBEST 2') < 0);
+      // 发送后收到 FORBID -> 派发 YXNBEST 并挂看门狗
+      s.anPrepBarrier.sent = true; s.anOnForbidLine();
+      check('v316 VM：收到 FORBID 应答后置 dispatched=true 并追加 YXNBEST，挂上派发看门狗', s.anSession.dispatched === true && s.anSession.sawOutput === false && s.cmdQueue[s.cmdQueue.length - 1] === 'YXNBEST 2' && s.anWatchTimer !== 0, JSON.stringify({ d: s.anSession.dispatched, w: !!s.anWatchTimer, q: s.cmdQueue.slice(-2) }));
+      // 陈旧计数：旧会话在途 FORBID 被丢弃，不触发派发
+      s.anResetPrepState(); s.cmdQueue.length = 0;
+      s.anSession = { token: 8, mode: 'analysis', msgMode: 'analysis', active: true, dispatched: false, infinite: true, chunked: false, startedAt: Date.now(), lastEmit: 0, movetimeMs: 0, board: 'YXBOARD 8,7,1 DONE', n: 2, searchCmd: 'YXNBEST 2', stopping: false, ruleId: 4, opts: { threads: 12, hashMb: 256, caution: 3 }, resetReq: false, attempt: 0, sawOutput: false, dispatchedAt: 0 };
+      s.anIssuePrep(s.anSession); s.anPrepBarrier.sent = true; s.anStaleForbid = 1; const staleBefore = s.anStaleForbid; s.anOnForbidLine();
+      check('v316 VM：陈旧 FORBID 计数>0 时首条 FORBID 被丢弃（不派发）且计数递减', s.anSession.dispatched === false && s.cmdQueue.indexOf('YXNBEST 2') < 0 && s.anStaleForbid === staleBefore - 1);
+      s.anOnForbidLine();
+      check('v316 VM：丢弃陈旧应答后，下一条真实 FORBID 正常派发 YXNBEST', s.anSession.dispatched === true && s.cmdQueue[s.cmdQueue.length - 1] === 'YXNBEST 2');
+      // 自愈：无输出看门狗触发 -> attempt+1、走 STOP 握手、挂起 replay
+      s.anSession.dispatchedAt = Date.now() - 5000; s.anSession.attempt = 0; s.anSession.sawOutput = false;
+      const rec = s.anRecoverSession('dispatch-no-output');
+      check('v316 VM：自愈挂起 attempt=1/dispatched=false 并置 anEngineDirty/待重放', rec === true && s.anSession.attempt === 1 && s.anSession.dispatched === false && s.anEngineDirty === true && typeof s.anPendingCustom === 'function' && s.cmdQueue.indexOf('STOP') >= 0, JSON.stringify({ a: s.anSession.attempt, d: s.anSession.dispatched, dirty: s.anEngineDirty, q: s.cmdQueue.slice(-2) }));
+      s.anResetPrepState(); clearTimeout(s.anIdleTimer); clearTimeout(s.anHeartbeat); clearTimeout(s.anWatchTimer); clearTimeout(s.anPrepTimer);
+    } catch (e) { fail++; console.log('FAIL v316 VM 异常: ' + e.message); }
   })();
   console.log('\n通过 ' + pass + ' 项，失败 ' + fail + ' 项');
   process.exit(fail ? 1 : 0);

@@ -10,7 +10,7 @@
  *   上游开源项目 Rapfi（作者 dhbloo，GPLv3）：https://github.com/dhbloo/rapfi
  */
 
-var QJ_WORKER_VERSION = 99; // v315: 持续分析改真无限分析模式（TIMEOUT_TURN/TIMEOUT_MATCH=0，不再被 OptiTime 自然收手并扣减 TIME_LEFT）；线程默认上限放到逻辑核心数(<=16)；精确 044 内核/评估/规则/坐标不动
+var QJ_WORKER_VERSION = 100; // v316: 多线程分析加规则/摆盘屏障(YXSHOWFORBID 应答)+派发自愈+迟到裸坐标防护+STOP 去重；精确 044 内核/评估/规则/坐标不动
 
 // Emscripten pthread 子工作线程会以 name="em-pthread" 加载本脚本。
 // 此时只需加载引擎脚本，其末尾的 `isPthread && Rapfi()` 会自动接管线程，
@@ -590,7 +590,7 @@ function pumpStep() {
   var head = cmdQueue[0];
   var isStop = /^STOP\b/.test(head);
   if (engineBusy && !isStop) {
-    if (now - lastStopSentAt > 350) {
+    if (now - lastStopSentAt > 700) {
       lastCmdSentAt = now; lastStopSentAt = now;
       try { engine.sendCommand('STOP'); } catch (e) {}
       pumpSchedule(CMD_GAP_MS);
@@ -603,6 +603,11 @@ function pumpStep() {
   now = Date.now();
   lastCmdSentAt = now;
   if (isStop) lastStopSentAt = now;
+  // v316：屏障命令真正下发到引擎后开始计时等 FORBID 应答
+  if (/^YXSHOWFORBID\b/.test(head) && anPrepBarrier && !anPrepBarrier.sent) {
+    anPrepBarrier.sent = true;
+    anArmPrepTimer(anPrepBarrier.token);
+  }
   if (/^(YXNBEST|YXSEARCHDEFEND|YXBALANCEONE|YXBALANCETWO|BEGIN|BOARD|TURN|YXTURN)\b/.test(head)) engineBusy = true;
   if (/^(YXNBEST|YXSEARCHDEFEND|YXBALANCEONE|YXBALANCETWO)\b/.test(head) && anSession && anSession.active) anSession.dispatched = true;
   try {
@@ -619,7 +624,9 @@ function cmd(s) {
   if (!engine) return;
   var t = String(s || '');
   if (!t) return;
-  if (/^STOP\b/.test(t) && cmdQueue.length && /^STOP\b/.test(cmdQueue[cmdQueue.length - 1])) return;
+  if (/^STOP\b/.test(t)) {
+    for (var si = 0; si < cmdQueue.length; si++) { if (/^STOP\b/.test(cmdQueue[si])) return; }
+  }
   cmdQueue.push(t);
   pumpSchedule(0);
 }
@@ -659,6 +666,19 @@ function setRule(ruleId) {
     currentCaution = 0; // 切换规则可能重置候选范围/内部局面参数，下一行 diff 补发
   }
   if (currentDeep !== 2) { currentDeep = 2; cmd('INFO SHOW_DETAIL 2'); }
+}
+
+// v316：每次分析开局强制重发 INFO RULE / SHOW_DETAIL（幂等；Rapfi 仅在规则值变化时清空 TT）。
+// 即使历史上某条 INFO RULE 在引擎 thinking 时被丢弃、或 JS 缓存 currentRule 与引擎真实规则脱节，
+// 下一次分析也一定把规则校正为界面所选规则，杜绝「界面有禁手、引擎按自由规则算」。
+function setRuleForce(ruleId) {
+  var rid = Number(ruleId);
+  var engineRule = rid === 4 ? 4 : (rid === 2 ? 2 : (rid === 1 ? 1 : (rid === 5 ? 5 : (rid === 6 ? 6 : 0))));
+  currentRule = engineRule;
+  cmd('INFO RULE ' + engineRule);
+  currentCaution = 0; // 强制随后的 applyConfig 重发 CAUTION_FACTOR 3/5
+  currentDeep = 2;
+  cmd('INFO SHOW_DETAIL 2');
 }
 
 // 只在配置真正变化时下发 THREAD_NUM / HASH_SIZE / CAUTION_FACTOR：
@@ -1069,16 +1089,31 @@ async function boot(bootOpts) {
       var am = /Allocated (\d+) KB for transposition table/.exec(s);
       if (am) lastHashAllocKb = parseInt(am[1], 10);
       var rEv = roundFeed(s);
+      // v316：屏障/规则真值探针的 FORBID 应答（YXSHOWFORBID 输出）。
+      // 收到它说明引擎此刻空闲，且排在它之前的 INFO RULE / CAUTION / YXBOARD 已全部执行完毕。
+      if (/^FORBID\b/.test(s)) anOnForbidLine();
       if (rEv.isBare) {
         engineBusy = false;
         pumpSchedule(0); // 引擎确认空闲：立即唤醒串行命令泵（泵内仍遵守 CMD_GAP_MS 间隔）
         if (bootWarmPending && rEv.pts.length === 1 && typeof bootWarmFinish === 'function') bootWarmFinish();
         if (scanJob && !scanJob.done) scanOnCoord(scanJob.token, true);
-        if (anSession && anSession.active && !anSession.chunked && anSession.dispatched === true && !anEngineDirty) anFinishByBare();
-        else if (anSession && anSession.active && anSession.chunked && !anSession.stopping && !anEngineDirty) anContinueChunk(anSession.token);
-        if (anEngineDirty) anReleaseEngineIdle();
-      } else if (anSession && anSession.active && rEv.committed) {
-        anScheduleEmit(false);
+        var _skipRelease = false;
+        if (anSession && anSession.active && !anSession.chunked && anSession.dispatched === true && !anEngineDirty) {
+          // v316：YXNBEST 刚发出、本轮还没吐过任何 PV 就收到裸坐标，多半是上一条 STOP 的迟到确认（旧搜索中止）。
+          // 首轮先按“迟到确认”自愈重放；重放后再次无 PV 立即吐坐标则按自然终局收尾（兼容开局即终局的极端盘面）。
+          var _sinceDisp = Date.now() - (anSession.dispatchedAt || 0);
+          if (!anSession.sawOutput && (anSession.attempt || 0) === 0 && _sinceDisp < 1200) _skipRelease = anRecoverSession('stale-bare');
+          else anFinishByBare();
+        } else if (anSession && anSession.active && anSession.chunked && !anSession.stopping && !anEngineDirty) {
+          anContinueChunk(anSession.token);
+        }
+        if (anEngineDirty && !_skipRelease) anReleaseEngineIdle();
+      } else {
+        if (anSession && anSession.active && anSession.dispatched && !anSession.sawOutput && (s.indexOf('INFO PV ') === 0 || rEv.committed)) {
+          anSession.sawOutput = true;
+          clearTimeout(anWatchTimer); anWatchTimer = 0;
+        }
+        if (anSession && anSession.active && rEv.committed) anScheduleEmit(false);
       }
     },
     onReceiveStderr: function () {},
@@ -1223,6 +1258,12 @@ var anPendingCustom = null;
 var engineBusy = false;
 var bizInflight = 0;
 var anChunkTimer = 0, anEmitTimer = 0;
+// v316：预处理屏障（YXSHOWFORBID -> FORBID 应答）与派发自愈状态
+var anPrepBarrier = null;   // { token, sent }：本轮预处理屏障
+var anPrepTimer = 0;        // 屏障应答超时
+var anWatchTimer = 0;       // YXNBEST 发出后无 PV 输出看门狗
+var anStaleForbid = 0;      // 已取消会话遗留的在途 FORBID 应答（收到即丢弃，自愈时清零）
+var anRecoverBusy = false;  // 自愈重放已挂起（等 STOP 握手）
 
 function anClearPending() {
   anPendingStartMsg = null; anPendingScanMsg = null; anPendingCustom = null;
@@ -1343,6 +1384,9 @@ function anFinishByBare() {
   if (!anSession || !anSession.active || anSession.chunked) return;
   // 新会话的 YXNBEST 尚未真正发给引擎前收到的裸坐标，只属于上一轮被 STOP 的旧搜索，绝不能结束新会话。
   if (anSession.dispatched !== true || anEngineDirty) return;
+  clearTimeout(anPrepTimer); anPrepTimer = 0;
+  clearTimeout(anWatchTimer); anWatchTimer = 0;
+  anPrepBarrier = null;
   // 若正在给排队的新任务让路（非用户主动 stop），直接静默结束旧会话，新任务马上接棒。
   var silent = anEngineDirty && !anSession.stopping && (anPendingStartMsg || anPendingScanMsg || anPendingCustom);
   anSession.stopping = false;
@@ -1376,7 +1420,7 @@ function anRequestIdle(ms) {
         return;
       }
     }
-    if (engineBusy) { try { cmd('STOP'); } catch (e) {} }
+    if (engineBusy && Date.now() - lastStopSentAt > 700) { try { cmd('STOP'); } catch (e) {} }
     anIdleTimer = setTimeout(tick, 250);
   };
   anIdleTimer = setTimeout(tick, 150);
@@ -1393,6 +1437,137 @@ function anReleaseEngineIdle() {
   if (fn) setTimeout(fn, 0);
   else if (mStart) setTimeout(function () { analyzeStartCore(mStart); }, 0);
   else if (mScan) setTimeout(function () { analyzeScanStartCore(mScan); }, 0);
+}
+
+
+// ===== v316：规则/摆盘屏障 + 派发自愈 =====
+// 背景：Rapfi 的 runProtocol 在 thinking==true 时只认 STOP，其余命令（INFO RULE/YXBOARD/YXNBEST…）全部丢弃；
+// 而 WASM 胶水的 std::cin 会预读队列，高负载时协议线程响应可延迟数百 ms。旧版把 BLOCKRESET/BOARD/YXNBEST
+// 一次性入队，一旦引擎仍在思考或旧 STOP 的裸坐标迟到，就会出现：命令被吞、JS currentRule 与引擎脱节（规则失步）、
+// 旧搜索帧被新会话接管、新会话被迟到裸坐标误收尾（界面“分析几秒自己停了”）。
+// 现在：预处理（RULE/CAUTION/SHOW_DETAIL/HASHCLEAR/BLOCKRESET/YXBOARD）后紧跟一条 YXSHOWFORBID 作屏障，
+// 协议线程逐行执行，它的 FORBID 应答只会在上述每一行都已生效、且引擎空闲时打印出来；收到应答才发 YXNBEST。
+
+function anCancelBarrier(countStale) {
+  clearTimeout(anPrepTimer); anPrepTimer = 0;
+  var b = anPrepBarrier;
+  anPrepBarrier = null;
+  if (b && b.sent && countStale && anStaleForbid < 4) anStaleForbid++;
+}
+
+function anResetPrepState() {
+  anCancelBarrier(true);
+  clearTimeout(anWatchTimer); anWatchTimer = 0;
+  anRecoverBusy = false;
+}
+
+function anPurgeQueueForSearch() {
+  try {
+    var keepQ = [];
+    for (var qi = 0; qi < cmdQueue.length; qi++) {
+      var qc = cmdQueue[qi];
+      if (/^(STOP|YXNBEST|YXSEARCHDEFEND|YXBALANCEONE|YXBALANCETWO|YXBLOCKRESET|YXBOARD|YXSHOWFORBID|BEGIN|BOARD|TURN|YXTURN)\b/.test(qc)) continue;
+      keepQ.push(qc);
+    }
+    cmdQueue.length = 0;
+    for (var qk = 0; qk < keepQ.length; qk++) cmdQueue.push(keepQ[qk]);
+  } catch (eQ) {}
+}
+
+// 屏障应答看门狗：YXSHOWFORBID 已发到引擎，但 1300ms 内没有 FORBID 应答（会话在等、未派发搜索）
+function anArmPrepTimer(token) {
+  clearTimeout(anPrepTimer);
+  anPrepTimer = setTimeout(function () {
+    anPrepTimer = 0;
+    var b = anPrepBarrier;
+    if (!b || b.token !== token) return;
+    if (!anSession || !anSession.active || anSession.token !== token || anSession.dispatched) { anPrepBarrier = null; return; }
+    anRecoverSession('prep-timeout');
+  }, 1300);
+}
+
+// 派发后看门狗：YXNBEST 已发出，但 1500ms 内没有任何 INFO PV / 完整轮次输出
+function anArmDispatchWatch(token) {
+  clearTimeout(anWatchTimer);
+  anWatchTimer = setTimeout(function () {
+    anWatchTimer = 0;
+    if (!anSession || !anSession.active || anSession.token !== token || !anSession.dispatched || anSession.stopping) return;
+    if (anSession.sawOutput) return;
+    anRecoverSession('dispatch-no-output');
+  }, 1500);
+}
+
+// 下发本轮预处理批次并以 YXSHOWFORBID 收尾作屏障
+function anIssuePrep(sess) {
+  if (!sess || !sess.active || !engine) return;
+  anCancelBarrier(false);
+  clearTimeout(anWatchTimer); anWatchTimer = 0;
+  anPrepBarrier = { token: sess.token, sent: false };
+  anBootTail = lines.slice(-6);
+  clearLines();
+  resetRoundParser();
+  anCancelChunkTimerOnly();
+  anPurgeQueueForSearch();
+  // 强制重发规则/配置（幂等），确保 js 缓存与引擎真实状态无关都会收敛到所选规则
+  setRuleForce(sess.ruleId);
+  applyConfig({ threads: sess.opts.threads, hashMb: sess.opts.hashMb, caution: sess.opts.caution });
+  applyStrength({ maxDepth: 99, nodesCap: 0, strength: 100 });
+  if (sess.resetReq) cmd('YXHASHCLEAR');
+  cmd('YXBLOCKRESET');
+  cmd(sess.board);
+  cmd('YXSHOWFORBID');
+  // 泵被占等原因迟迟没发出 YXSHOWFORBID 时的兜底超时
+  anArmPrepTimer(sess.token);
+}
+
+// 收到 FORBID 应答：这是本轮预处理全部生效的屏障确认 -> 立即下发真正的搜索命令
+function anOnForbidLine() {
+  var b = anPrepBarrier;
+  // 屏障尚未进入等待（未轮到发送或本轮无屏障）：纯属迟到应答，直接丢弃
+  if (!b || b.sent !== true) return;
+  if (anStaleForbid > 0) { anStaleForbid--; return; }
+  if (!anSession || !anSession.active || anSession.token !== b.token || anSession.dispatched) { anPrepBarrier = null; clearTimeout(anPrepTimer); anPrepTimer = 0; return; }
+  anPrepBarrier = null;
+  clearTimeout(anPrepTimer); anPrepTimer = 0;
+  var sess = anSession;
+  sess.dispatched = true;
+  sess.dispatchedAt = Date.now();
+  sess.sawOutput = false;
+  cmd(sess.searchCmd);
+  anArmDispatchWatch(sess.token);
+}
+
+// 派发自愈：按 STOP 握手确认引擎空闲 -> 重放本轮预处理（含强制 INFO RULE 与 YXBOARD）-> 再派发搜索
+function anRecoverSession(reason) {
+  var sess = anSession;
+  if (!sess || !sess.active || sess.stopping || !ENGINE_MULTI) return false;
+  if (anRecoverBusy) return true;
+  anCancelBarrier(false);
+  clearTimeout(anWatchTimer); anWatchTimer = 0;
+  anStaleForbid = 0; // 与迟到应答重新对齐，防止计数错位吞掉后续真应答
+  sess.attempt = (sess.attempt || 0) + 1;
+  if (sess.attempt > 5) {
+    sess.active = false;
+    anClearJobTimers();
+    self.postMessage({ evt: 'analyze-fail', token: sess.token, message: '引擎未正常响应，请重试分析' });
+    return false;
+  }
+  anRecoverBusy = true;
+  sess.dispatched = false;
+  sess.sawOutput = false;
+  anPurgeQueueForSearch();
+  var replay = function () {
+    anRecoverBusy = false;
+    if (!anSession || anSession !== sess || !sess.active) return;
+    anIssuePrep(sess);
+  };
+  // 强制命令泵走 STOP 握手：引擎若仍在思考旧搜索，在裸坐标返回前绝不发新预处理命令
+  anEngineDirty = true;
+  engineBusy = true;
+  anPendingCustom = replay;
+  try { cmd('STOP'); } catch (e) {}
+  anRequestIdle(1000);
+  return true;
 }
 
 function analyzeStart(msg) {
@@ -1455,7 +1630,8 @@ function analyzeStartCore(msg) {
   var msgMode = rawMode === 'focus' ? 'focus' : mode;
   var opts = normalizeOptions(msg.options || {});
   var ruleId = msg.ruleId == null ? 4 : Number(msg.ruleId);
-  setRule(ruleId);
+  anResetPrepState(); // v316：清掉上一会话遗留的屏障/看门狗/自愈挂起
+  setRuleForce(ruleId);
   applyConfig({ threads: opts.threads, hashMb: opts.hashMb, caution: opts.caution });
   // 拆棋分析始终满强度、不限节点、最大深度 99（与本地 Meter 分析模式一致）。
   applyStrength({ maxDepth: 99, nodesCap: 0, strength: 100 });
@@ -1467,7 +1643,7 @@ function analyzeStartCore(msg) {
   var turnMs = infinite ? (chunked ? chunkMs : 0) : clampInt(msg.movetimeMs, 100, 3600000, 5000);
   applyTimeControl(turnMs);
 
-  if (msg.options && msg.options.reset) cmd('YXHASHCLEAR');
+  if (!ENGINE_MULTI && msg.options && msg.options.reset) cmd('YXHASHCLEAR'); // 多线程在 anIssuePrep 屏障批次内发（避免 thinking 时被吞）
 
   var n = mode === 'balance' ? 1 : (rawMode === 'focus' ? 1 : clampInt(msg.count, 1, 20, 2));
   var board = buildYxboard(msg.moves || []);
@@ -1478,24 +1654,22 @@ function analyzeStartCore(msg) {
   resetRoundParser();
   try { clearTimeout(anIdleTimer); } catch (eT) {}
   anIdleTimer = 0;
-  // 清除命令队列里残留的 STOP 与上一会话未发出去的搜索/摆盘命令，防止旧 STOP 排在本轮 YXNBEST 之后误杀本轮。
-  try {
-    var keepQ = [];
-    for (var qi = 0; qi < cmdQueue.length; qi++) {
-      var qc = cmdQueue[qi];
-      if (/^(STOP|YXNBEST|YXSEARCHDEFEND|YXBALANCEONE|YXBALANCETWO|YXBLOCKRESET|YXBOARD|BEGIN|BOARD|TURN|YXTURN)\b/.test(qc)) continue;
-      keepQ.push(qc);
-    }
-    cmdQueue.length = 0;
-    for (var qk = 0; qk < keepQ.length; qk++) cmdQueue.push(keepQ[qk]);
-  } catch (eQ) {}
+  // v316：清除命令队列里残留的 STOP / 上一会话未发出的搜索与摆盘 / 旧屏障 YXSHOWFORBID。
+  anPurgeQueueForSearch();
   anSession = {
     token: token, mode: mode, msgMode: msgMode, active: true, dispatched: false,
     infinite: infinite, chunked: chunked, startedAt: Date.now(), lastEmit: 0,
-    movetimeMs: turnMs, board: board, n: n, searchCmd: searchCmd, stopping: false
+    movetimeMs: turnMs, board: board, n: n, searchCmd: searchCmd, stopping: false,
+    ruleId: ruleId, opts: { threads: opts.threads, hashMb: opts.hashMb, caution: opts.caution },
+    resetReq: !!(msg.options && msg.options.reset), attempt: 0, sawOutput: false, dispatchedAt: 0
   };
   anStartHeartbeat();
   self.postMessage({ evt: 'analyze-start', token: token, mode: msgMode });
+  if (ENGINE_MULTI) {
+    // v316：先下发预处理批次 + YXSHOWFORBID 屏障，收到 FORBID 应答（引擎空闲且规则/棋盘已生效）后才发 YXNBEST。
+    anIssuePrep(anSession);
+    return;
+  }
   cmd('YXBLOCKRESET');
   cmd(board);
   cmd(searchCmd);
@@ -1523,6 +1697,7 @@ function analyzeStop(msg) {
   if (anPendingStartMsg && (tok == null || anPendingStartMsg.token === tok)) anPendingStartMsg = null;
   if (anPendingScanMsg && (tok == null || anPendingScanMsg.token === tok)) anPendingScanMsg = null;
   if (tok == null) anPendingCustom = null;
+  anResetPrepState();
   if (scanJob && !scanJob.done && (tok == null || scanJob.token === tok)) {
     stopScanJob();
     return;
