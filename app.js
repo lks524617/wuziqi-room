@@ -15,7 +15,7 @@ window.__QJ_ENGINE_SRCS__ = {
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261226-1200';
+  const QJ_BUILD = '20261226-1215';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -839,6 +839,13 @@ window.__QJ_ENGINE_SRCS__ = {
   let anToken = 0;             // 分析请求 token（区分新旧搜索）
   let anRunning = false;       // 分析/扫描进行中
   let anMode = 'analysis';     // analysis | scan
+  // v317：持续分析意愿（粘性）。旧实现只在 anRunning 为 true 时落子/悔棋/切规则才续算；
+  // 引擎在持续分析中自然算尽（算出必杀 / 定式速算 / 终局）会发 analyze-done 把 anRunning 置回 false，
+  // 此后落子被当成「未在分析」不再续算，界面停在「引擎就绪 · 可分析」，用户感觉走两手就莫名停下。
+  // 这里把「用户在持续分析」独立记录：自然算尽只暂停显示，下一手落子 / 悔棋 / 重做 / 切规则 / 载入仍自动续算；
+  // 只有用户主动点停止、扫描、平衡点、计算一手、清空棋盘等才解除。
+  let anContinuous = false;
+  let anNaturalStopNote = '';  // 自然算尽后状态栏提示（如「本轮已算尽（+M3）· 再落子自动续算」）
   let anWarmTimer = 0, anWarmTries = 0, anWarmInProgress = false, anWarmCheckPending = false; // 静默预热引擎
   let anBootLastStatus = '';   // 最近一次引擎启动进度文案（用户中途点击时立即显示）
   let anStats = null;          // 最近一帧的引擎统计
@@ -1541,8 +1548,10 @@ window.__QJ_ENGINE_SRCS__ = {
           : ((anMode === 'scan' && anScanPoints.length)
             ? ('扫描已停止 · 保留 ' + anScanPoints.length + ' 个点')
             : (anFocus ? '单点深算已停 · 焦点线保留（落子/重开即退出）'
-              : (insightBooted ? '引擎就绪 · 可分析' : (insightBootFailed ? '引擎加载失败，点「计算分析」重试'
-                : ((anWarmInProgress && insightWorker) ? '引擎预热中 · 就绪后可直接分析' : '引擎待命 · 按需加载')))));
+              : ((anContinuous && anMode === 'analysis' && anNaturalStopNote)
+                ? anNaturalStopNote
+                : (insightBooted ? '引擎就绪 · 可分析' : (insightBootFailed ? '引擎加载失败，点「计算分析」重试'
+                  : ((anWarmInProgress && insightWorker) ? '引擎预热中 · 就绪后可直接分析' : '引擎待命 · 按需加载'))))));
       }
       st.textContent = txt;
       st.classList.toggle('is-running', anRunning);
@@ -1754,6 +1763,7 @@ window.__QJ_ENGINE_SRCS__ = {
     try { toast(label + (on ? '已开启' : '已关闭')); } catch (e) {}
     if (on) {
       anCancelAiTimer();
+      anContinuous = false; anNaturalStopNote = ''; // v317：AI 自动落子接管，解除持续分析意愿
       anStopAnalysis();
       anBalanceOn = false; anBalanceMarks = [];
       anCands = []; anStats = null; anScanPoints = [];
@@ -1775,6 +1785,7 @@ window.__QJ_ENGINE_SRCS__ = {
     anPinCand = -1; anPinStep = 0;
     anEnsureEngineThen(() => {
       if (!insightWorker || !insightBooted) return;
+      anContinuous = false; anNaturalStopNote = ''; // v317：平衡点模式接管
       anStopAnalysis();
       if (!anMoves.length) {
         try { toast('空盘没有平衡点，请先落一手'); } catch (e) {}
@@ -1865,7 +1876,7 @@ window.__QJ_ENGINE_SRCS__ = {
       }
       map = m => ({ x: m.x + d[0], y: m.y + d[1], color: m.color });
     } else return;
-    const wasRunning = anRunning && anMode === 'analysis';
+    const wasRunning = anContinuous && anMode === 'analysis'; // v317：自然算尽暂停后切变换也续算
     const before = anEncode();
     anCancelAiTimer();
     anStopAnalysis();
@@ -1888,7 +1899,8 @@ window.__QJ_ENGINE_SRCS__ = {
     const b = anBoard();
     if (b[y * N + x] !== G.E) return;
     // 持续分析中落子：记住这个状态，清空旧结果后自动对新局面接着算（Meter 同款）。
-    const resume = anRunning && anMode === 'analysis';
+    // v317：用粘性 anContinuous 判断，引擎自然算尽（必杀/定式/终局）后再落子也会自动续算。
+    const resume = anContinuous && anMode === 'analysis';
     anCancelAiTimer();
     anMoves.push({ x, y, color: anNextColor() });
     anRedo = [];
@@ -1912,7 +1924,7 @@ window.__QJ_ENGINE_SRCS__ = {
   let anResumeSeq = 0;
   function anUndo() {
     if (!anMoves.length) return;
-    const resume = anRunning && anMode === 'analysis';
+    const resume = anContinuous && anMode === 'analysis'; // v317：粘性持续分析
     anCancelAiTimer();
     anRedo.push(anMoves.pop());
     anStopAnalysis();
@@ -1923,7 +1935,7 @@ window.__QJ_ENGINE_SRCS__ = {
   }
   function anRedoMove() {
     if (!anRedo.length) return;
-    const resume = anRunning && anMode === 'analysis';
+    const resume = anContinuous && anMode === 'analysis'; // v317：粘性持续分析
     anCancelAiTimer();
     anMoves.push(anRedo.pop());
     anStopAnalysis();
@@ -1934,6 +1946,7 @@ window.__QJ_ENGINE_SRCS__ = {
   }
   function anRestart() {
     anCancelAiTimer();
+    anContinuous = false; anNaturalStopNote = ''; // v317：清空棋盘解除持续分析
     anStopAnalysis();
     anAiB = false; anAiW = false;
     anMoves = []; anRedo = []; anCands = []; anStats = null; anScanPoints = []; anSelCand = 0;
@@ -1943,6 +1956,7 @@ window.__QJ_ENGINE_SRCS__ = {
   }
   function anStopAnalysis() {
     anResumeSeq++; // 作废尚未执行的「局面切换后续算」定时器
+    anNaturalStopNote = ''; // v317：局面/会话已变，自然算尽提示作废（持续分析意愿 anContinuous 不在此清除）
     anClearFocus(); // 退出单点深算模式（落子/悔棋/重开/停分析都回到普通分析）
     // 限时分析由引擎自己截止时，主线程 anRunning 已置 false，但 worker 里的
     // anSession 可能仍 active 并继续推心跳帧；所以只要 worker 存在就发一次停止，
@@ -1992,6 +2006,7 @@ window.__QJ_ENGINE_SRCS__ = {
       // 空棋盘不再自动落天元：棋盘保持空盘，引擎对空盘会直接给出天元候选（走 anFallbackCandidates
       // 的兜底候选），以「候选圈」形式显示，让用户自己决定要不要落子。
       // 旧实现会自动替用户落一颗黑 H8，等于偷偷改了局面，用户很容易误以为是自己点的。
+      anContinuous = true; anNaturalStopNote = ''; // v317：进入持续分析（粘性，引擎自然算尽后仍保持）
       anMode = 'analysis';
       anFirstFrameShown = false; // 新一轮：首帧立即显示，然后进入 200ms 显示节流
       anLastPaintAt = 0;
@@ -2011,6 +2026,7 @@ window.__QJ_ENGINE_SRCS__ = {
   }
   function anStartScan() {
     anCancelAiTimer();
+    anContinuous = false; anNaturalStopNote = ''; // v317：扫描模式接管，解除持续分析意愿
     anPinCand = -1; anPinStep = 0;
     anEnsureEngineThen(() => {
       if (!insightWorker || !insightBooted) return;
@@ -2045,8 +2061,10 @@ window.__QJ_ENGINE_SRCS__ = {
   }
   function anPlayOne(auto) {
     anCancelAiTimer();
-    anStopAnalysis();
     const autoPlay = !!auto;
+    // v317：计算一手是一步一停的限时操作，解除持续分析意愿（自动 AI 依赖 anPlayOne(true) 后不再自动续算）
+    anContinuous = false; anNaturalStopNote = '';
+    anStopAnalysis();
     anEnsureEngineThen(() => {
       if (!insightWorker || !insightBooted) return;
       anRunning = true; anToken = ++insightToken;
@@ -2307,7 +2325,7 @@ window.__QJ_ENGINE_SRCS__ = {
     const moves = lib && lib.decode ? lib.decode(row.code) : [];
     if (!moves.length) { toast('这盘棋的棋谱为空，无法载入'); return; }
     const ply = Math.max(1, Math.min(rjState.ply || anMoves.length, moves.length));
-    const resume = anRunning && anMode === 'analysis';
+    const resume = anContinuous && anMode === 'analysis'; // v317：粘性持续分析
     try { if (row.rule) anSetRule(row.rule); } catch (e) {}
     anCancelAiTimer();
     anStopAnalysis();
@@ -2398,6 +2416,7 @@ window.__QJ_ENGINE_SRCS__ = {
     if (m.evt === 'analyze-start') return;
     if (m.evt === 'analyze-fail' || m.evt === 'scanboard-fail') {
       anRunning = false;
+      anContinuous = false; anNaturalStopNote = ''; // v317：失败后不自动续算，避免坏局面反复重试
       $('#analysis-status').textContent = '分析失败：' + (m.message || '未知原因');
       anRender(); return;
     }
@@ -2462,6 +2481,16 @@ window.__QJ_ENGINE_SRCS__ = {
       }
       // 单点深算被 STOP 收尾时保留 focus 模式（棋盘仍显示焦点线），不要退回普通分析。
       if (anMode !== 'focus') anMode = 'analysis';
+      // v317：持续分析中引擎自然算尽（必杀/定式/终局）时如实标注原因，并保持 anContinuous，
+      // 下一次落子/悔棋/重做/切规则/载入会自动重新分析，不再停在空闲态让用户以为「莫名停下」。
+      if (anContinuous && anMode === 'analysis') {
+        const sc = anStats && anStats.eval ? anShownScore(anStats.eval) : '';
+        anNaturalStopNote = /^[+-]M\d+$/i.test(sc)
+          ? ('本轮已算尽（' + sc + '）· 再落子自动续算')
+          : ((anStats && anStats.book) ? '定式速算完成 · 再落子自动续算' : '本轮搜索已结束 · 再落子自动续算');
+      } else if (!anContinuous) {
+        anNaturalStopNote = '';
+      }
     }
     // 引擎每帧都推数据：深度/节点/用时/速度一秒几十次写入 DOM，看得眼花。
     // 数据层照常每帧更新（不丢最新结果）；显示层：结束帧立即渲染最终值，中间帧最多 5 次/秒。
@@ -3005,7 +3034,7 @@ window.__QJ_ENGINE_SRCS__ = {
   function anInsertStone(x, y, color) {
     if (x < 0 || y < 0 || x >= N || y >= N) return;
     if (anBoard()[y * N + x] !== G.E) { toast('这个点已有棋子'); return; }
-    const resume = anRunning && anMode === 'analysis';
+    const resume = anContinuous && anMode === 'analysis'; // v317：粘性持续分析
     anCancelAiTimer();
     anMoves.push({ x, y, color });
     anRedo = [];
@@ -3174,6 +3203,7 @@ window.__QJ_ENGINE_SRCS__ = {
     bind('an-analyze', anStartAnalyze);
     bind('an-stop', () => {
       anCancelAiTimer();
+      anContinuous = false; anNaturalStopNote = ''; // v317：用户主动停止，解除粘性持续分析
       anStopAnalysis();
       if (anMode === 'balance') {
         anBalanceOn = false;
@@ -3228,16 +3258,19 @@ window.__QJ_ENGINE_SRCS__ = {
     bind('an-load-current', () => {
       const src = (game && game.moves && game.moves.length) ? game.moves : null;
       if (!src) { toast('当前没有对局棋谱可载入'); return; }
+      const cont = anContinuous && anMode === 'analysis'; // v317：粘性持续分析
       try { if (game && game.rule) anSetRule(game.rule); } catch (e) {}
       anCancelAiTimer(); anMoves = src.map(m => ({ x: m.x, y: m.y, color: m.color }));
       anRedo = []; anStopAnalysis(); anCands = []; anStats = null; anScanPoints = []; anPinCand = -1; anPinStep = 0; anBalanceOn = false; anBalanceMarks = [];
-      anRender(); renderAnPV(); toast('已载入 ' + anMoves.length + ' 手'); anMaybeAiMove(150);
+      anRender(); renderAnPV(); toast('已载入 ' + anMoves.length + ' 手');
+      if (cont) setTimeout(() => { if (anMode === 'analysis') anStartAnalyze(); }, 80);
+      else anMaybeAiMove(150);
     });
     bind('an-code-load', () => {
       const moves = anDecode($('#an-code-input').value);
       const msg = $('#an-code-msg');
       if (!moves) { if (msg) msg.textContent = '局面代码无法识别'; return; }
-      const codeWasRunning = anRunning && anMode === 'analysis';
+      const codeWasRunning = anContinuous && anMode === 'analysis'; // v317：粘性持续分析
       anCancelAiTimer(); anMoves = moves; anRedo = []; anStopAnalysis(); anCands = []; anStats = null; anScanPoints = []; anSelCand = 0; anPinCand = -1; anPinStep = 0; anBalanceOn = false; anBalanceMarks = [];
       if (msg) msg.textContent = '已载入 ' + moves.length + ' 手';
       anRender(); renderAnPV(); anSyncCodeUI(true); anMaybeAiMove(150);
@@ -3259,7 +3292,7 @@ window.__QJ_ENGINE_SRCS__ = {
     const ruleSel = $('#an-rule');
     if (ruleSel) ruleSel.onchange = () => {
       try { localStorage.setItem('qj_analysis_rule', ruleSel.value); } catch (e) {}
-      const wasRunning = anRunning && anMode === 'analysis';
+      const wasRunning = anContinuous && anMode === 'analysis'; // v317：粘性持续分析
       anSyncRuleChip();
       anCancelAiTimer(); anStopAnalysis(); anCands = []; anStats = null; anScanPoints = []; anPinCand = -1; anPinStep = 0; anBalanceOn = false; anBalanceMarks = []; anRender(); renderAnPV();
       // 规则口径变化后若原本正在分析，自动在新规则下续算（由 worker 串行泵保证空闲后再下发 INFO RULE）

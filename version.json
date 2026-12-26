@@ -1,7 +1,7 @@
 {
-  "build": "20261226-1200",
+  "build": "20261226-1215",
   "resources": {
-    "app.js": "316",
+    "app.js": "317",
     "peer-cloud.js": "1",
     "peerjs.min.js": "1",
     "local-cloud.js": "1",
@@ -21,5 +21,5 @@
     "library-worker.js": "1",
     "renju-lib-loader.js": "1"
   },
-  "note": "v315 (20261226-0950)：① 根治拆棋「分析几手/一阵后莫名停下」——持续分析改真无限分析模式：TIMEOUT_MATCH 0 + TIMEOUT_TURN 0 让 Rapfi 进入 Infinite（isAnalysisM | v316 (20261226-1200)：多线程拆棋分析加屏障：每次开局强制重发 INFO RULE/SHOW_DETAIL/CAUTION（幂等）并按 BLOCKRESET→YXBOARD→YXSHOWFORBID 下发，等引擎 FORBID 应答确认空闲且规则/棋盘生效后才发 YXNBEST；结束补发一条 YXSHOWFORBID 清队列。屏障 1.3s 无应答 / YXNBEST 后 1.5s 无 PV 则 STOP 握手重放（≤5 次）；刚派发 <1.2s 无 PV 裸坐标判为迟到 STOP 确认按重放处理；STOP 去重并把忙泵 350→700ms、idle tick 250→700ms 节流。评估/搜索/规则/坐标/胜率显示未动。app v316 / worker v100。"
+  "note": "v315 (20261226-0950)：① 根治拆棋「分析几手/一阵后莫名停下」——持续分析改真无限分析模式：TIMEOUT_MATCH 0 + TIMEOUT_TURN 0 让 Rapfi 进入 Infinite（isAnalysisM | v316 (20261226-12 | v317 (20261226-1215)：拆棋持续分析粘性修复——引擎自然算尽（+M3 必杀/定式/终局）发出 analyze-done 后不再丢失持续分析意愿：状态栏显示「本轮已算尽（+M3）· 再落子自动续算」，落子/悔棋/重做/变换/切规则/载入局面自动续算；仅主动停止/扫描/平衡点/计算一手/AI接管/清空棋盘解除；worker 未改仍 v100，不动评估/规则/坐标。"
 }

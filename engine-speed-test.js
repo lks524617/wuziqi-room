@@ -38,18 +38,18 @@ check('AN_HASH_DEFAULT=256', /const AN_HASH_DEFAULT = 256;/.test(app));
 check('未显式设置旧 512 一次性迁移 256 且尊重后续手选', app.includes('qj_analysis_hash_v310_opt') && app.includes("qj_analysis_hash_explicit") && app.includes("localStorage.setItem('qj_analysis_hash', String(AN_HASH_DEFAULT))"));
 check('worker 默认 hashMb=256', /hashMb: clampInt\(raw\.hashMb, 128, 1536, 256\)/.test(worker));
 
-console.log('\n=== 版本链一致（build 20261226-1200 / app v316 / worker v100）===');
-check('version.json build=20261226-1200', ver.build === '20261226-1200');
-check('version.json app.js=316', ver.resources['app.js'] === '316');
+console.log('\n=== 版本链一致（build 20261226-1215 / app v317 / worker v100）===');
+check('version.json build=20261226-1215', ver.build === '20261226-1215');
+check('version.json app.js=317', ver.resources['app.js'] === '317');
 check('version.json insight-worker.js=100', ver.resources['insight-worker.js'] === '100');
-check('app.js QJ_BUILD=20261226-1200', /QJ_BUILD = '20261226-1200'/.test(app));
-check('index.html BUILD=20261226-1200', /var BUILD = '20261226-1200'/.test(html));
-check('index.html wantBuild=20261226-1200', /QJ_BUILD = '20261226-1200'/.test(html));
-check('index.html app.js?v=316', /app\.js\?v=316/.test(html));
-check('index.html QJ_APP_VERSION=316', /QJ_APP_VERSION = '316'/.test(html));
+check('app.js QJ_BUILD=20261226-1215', /QJ_BUILD = '20261226-1215'/.test(app));
+check('index.html BUILD=20261226-1215', /var BUILD = '20261226-1215'/.test(html));
+check('index.html wantBuild=20261226-1215', /QJ_BUILD = '20261226-1215'/.test(html));
+check('index.html app.js?v=317', /app\.js\?v=317/.test(html));
+check('index.html QJ_APP_VERSION=317', /QJ_APP_VERSION = '317'/.test(html));
 check('index.html 提前注册 sw.js?v=10', /serviceWorker\.register\('\.\/sw\.js\?v=10'/.test(html));
-check('sw.js SW_VERSION 为新缓存名', /SW_VERSION = 'wzq-cache-20261226-1200'/.test(sw));
-check('sw.js PRECACHE app.js?v=316 与 worker?v=100', /app\.js\?v=316/.test(sw) && /insight-worker\.js\?v=100/.test(sw));
+check('sw.js SW_VERSION 为新缓存名', /SW_VERSION = 'wzq-cache-20261226-1215'/.test(sw));
+check('sw.js PRECACHE app.js?v=317 与 worker?v=100', /app\.js\?v=317/.test(sw) && /insight-worker\.js\?v=100/.test(sw));
 check('app.js 使用 insight-worker.js?v=100', (app.match(/insight-worker\.js\?v=100/g) || []).length >= 2);
 check('app.js 注册 sw.js?v=10 并禁用 HTTP 缓存', /serviceWorker\.register\('\.\/sw\.js\?v=10', \{ updateViaCache: 'none' \}\)/.test(app));
 
@@ -376,6 +376,17 @@ function createWorkerVm() {
       s.anResetPrepState(); clearTimeout(s.anIdleTimer); clearTimeout(s.anHeartbeat); clearTimeout(s.anWatchTimer); clearTimeout(s.anPrepTimer);
     } catch (e) { fail++; console.log('FAIL v316 VM 异常: ' + e.message); }
   })();
+  console.log('\n=== v317 持续分析粘性（自然算尽后落子自动续算）专项 ===');
+  check('v317 app 含粘性持续分析状态 anContinuous / anNaturalStopNote', app.includes('let anContinuous = false;') && app.includes("let anNaturalStopNote = '';"));
+  check('v317 落子/悔棋/重做/变换/插子/规则/载入续算判断改用 anContinuous（不再只看 anRunning）',
+    (app.match(/const (resume|wasRunning|codeWasRunning) = anContinuous && anMode === 'analysis'/g) || []).length >= 8);
+  check('v317 落子续算条件已用 anContinuous（旧 anRunning 判断已移除）', app.includes("const resume = anContinuous && anMode === 'analysis';\n    anCancelAiTimer();\n    anMoves.push({ x, y, color: anNextColor() });"));
+  check('v317 anStartAnalyze 进入持续分析并清空自然算尽提示', app.includes("anContinuous = true; anNaturalStopNote = ''; // v317：进入持续分析"));
+  check('v317 analyze-done 自然算尽后设置「再落子自动续算」提示并保留 anContinuous', app.includes("本轮已算尽（' + sc + '）· 再落子自动续算") && app.includes("'本轮搜索已结束 · 再落子自动续算'"));
+  check('v317 用户主动停止/扫描/平衡点/计算一手/AI接管/清空棋盘会解除 anContinuous', (app.match(/anContinuous = false;/g) || []).length >= 6);
+  check('v317 状态栏优先显示自然算尽提示，且分析按钮禁用仍按 anRunning（算尽后可手动重算）', app.includes('anContinuous && anMode === \'analysis\' && anNaturalStopNote') && app.includes('analyzeBtn.disabled = anRunning && anMode === \'analysis\';'));
+  check('v317 stop 按钮解除持续分析并清提示', /bind\('an-stop', \(\) => \{\s*anCancelAiTimer\(\);\s*anContinuous = false; anNaturalStopNote = '';/.test(app));
+  check('v317 worker 未改（仍 v100），本次仅界面状态机修复', /QJ_WORKER_VERSION = 100/.test(worker));
   console.log('\n通过 ' + pass + ' 项，失败 ' + fail + ' 项');
   process.exit(fail ? 1 : 0);
 })();
