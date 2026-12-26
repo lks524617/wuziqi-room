@@ -26,16 +26,16 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 }
 </script>
 <script>
-window.QJ_APP_VERSION = '316';
+window.QJ_APP_VERSION = '317';
 (function () {
   // v313：纯预取，不在 <head> 执行任何业务脚本。
   // 1) dep-bundle.js（内含 12 个依赖脚本，与远端 git blob sha 逐一核对一致）与 app.js 各自在 fastly/cdn 双主力 + testingcf 保底源上并发竞速，读满完整正文才胜出；
   // 2) 若 SW 已接管，同源 ./ 缓存路径同时参与竞速（20ms 秒中）；
   // 3) 底部 __QJ_APP_CONSUME 在 DOM 就绪后先按序 eval 12 个依赖，再 eval app.js，绝不提前执行。
-  var sha = '211288fafb9e112f1ffc13761217d6f89b4c6ecc';
-  var wantBuild = "QJ_BUILD = '20261226-1200'";
+  var sha = 'deeaca4f581fab96ccd93f7c2f4ec25fa3771a01';
+  var wantBuild = "QJ_BUILD = '20261226-1215'";
   var bundleMark = '__QJ_DEP_BUNDLE_VER__ = "20261226-0015"';
-  var localApp = './app.js?v=316';
+  var localApp = './app.js?v=317';
   var localDep = './dep-bundle.js?v=313';
 
   function httpUrl(u) {
@@ -1140,7 +1140,7 @@ window.__QJ_APP_CONSUME();
 /* 构建号自检：页面若跑的是旧缓存（HTML/JS 未更新），自动刷新一次拿到新版本。
    三处必须一致：本脚本 BUILD、app.js 的 QJ_BUILD、version.json 的 build。 */
 (function () {
-  var BUILD = '20261226-1200';
+  var BUILD = '20261226-1215';
   var KEY = 'qj_build_reload';
   // 全局强制更新入口：任何页面都能调用。刷新前把已分析好的洞察结果落盘，
   // 结果缓存跨构建号有效（键里只有评级协议+设置+棋谱，不含 BUILD），刷新后秒开恢复。
@@ -1186,7 +1186,7 @@ window.__QJ_APP_CONSUME();
     var sc = share();
     var ts = Date.now();
     var url = 'version.json?t=' + ts + (sc ? '&sharecode=' + encodeURIComponent(sc) : '');
-    var mirrorUrl = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@211288fafb9e112f1ffc13761217d6f89b4c6ecc/version.json?t=' + ts;
+    var mirrorUrl = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@deeaca4f581fab96ccd93f7c2f4ec25fa3771a01/version.json?t=' + ts;
     function fetchVersionOne(u) {
       var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
       var timer = setTimeout(function () { try { ctl && ctl.abort(); } catch (e) {} }, 3500);
