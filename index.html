@@ -17,8 +17,8 @@
 <style>html,body{margin:0;background:#f5efe4;color:#2b261f}</style>
 <!-- CSS 非阻塞加载（media=print+onload），慢网不阻塞后续经典脚本；SW 接管后缓存 20ms 命中 -->
 <link rel="stylesheet" href="./styles.css?v=102" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="./mobile.css?v=65" media="print" onload="this.media='all'">
-<noscript><link rel="stylesheet" href="./styles.css?v=102"><link rel="stylesheet" href="./mobile.css?v=65"></noscript>
+<link rel="stylesheet" href="./mobile.css?v=67" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="./styles.css?v=102"><link rel="stylesheet" href="./mobile.css?v=67"></noscript>
 <script>
 /* 尽早启动 sw.js（约 14KB）下载与注册，缩短 SW 接管与跨源隔离生效时间；隔离刷新/续算逻辑在 app.js。 */
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
@@ -777,9 +777,23 @@ window.QJ_APP_VERSION = '322';
             <div class="board-pref-bar" data-pref-host></div>
             <div class="insight-board-frame"><canvas id="insight-board" role="img" aria-label="洞察复盘棋盘"></canvas></div>
           </section>
-          <div class="ins-card list-card">
-            <div class="ins-card-title">逐手一览 <span>行棋方胜率 · <span id="insight-list-count">0 手</span> · 棋盘上手数在上/胜率在下 · ←/→ 切手 · F 失误 · 1–6 评级档</span></div>
+          <!-- 棋盘下最上面：局面评估 + 胜率波动图（DOM 直接排序，不依赖跨列 display:contents） -->
+          <div class="ins-card eval-card">
+            <div class="ins-card-title">局面评估 <span id="insight-eval-side">黑方胜率</span></div>
+            <div class="eval-big" id="insight-eval-big">50%</div>
+            <div class="eval-sub" id="insight-eval-sub">黑方 50% · 白方 50%</div>
+            <div class="eval-bar"><i id="insight-eval-fill"></i></div>
+            <div class="eval-legend"><span id="insight-legend-left">白方优势</span><span>均势</span><span id="insight-legend-right">黑方优势</span></div>
+            <div class="eval-meta"><span id="insight-eval-depth">深度 —</span><span id="insight-eval-nodes">节点 —</span><span id="insight-eval-perf">NPS — · 哈希 —</span></div>
+          </div>
+          <div class="ins-card curve-card">
+            <div class="ins-card-title">胜率轨迹 <span>黑线=黑方 · 浅灰线=白方 · 引擎绝对胜率（杀棋判 100%/0%）</span></div>
+            <canvas id="insight-curve"></canvas>
+          </div>
+          <div class="ins-card list-card is-collapsed" id="insight-list-card">
+            <div class="ins-card-title"><button type="button" class="ins-list-toggle" id="insight-list-toggle" aria-expanded="false" aria-controls="insight-move-list"><span class="ilt-caret" aria-hidden="true">▸</span>逐手一览</button> <span>行棋方胜率 · <span id="insight-list-count">0 手</span> · 棋盘上手数在上/胜率在下 · ←/→ 切手 · F 失误 · 1–6 评级档</span></div>
             <div class="insight-move-list" id="insight-move-list"></div>
+            <button type="button" class="ilt-more" id="insight-list-more">展开全部逐手 ▾</button>
           </div>
           <div class="ins-card deep-card">
             <div class="ins-card-title">深度分析库 <span>个人库 · 手动导入 · 多局集成 · ≥2 局出结果</span></div>
@@ -788,18 +802,6 @@ window.QJ_APP_VERSION = '322';
         </div>
         <div class="insight-col insight-col-info">
           <aside class="insight-side">
-            <div class="ins-card eval-card">
-              <div class="ins-card-title">局面评估 <span id="insight-eval-side">黑方胜率</span></div>
-              <div class="eval-big" id="insight-eval-big">50%</div>
-              <div class="eval-sub" id="insight-eval-sub">黑方 50% · 白方 50%</div>
-              <div class="eval-bar"><i id="insight-eval-fill"></i></div>
-              <div class="eval-legend"><span id="insight-legend-left">白方优势</span><span>均势</span><span id="insight-legend-right">黑方优势</span></div>
-              <div class="eval-meta"><span id="insight-eval-depth">深度 —</span><span id="insight-eval-nodes">节点 —</span><span id="insight-eval-perf">NPS — · 哈希 —</span></div>
-            </div>
-            <div class="ins-card curve-card">
-              <div class="ins-card-title">胜率轨迹 <span>黑线=黑方 · 浅灰线=白方 · 引擎绝对胜率（杀棋判 100%/0%）</span></div>
-              <canvas id="insight-curve"></canvas>
-            </div>
             <div class="ins-card pv-card">
               <div class="ins-card-title">推荐变化 <span id="insight-pv-meta">引擎一选主变化</span></div>
               <div class="insight-pv" id="insight-pv"></div>
@@ -1194,6 +1196,33 @@ window.__QJ_APP_CONSUME();
   }
   window.addEventListener('hashchange', syncMMode);
   syncMMode();
+})();
+</script>
+<script>
+/* 手机端洞察「逐手一览」可收放：默认折叠只显示最新 6 手，点标题或底部按钮展开/收起。
+   独立热补丁，不触碰 app.js / 版本链，避免与并行开发的人机对弈改动冲突。 */
+(function () {
+  var SHOW = 6;
+  var card = document.getElementById('insight-list-card');
+  var toggle = document.getElementById('insight-list-toggle');
+  var more = document.getElementById('insight-list-more');
+  var list = document.getElementById('insight-move-list');
+  if (!card || !toggle || !more || !list) return;
+  var collapsed = true;
+  function sync() {
+    card.classList.toggle('is-collapsed', collapsed);
+    var n = list.querySelectorAll('.im-row').length;
+    toggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    more.textContent = collapsed
+      ? ('展开全部 ' + n + ' 手 ▾（当前仅显示最新 ' + Math.min(SHOW, n) + ' 手）')
+      : '收起逐手一览 ▴';
+    more.style.display = (!collapsed || n <= SHOW) ? 'none' : '';
+  }
+  function flip() { collapsed = !collapsed; sync(); }
+  toggle.addEventListener('click', flip);
+  more.addEventListener('click', flip);
+  if (window.MutationObserver) new MutationObserver(sync).observe(list, { childList: true });
+  sync();
 })();
 </script>
 <script>
