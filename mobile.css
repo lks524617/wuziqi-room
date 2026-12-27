@@ -1523,3 +1523,57 @@ html.is-mobile .lib-source{background:var(--m-surface);border-color:var(--m-line
 html.is-mobile .ie-row>label{width:100%;flex-wrap:wrap;row-gap:8px;white-space:nowrap}
 html.is-mobile .ie-row>label>.time-input{flex:0 0 auto}
 html.is-mobile .ie-budget-presets{flex:1 1 auto}
+
+/* =====================================================================
+   手机端洞察重排：棋盘 → 局面评估 → 胜率轨迹 → 逐手一览（可收放）→ 其余
+   独立热补丁，不改 app.js / 版本链，避免与并行开发的人机对弈改动冲突
+   ===================================================================== */
+@media(max-width:900px){
+  html.is-mobile .insight-layout{display:flex;flex-direction:column;gap:12px}
+  html.is-mobile .insight-col{display:contents}
+  html.is-mobile .insight-board-col{order:1}
+  html.is-mobile .eval-card{order:2}
+  html.is-mobile .curve-card{order:3}
+  html.is-mobile .list-card{order:4}
+  html.is-mobile .pv-card{order:5}
+  html.is-mobile #insight-detail-card{order:6}
+  html.is-mobile .deep-card{order:7}
+  html.is-mobile .grade-card{order:8}
+  html.is-mobile #insight-extra-card{order:9}
+  html.is-mobile .rating-card{order:10}
+}
+/* 横屏手机保持原有两列布局，不套用竖屏单列重排 */
+@media(max-width:900px) and (orientation:landscape) and (max-height:520px){
+  html.is-mobile .insight-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,210px);gap:10px}
+  html.is-mobile .insight-col{display:flex;flex-direction:column;gap:10px;width:100%}
+  html.is-mobile .insight-col-board{order:1}
+  html.is-mobile .insight-col-info{order:2}
+}
+html.is-mobile .ins-list-toggle{
+  display:inline-flex;align-items:center;gap:6px;
+  background:none;border:0;padding:0;font:inherit;font-size:13px;font-weight:700;
+  color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent
+}
+html.is-mobile .ins-list-toggle .ilt-caret{
+  display:inline-block;font-size:11px;color:var(--m-gold);
+  transform:rotate(90deg);transition:transform .18s
+}
+html.is-mobile .list-card.is-collapsed .ins-list-toggle .ilt-caret{transform:rotate(0deg)}
+/* 折叠态：只保留 DOM 末尾最新 6 手，其余行不渲染占位 */
+html.is-mobile .list-card.is-collapsed .insight-move-list .im-row:not(:nth-last-child(-n+6)){display:none}
+html.is-mobile .list-card.is-collapsed .ins-card-title>span{display:none}
+html.is-mobile .list-card.is-collapsed .ins-card-title::after{
+  content:"最新 6 手 · 点标题展开";font-size:10px;color:var(--m-muted);font-weight:400
+}
+html.is-mobile .ilt-more{
+  display:block;width:100%;margin-top:8px;padding:9px 10px;
+  border:1px dashed var(--m-line);border-radius:10px;
+  background:var(--m-surface-2);color:var(--m-gold);
+  font-size:11px;font-weight:600;text-align:center;cursor:pointer;
+  -webkit-tap-highlight-color:transparent
+}
+html.is-mobile .list-card:not(.is-collapsed) .ilt-more{display:none}
+/* 桌面端标题按钮还原为普通文字，不影响桌面布局 */
+html:not(.is-mobile) .ins-list-toggle{background:none;border:0;padding:0;font:inherit;color:inherit;cursor:default}
+html:not(.is-mobile) .ins-list-toggle .ilt-caret,
+html:not(.is-mobile) .ilt-more{display:none}
