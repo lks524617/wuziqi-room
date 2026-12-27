@@ -16,9 +16,9 @@
      jsDelivr 带 cross-origin-resource-policy:cross-origin，COEP 页面可用；?v= 递增触发回源。 -->
 <style>html,body{margin:0;background:#f5efe4;color:#2b261f}</style>
 <!-- CSS 非阻塞加载（media=print+onload），慢网不阻塞后续经典脚本；SW 接管后缓存 20ms 命中 -->
-<link rel="stylesheet" href="./styles.css?v=100" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="./styles.css?v=101" media="print" onload="this.media='all'">
 <link rel="stylesheet" href="./mobile.css?v=65" media="print" onload="this.media='all'">
-<noscript><link rel="stylesheet" href="./styles.css?v=100"><link rel="stylesheet" href="./mobile.css?v=65"></noscript>
+<noscript><link rel="stylesheet" href="./styles.css?v=101"><link rel="stylesheet" href="./mobile.css?v=65"></noscript>
 <script>
 /* 尽早启动 sw.js（约 14KB）下载与注册，缩短 SW 接管与跨源隔离生效时间；隔离刷新/续算逻辑在 app.js。 */
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
@@ -26,17 +26,17 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 }
 </script>
 <script>
-window.QJ_APP_VERSION = '319';
+window.QJ_APP_VERSION = '320';
 (function () {
   // v313：纯预取，不在 <head> 执行任何业务脚本。
   // 1) dep-bundle.js（内含 12 个依赖脚本，与远端 git blob sha 逐一核对一致）与 app.js 各自在 fastly/cdn 双主力 + testingcf 保底源上并发竞速，读满完整正文才胜出；
   // 2) 若 SW 已接管，同源 ./ 缓存路径同时参与竞速（20ms 秒中）；
   // 3) 底部 __QJ_APP_CONSUME 在 DOM 就绪后先按序 eval 12 个依赖，再 eval app.js，绝不提前执行。
-  var sha = '9b11ba811531a77879f7b8d8c4ed104f2715fbbc';
-  var wantBuild = "QJ_BUILD = '20261226-1900'";
-  var bundleMark = '__QJ_DEP_BUNDLE_VER__ = "20261226-0015"';
-  var localApp = './app.js?v=319';
-  var localDep = './dep-bundle.js?v=313';
+  var sha = 'a7f607538596bd89e04ac67d64e65706ffe7280e';
+  var wantBuild = "QJ_BUILD = '20261227-1000'";
+  var bundleMark = '__QJ_DEP_BUNDLE_VER__ = "20261227-1000"';
+  var localApp = './app.js?v=320';
+  var localDep = './dep-bundle.js?v=320';
 
   function httpUrl(u) {
     try { return new URL(u, location.href); } catch (e) { return null; }
@@ -125,9 +125,9 @@ window.QJ_APP_VERSION = '319';
     appSrcs.push({ u: localApp, baseU: localApp, d: 6500, t: 12000 });
   }
 
-  var baseDepFast = 'https://fastly.jsdelivr.net/gh/lks524617/wuziqi-room@3f80650524b552c3dc36349c8cf8e36c0be49f13/';
-  var baseDepCdn = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@3f80650524b552c3dc36349c8cf8e36c0be49f13/';
-  var baseDepCf = 'https://testingcf.jsdelivr.net/gh/lks524617/wuziqi-room@3f80650524b552c3dc36349c8cf8e36c0be49f13/';
+  var baseDepFast = 'https://fastly.jsdelivr.net/gh/lks524617/wuziqi-room@a7f607538596bd89e04ac67d64e65706ffe7280e/';
+  var baseDepCdn = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@a7f607538596bd89e04ac67d64e65706ffe7280e/';
+  var baseDepCf = 'https://testingcf.jsdelivr.net/gh/lks524617/wuziqi-room@a7f607538596bd89e04ac67d64e65706ffe7280e/';
   var depSrcs = [
     { u: baseDepFast + 'dep-bundle.js', baseU: baseDepFast + 'dep-bundle.js', d: 0, t: 15000 },
     { u: baseDepCdn + 'dep-bundle.js', baseU: baseDepCdn + 'dep-bundle.js', d: 0, t: 15000 },
@@ -403,7 +403,7 @@ window.QJ_APP_VERSION = '319';
       </a>
       <a class="hf-card" href="#/ai">
         <span class="hf-icon">机</span><b>人机对弈</b>
-        <p>本地 Rapfi 引擎陪练，约 2500 / 约 2800 / 3000+ 三档棋力，保守、均衡、激进三种风格自由切换；无需登录，落子即走。</p>
+        <p>本地 Rapfi 引擎陪练，约 2000 / 约 2300 / 约 2500 / 约 2800 / 3000+ 五档棋力，保守、均衡、激进三种风格自由切换；无需登录，落子即走。</p>
         <span class="hf-go">开始对弈 →</span>
       </a>
       <a class="hf-card" href="#/room">
@@ -653,9 +653,11 @@ window.QJ_APP_VERSION = '319';
       <aside class="side-column">
         <div class="ai-panel hidden" id="ai-panel">
           <div class="ai-head"><span class="ai-ico">✦</span><b>Rapfi 人机对弈</b><span class="ai-tag">本地引擎</span></div>
-          <details class="ai-desc-wrap"><summary>规则与引擎说明（点开查看）</summary><p class="ai-desc">本机引擎为 Rapfi 0.44.1 网页调试构建（来源：Meter-Gomoku calc/engine）。开局前 15 手，所有难度统一走 Rapfi 满血一选（不限强度、不限节点、用满线程），像职业选手一样把定式走准——开局定式/研究各档都不会走错；从第 16 手起引擎仍是满强度 Rapfi，档位差距只体现在复杂局面的判断精度：约 2500 档在候选胜率差 ≤ 18% 的范围内按 60% 概率走次优，约 2800 档为 ≤ 12% / 30%，3000+ 完全按引擎一选。胜率损失超限的必防/必杀一律照引擎一选，不会漏防。均衡风格完全服从 Rapfi 原生最佳手，保守/激进只在引擎 multiPV 胜率极接近的候选间做轻微取舍，不削弱棋力。采用动态用时：你自定义每方局时（1–600 分钟），AI 在复杂局面多算、简单局面少算，落子仍由引擎正式搜索决定。连珠规则按《漱星阁开局指南》的平衡打数选开局：五手两打取 2 打平衡，塔十取 10 打以内平衡，山口取极大平衡打数；对手开不平衡局则直接交换。若对手的应手不在指南定式中，第 5 手候选改由 Rapfi 按当前规则实算，不会用随机空点凑数。</p></details>
+          <details class="ai-desc-wrap"><summary>规则与引擎说明（点开查看）</summary><p class="ai-desc">本机引擎为 Rapfi 0.44.1 网页调试构建（来源：Meter-Gomoku calc/engine）。五档棋力按实测校准：约 2000 档（入门）使用 Rapfi 原生限深与随机选点，搜索深度上限约 12 层，前 7 手满血开局，之后思考预算约 40%；约 2300 档（提高）约 14 层、前 11 手满血开局，之后预算约 65%；约 2500 档（进阶）引擎全程满强度，仅在候选胜率差 ≤ 18% 的范围内按 60% 概率走次优；约 2800 档（高手）为 ≤ 12% / 30%；3000+（顶尖）完全按引擎一选。胜率损失超限的必防/必杀一律照引擎一选，不会漏防。均衡风格完全服从 Rapfi 原生最佳手，保守/激进只在引擎 multiPV 胜率极接近的候选间做轻微取舍。采用动态用时：你自定义每方局时（1–600 分钟），AI 在复杂局面多算、简单局面少算，低两档按档位缩短思考用时。连珠规则按《漱星阁开局指南》的平衡打数选开局：五手两打取 2 打平衡，塔十取 10 打以内平衡，山口取极大平衡打数；对手开不平衡局则直接交换。若对手的应手不在指南定式中，第 5 手候选改由 Rapfi 按当前规则实算，不会用随机空点凑数。</p></details>
           <div class="ai-group"><label>难度</label>
             <div class="ai-seg" id="ai-levels">
+              <button type="button" data-level="2000">入门<em>≈2000</em></button>
+              <button type="button" data-level="2300">提高<em>≈2300</em></button>
               <button type="button" data-level="2500">进阶<em>≈2500</em></button>
               <button type="button" data-level="2800">高手<em>≈2800</em></button>
               <button type="button" data-level="3000">顶尖<em>3000+</em></button>
@@ -1196,7 +1198,7 @@ window.__QJ_APP_CONSUME();
 /* 构建号自检：页面若跑的是旧缓存（HTML/JS 未更新），自动刷新一次拿到新版本。
    三处必须一致：本脚本 BUILD、app.js 的 QJ_BUILD、version.json 的 build。 */
 (function () {
-  var BUILD = '20261226-1900';
+  var BUILD = '20261227-1000';
   var KEY = 'qj_build_reload';
   // 全局强制更新入口：任何页面都能调用。刷新前把已分析好的洞察结果落盘，
   // 结果缓存跨构建号有效（键里只有评级协议+设置+棋谱，不含 BUILD），刷新后秒开恢复。
@@ -1242,7 +1244,7 @@ window.__QJ_APP_CONSUME();
     var sc = share();
     var ts = Date.now();
     var url = 'version.json?t=' + ts + (sc ? '&sharecode=' + encodeURIComponent(sc) : '');
-    var mirrorUrl = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@9b11ba811531a77879f7b8d8c4ed104f2715fbbc/version.json?t=' + ts;
+    var mirrorUrl = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@a7f607538596bd89e04ac67d64e65706ffe7280e/version.json?t=' + ts;
     function fetchVersionOne(u) {
       var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
       var timer = setTimeout(function () { try { ctl && ctl.abort(); } catch (e) {} }, 3500);
