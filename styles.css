@@ -2649,3 +2649,13 @@ select.an-native-select{
 .an-rulebar-label{font-size:10px;font-weight:800;letter-spacing:.08em;color:var(--an-sub,#8a7860);margin:0 2px 0 2px;white-space:nowrap;}
 .an-rulebar-hint{margin-left:auto;font-size:10px;line-height:1.3;color:var(--an-sub,#8a7860);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:52%;}
 @media(max-width:960px){.an-rulebar-hint{display:none}}
+
+/* v320: 五档人机难度均分一行，保持紧凑不挤压 */
+#ai-levels{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+#ai-levels button{padding:7px 1px;font-size:10.5px}
+#ai-levels button em{font-size:8.5px;margin-top:2px}
+@media (max-width: 520px){
+  #ai-levels{gap:3px}
+  #ai-levels button{padding:6px 0;font-size:10px}
+  #ai-levels button em{font-size:8px}
+}

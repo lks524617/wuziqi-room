@@ -26,6 +26,22 @@
       cutoff: 'nodes', nodes: 300000, movetimeMs: 0,
       ttClear: 'move', expectMs: 5500, targetDepth: 17, deterministic: true
     },
+    ai2000: {
+      // 2000 档：改用 Rapfi 原生 INFO STRENGTH 65 降档——搜索深度上限约 12 层，根候选随机扰动较大；
+      // 不叠加 JS slip，避免双重降档变成乱下。开局前 7 手仍走满血定式，之后按约 12 层水平发挥。
+      key: 'ai2000', label: '人机 2000', threads: 1, hashMb: 128,
+      cutoff: 'nodes', nodes: 40000, movetimeMs: 0,
+      ttClear: 'game', expectMs: 700, targetDepth: 12, deterministic: false,
+      strength: 65, slipRate: 0, slipLoss: 0, budgetScale: 0.4
+    },
+    ai2300: {
+      // 2300 档：INFO STRENGTH 78——深度上限约 14 层，Weakness≈0.28；比 2500 的满强度+有限损失更松，
+      // 但深度远高于旧版 strength 40（约 9 层，基础防守都会错）的弱智档。
+      key: 'ai2300', label: '人机 2300', threads: 2, hashMb: 128,
+      cutoff: 'nodes', nodes: 80000, movetimeMs: 0,
+      ttClear: 'game', expectMs: 900, targetDepth: 14, deterministic: false,
+      strength: 78, slipRate: 0, slipLoss: 0, budgetScale: 0.65
+    },
     ai2500: {
       // ★ 棋力口径（用户明确纠正后）：2500 段是「有点实力的职业高手」——引擎全程满强度，
       // 只在中后盘的复杂局面里容许「有限损失」的判断偏差；绝不靠砍搜索深度降棋力
@@ -116,6 +132,7 @@
       strength: base.strength === undefined ? 100 : base.strength,
       slipRate: base.slipRate === undefined ? 0 : base.slipRate,
       slipLoss: base.slipLoss === undefined ? 0 : base.slipLoss,
+      budgetScale: base.budgetScale === undefined ? 1 : base.budgetScale,
       adapted: low || threads !== base.threads || hashMb !== base.hashMb || nodes !== base.nodes
     };
   }

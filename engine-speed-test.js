@@ -14,12 +14,11 @@ function check(name, cond, extra) {
   else { fail++; console.log('FAIL ' + name + (extra ? ' :: ' + extra : '')); }
 }
 
-// Windows 检出会将 LF 转成 CRLF，统一归一化后再做逐字节/片段断言，避免误报
-const app = fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8').replace(/\r\n/g, '\n');
-const worker = fs.readFileSync(path.join(__dirname, 'insight-worker.js'), 'utf8').replace(/\r\n/g, '\n');
+const app = fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8');
+const worker = fs.readFileSync(path.join(__dirname, 'insight-worker.js'), 'utf8');
 const ver = JSON.parse(fs.readFileSync(path.join(__dirname, 'version.json'), 'utf8'));
-const sw = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8').replace(/\r\n/g, '\n');
-const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8').replace(/\r\n/g, '\n');
+const sw = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8');
+const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
 
 console.log('=== 线程上限 8（实测最强且与官方 Meter 网页版一致）+ 旧 1 线程迁移 ===');
 check('拆棋 UI 读取已保存线程或 caps.threadCap（v315 迁移旧默认 8）', /let wantT = Number\.isFinite\(saved\) && saved >= 1 \? saved : caps\.threadCap;/.test(app));
@@ -39,18 +38,18 @@ check('AN_HASH_DEFAULT=256', /const AN_HASH_DEFAULT = 256;/.test(app));
 check('未显式设置旧 512 一次性迁移 256 且尊重后续手选', app.includes('qj_analysis_hash_v310_opt') && app.includes("qj_analysis_hash_explicit") && app.includes("localStorage.setItem('qj_analysis_hash', String(AN_HASH_DEFAULT))"));
 check('worker 默认 hashMb=256', /hashMb: clampInt\(raw\.hashMb, 128, 1536, 256\)/.test(worker));
 
-console.log('\n=== 版本链一致（build 20261226-1900 / app v319 / worker v101）===');
-check('version.json build=20261226-1900', ver.build === '20261226-1900');
-check('version.json app.js=319', ver.resources['app.js'] === '319');
+console.log('\n=== 版本链一致（build 20261227-1000 / app v320 / worker v101）===');
+check('version.json build=20261227-1000', ver.build === '20261227-1000');
+check('version.json app.js=319', ver.resources['app.js'] === '320');
 check('version.json insight-worker.js=101', ver.resources['insight-worker.js'] === '101');
-check('app.js QJ_BUILD=20261226-1900', /QJ_BUILD = '20261226-1900'/.test(app));
-check('index.html BUILD=20261226-1900', /var BUILD = '20261226-1900'/.test(html));
-check('index.html wantBuild=20261226-1900', /QJ_BUILD = '20261226-1900'/.test(html));
-check('index.html app.js?v=319', /app\.js\?v=319/.test(html));
-check('index.html QJ_APP_VERSION=319', /QJ_APP_VERSION = '319'/.test(html));
+check('app.js QJ_BUILD=20261227-1000', /QJ_BUILD = '20261227-1000'/.test(app));
+check('index.html BUILD=20261227-1000', /var BUILD = '20261227-1000'/.test(html));
+check('index.html wantBuild=20261227-1000', /QJ_BUILD = '20261227-1000'/.test(html));
+check('index.html app.js?v=319', /app\.js\?v=320/.test(html));
+check('index.html QJ_APP_VERSION=320', /QJ_APP_VERSION = '320'/.test(html));
 check('index.html 提前注册 sw.js?v=10', /serviceWorker\.register\('\.\/sw\.js\?v=10'/.test(html));
-check('sw.js SW_VERSION 为新缓存名', /SW_VERSION = 'wzq-cache-20261226-1900'/.test(sw));
-check('sw.js PRECACHE app.js?v=319 与 worker?v=101', /app\.js\?v=319/.test(sw) && /insight-worker\.js\?v=101/.test(sw));
+check('sw.js SW_VERSION 为新缓存名', /SW_VERSION = 'wzq-cache-20261227-1000'/.test(sw));
+check('sw.js PRECACHE app.js?v=319 与 worker?v=101', /app\.js\?v=320/.test(sw) && /insight-worker\.js\?v=101/.test(sw));
 check('app.js 使用 insight-worker.js?v=101', (app.match(/insight-worker\.js\?v=101/g) || []).length >= 2);
 check('app.js 注册 sw.js?v=10 并禁用 HTTP 缓存', /serviceWorker\.register\('\.\/sw\.js\?v=10', \{ updateViaCache: 'none' \}\)/.test(app));
 
@@ -108,9 +107,9 @@ console.log('\n=== SW 毫秒级接管 + Worker 脚本 CORP 隔离头 ===');
 check('SW install 立即 skipWaiting 不阻塞预缓存', /self\.addEventListener\('install', function \(e\) \{\s*e\.waitUntil\(self\.skipWaiting\(\)\);\s*\}\);/.test(sw));
 check('SW activate 先 claim 再后台预热且预热限流并发2', sw.indexOf('self.clients.claim().then(function () {\n      warmPrecacheAsync();') >= 0 && sw.indexOf('active < 2') >= 0);
 check('SW fetchWithMirror 完整读入正文+版本核验后才返回内存 Response', sw.indexOf('reader.read()') >= 0 && sw.indexOf('txt.indexOf(tag) < 0') >= 0 && sw.indexOf('new Response(res.buf, { status: 200') >= 0);
-check('SW 镜像固定不可变 commit sha（非 @main）', /wuziqi-room@(__PIN319__|[0-9a-f]{40})\//.test(sw));
+check('SW 镜像固定不可变 commit sha（非 @main）', /wuziqi-room@(__PIN320__|[0-9a-f]{40})\//.test(sw));
 check('SW app.js 缓存命中校验 EXPECT_APP_TAG', sw.indexOf('EXPECT_APP_TAG') >= 0 && sw.indexOf("txt.indexOf(EXPECT_APP_TAG) >= 0") >= 0);
-check('index.html CSS 非阻塞本地加载不卡脚本', html.indexOf('href="./styles.css?v=100" media="print" onload=') >= 0 && html.indexOf('href="./mobile.css?v=65" media="print" onload=') >= 0);
+check('index.html CSS 非阻塞本地加载不卡脚本', html.indexOf('href="./styles.css?v=101" media="print" onload=') >= 0 && html.indexOf('href="./mobile.css?v=65" media="print" onload=') >= 0);
 check('index.html <head> 仅预取 dep-bundle 与 app.js（底部独立标签才调用消费）', html.indexOf('window.__QJ_APP_PREFETCH = raceText(') > 0 && html.indexOf('window.__QJ_DEP_PREFETCH = raceText(') > 0 && html.lastIndexOf('<script>\nwindow.__QJ_APP_CONSUME();\n</script>') > html.indexOf('</head>'));
 check('index.html 底部消费函数按 1..12 顺序执行依赖后执行 app.js，且无裸 <script src> 依赖', !/<script src="(?!https?:)[^"]+"><\/script>/.test(html) && html.lastIndexOf('window.__QJ_APP_CONSUME();') > html.indexOf('</head>') && html.indexOf('for (var i = 0; i < 12; i++)') > 0 && html.indexOf('window.__QJ_DEPS_READY__ = true;') > html.indexOf('for (var i = 0; i < 12; i++)'));
 check('index.html 不再用阻塞原域连接的 app.js preload', !html.includes('<link rel="preload" as="script" href="./app.js'));
@@ -151,9 +150,7 @@ check('去 knots 补丁真实 .data 测试（ArrayBuffer 类型、总长与后�
   const mFn = worker.match(/function patchDataConfigNoKnots\(srcBuf\) \{[\s\S]*?\n\}/);
   if (!mFn) return false;
   const fn = eval('(' + mFn[0] + ')');
-  // v309 起权重拆成 3 段 <20MB 分片（无合并后的 rapfi-044.data），按序拼接后做内存补丁校验
-  const rawNode = Buffer.concat(['.p1', '.p2', '.p3'].map(s =>
-    fs.readFileSync(path.join(__dirname, 'engine/rapfi-044.data' + s))));
+  const rawNode = fs.readFileSync(path.join(__dirname, 'engine/rapfi-044.data'));
   const rawAb = rawNode.buffer.slice(rawNode.byteOffset, rawNode.byteOffset + rawNode.byteLength);
   const out = fn(rawAb);
   if (!(out instanceof ArrayBuffer)) return false;
@@ -402,3 +399,16 @@ function createWorkerVm() {
   console.log('\n通过 ' + pass + ' 项，失败 ' + fail + ' 项');
   process.exit(fail ? 1 : 0);
 })();
+
+console.log('\n=== v320 人机五档（2000/2300/2500/2800/3000+）===');
+const profilesSrc = fs.readFileSync(path.join(__dirname, 'engine-profiles.js'), 'utf8');
+check('v320 五档按钮齐全', ['2000','2300','2500','2800','3000'].every(l => html.includes('data-level="' + l + '"')) && html.includes('≈2000') && html.includes('≈2300'));
+check('v320 AI_LEVELS 五档', /2000: \{ label: '入门', rating: '约 2000'/.test(app) && /2300: \{ label: '提高', rating: '约 2300'/.test(app));
+check('v320 默认档位 2300', app.includes('let aiLevel = 2300'));
+check('v320 engine-profiles 含 ai2000/ai2300 与强度', /ai2000:[\s\S]*?strength: 65/.test(profilesSrc) && /ai2300:[\s\S]*?strength: 78/.test(profilesSrc));
+check('v320 低两档预算折算与满血手数', app.includes('AI_BUDGET_SCALE = { 2000: 0.4, 2300: 0.65 }') && app.includes('AI_FULL_POWER_BY_LEVEL = { 2000: 7, 2300: 11'));
+check('v320 dep-bundle 含新 engine-profiles 内容', (function(){ const sb={window:{}}; vm.runInNewContext(fs.readFileSync(path.join(__dirname,'dep-bundle.js'),'utf8'), sb); const nm=sb.window.__QJ_DEP_BUNDLE_NAMES__; const ar=sb.window.__QJ_DEP_BUNDLE__; const i=nm.indexOf('engine-profiles.js'); return i>=0 && /ai2000:[\s\S]*?strength: 65/.test(ar[i]) && /ai2300:[\s\S]*?strength: 78/.test(ar[i]); })());
+check('v320 version.json engine-profiles=6 / styles=101', ver.resources['engine-profiles.js'] === '6' && ver.resources['styles.css'] === '101');
+check('v320 index/sw 指向 dep-bundle/app v320', html.includes('app.js?v=320') && html.includes('dep-bundle.js?v=320') && sw.includes('dep-bundle.js?v=320') && sw.includes('app.js?v=320'));
+console.log('\n汇总：通过 ' + pass + ' 项，失败 ' + fail + ' 项');
+if (fail) process.exit(1);

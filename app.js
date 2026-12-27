@@ -15,7 +15,7 @@ window.__QJ_ENGINE_SRCS__ = {
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261226-1900';
+  const QJ_BUILD = '20261227-1000';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -115,11 +115,13 @@ window.__QJ_ENGINE_SRCS__ = {
   if (!clientId) { clientId = Math.random().toString(36).slice(2, 12); try { sessionStorage.setItem('qj_client_id', clientId); } catch (e) {} }
   // mode: local 本地对战 / ai 人机对弈 / room 联机房间
   let mode = 'local', game = null, history = [], room = null, mySeat = null, roomRev = 0;
-  // 人机对弈配置：难度按本站棋力测评刻度标定（约 2500 / 约 2800 / 3000+）
+  // 人机对弈配置：难度按本站棋力测评刻度标定（约 2000 / 约 2300 / 约 2500 / 约 2800 / 3000+）
   // 棋力只由引擎真实参数（strength / nodesCap / threads）区分，不再用固定思考时间卡棋力。
   // 每步思考时间改为「玩家设定的局时 + 局面复杂度」动态分配，见 aiTimeBudget()。
   // 档位只保留展示名与候选数；线程/哈希/节点预算统一由 engine-profiles.js 决定。
   const AI_LEVELS = {
+    2000: { label: '入门', rating: '约 2000', candCount: 5 },
+    2300: { label: '提高', rating: '约 2300', candCount: 4 },
     2500: { label: '进阶', rating: '约 2500', candCount: 4 },
     2800: { label: '高手', rating: '约 2800', candCount: 5 },
     3000: { label: '顶尖', rating: '3000+', candCount: 6 }
@@ -133,10 +135,15 @@ window.__QJ_ENGINE_SRCS__ = {
   // 三档通用，包括 2500——档位差距只体现在中后盘的复杂局面/复杂杀唯一解判断上；
   // 若把开局也按低 strength 压深度，2500 档会连定式都走偏，反而不是「降棋力」而是「降常识」。
   const AI_FULL_POWER_PLIES = 15;
-  function aiIsFullPower() { return !!game && game.moves.length < AI_FULL_POWER_PLIES; }
+  // 低两档更早进入自身棋力档位，避免 2000/2300 也全程照搬 15 手满血开局。
+  const AI_FULL_POWER_BY_LEVEL = { 2000: 7, 2300: 11, 2500: 15, 2800: 15, 3000: 15 };
+  function aiFullPowerPlies() { return AI_FULL_POWER_BY_LEVEL[aiLevel] || AI_FULL_POWER_PLIES; }
+  function aiIsFullPower() { return !!game && game.moves.length < aiFullPowerPlies(); }
   function aiPowerLabel(full) {
-    return full ? '开局满血一选（前' + AI_FULL_POWER_PLIES + '手）' : (AI_LEVELS[aiLevel].rating + ' · ' + AI_STYLES[aiStyle].label);
+    return full ? '开局满血一选（前' + aiFullPowerPlies() + '手）' : (AI_LEVELS[aiLevel].rating + ' · ' + AI_STYLES[aiStyle].label);
   }
+  // 低两档思考预算也按档位缩短：2000 用 40%，2300 用 65%，2500+ 不变。
+  const AI_BUDGET_SCALE = { 2000: 0.4, 2300: 0.65 };
   const AI_STYLES = {
     defensive:  { label: '保守', note: '稳固防线，优先消解对手威胁' },
     balanced:   { label: '均衡', note: '攻守兼备，完全服从引擎最佳胜率' },
@@ -157,7 +164,7 @@ window.__QJ_ENGINE_SRCS__ = {
     const edge = Math.min(m.x, 14 - m.x, m.y, 14 - m.y);
     return edge >= 3 ? B : W;
   }
-  let aiLevel = 2500, aiStyle = 'balanced', aiHumanColor = B, aiThinking = false, aiBanned = [], aiLastInfo = '';
+  let aiLevel = 2300, aiStyle = 'balanced', aiHumanColor = B, aiThinking = false, aiBanned = [], aiLastInfo = '';
   // 动态用时账本：aiGameMinutes 玩家设定局时；aiClock 本方剩余毫秒；aiBudgetLast 最近一步实际分到的预算
   let aiGameMinutes = 10, aiClock = 0, aiBudgetLast = 0, aiLastMoveMs = 0;
   // 人机开局：按《漱星阁开局指南》的平衡打数选开局；aiOpening 为假先方自己选定的开局，
@@ -4124,8 +4131,9 @@ window.__QJ_ENGINE_SRCS__ = {
   function aiTimeBudget() {
     const pliesLeft = Math.max(6, AI_PLY_ESTIMATE - (game ? game.moves.length : 0));
     const remainMs = Math.max(0, aiClock);
-    const scaled = Math.round(Math.log2(1 + aiGameMinutes) / Math.log2(11) * 6000);
-    const cap = Math.max(1200, Math.min(AI_MOVE_BUDGET_CAP, scaled));
+    const levelScale = AI_BUDGET_SCALE[aiLevel] || 1;
+    const scaled = Math.round(Math.log2(1 + aiGameMinutes) / Math.log2(11) * 6000 * levelScale);
+    const cap = Math.max(600, Math.min(AI_MOVE_BUDGET_CAP, scaled));
     const base = Math.min(cap, remainMs / Math.max(4, pliesLeft / 2));
     return Math.max(600, Math.round(Math.min(base, remainMs * 0.3, AI_MOVE_BUDGET_CAP)));
   }
@@ -4136,9 +4144,9 @@ window.__QJ_ENGINE_SRCS__ = {
   function aiEngineOptions() {
     const caps = insightCaps || detectInsightCaps();
     // 前 15 手统一满血一选（不限节点）；之后按档位。
-    // 档位棋力不再靠「砍引擎深度」（砍到 depth 9 会连定式和基本防守都走错，变弱智）：
-    // 引擎全程满强度 strength 100，2500 / 2800 只携带 slipRate / slipLoss——
-    // 在候选胜率损失 ≤ slipLoss 的范围内按 slipRate 概率改走次优（见 worker aiMove）。
+    // 档位棋力：2500/2800 用满强度引擎 + 有限损失取舍（slipRate/slipLoss）；
+    // 2000/2300 改用 Rapfi 原生 INFO STRENGTH 限深+随机选点（65≈12层 / 78≈14层），
+    // 避免旧版 strength 40（9层）连基本防守都走错的弱智档，又明显弱于 2500/2800。
     if (aiIsFullPower()) {
       const p = engineProfile('full');
       return {
@@ -4148,7 +4156,7 @@ window.__QJ_ENGINE_SRCS__ = {
         strength: 100, reset: game.moves.length <= 1
       };
     }
-    const p = engineProfile(aiLevel === 2500 ? 'ai2500' : (aiLevel === 2800 ? 'ai2800' : 'ai3000'));
+    const p = engineProfile('ai' + aiLevel);
     return {
       caution: 3, threads: p.threads, hashMb: p.hashMb,
       cutoff: p.cutoff, nodesCap: p.nodes, movetimeMs: p.movetimeMs,
@@ -12455,7 +12463,7 @@ window.__QJ_ENGINE_SRCS__ = {
       aiRuleSel.value = localStorage.getItem('qj_ai_rule') || 'freestyle';
     }
     $$('#ai-levels button').forEach(b => b.onclick = () => {
-      aiLevel = Number(b.dataset.level) || 2500;
+      aiLevel = Number(b.dataset.level) || 2300;
       localStorage.setItem('qj_ai_level', String(aiLevel));
       renderAIPanel(); playTap();
       toast('难度已设为「' + AI_LEVELS[aiLevel].label + ' ' + AI_LEVELS[aiLevel].rating + '」，下一手生效');
