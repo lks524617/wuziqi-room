@@ -1,7 +1,7 @@
 {
-  "build": "20261227-1805",
+  "build": "20261227-1810",
   "resources": {
-    "app.js": "326",
+    "app.js": "327",
     "peer-cloud.js": "1",
     "peerjs.min.js": "1",
     "local-cloud.js": "1",
@@ -10,14 +10,14 @@
     "renju-forbidden.js": "1",
     "puzzles-data.js": "2",
     "insight-worker.js": "104",
-    "styles.css": "104",
-    "mobile.css": "69",
+    "styles.css": "105",
+    "mobile.css": "70",
     "lizzie-assets.js": "4",
     "sabaki-assets.js": "1",
     "renju-search.js": "3",
     "renju-search-worker.js": "5",
     "renju-main-fallback.js": "3",
-    "note": "v327 (20261227-1805)：棋局洞察页布局重排——旧版宽屏工作区只有 1256px（两侧大片空白），且左列（棋盘+列表+深度库）先结束、右列继续很长造成左下大片空白；新版 ≥1680px 三栏并放开宽度与顶部导航左右对齐：左=棋盘+逐手一览（滚动列表弹性撑满整列，列底与页面底部对齐）、中=局面评估/胜率轨迹/推荐变化/本手详情/棋力评估、右=深度画像/棋手等级/深度分析库；761–1679px 保持两栏（深度分析库归到右列顺延）；手机端新增报告列顺序（棋盘列→棋局判断列→深度画像/棋手等级/深度库列）。app v326 / worker v104 / styles v104 / mobile v69 / sw wzq-cache-20261227-1805a",
+    "note": "v328 (20261227-1810)：棋局洞察页三栏（≥1680px）把棋盘列挪到正中间——视觉顺序变为 左=局面评估/胜率轨迹/推荐变化/本手详情/棋力评估，中=棋盘+逐手一览（列表弹性撑满列高、内部滚动），右=深度画像/棋手等级/深度分析库；中栏略宽（1.08fr），三列仍底部对齐；761–1679px 两栏与手机端布局不变。app v327 / worker v104 / styles v105 / mobile v70 / sw wzq-cache-20261227-1810a",
     "library-worker.js": "1",
     "renju-lib-loader.js": "1"
   },
