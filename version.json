@@ -1,7 +1,7 @@
 {
-  "build": "20261227-1745",
+  "build": "20261227-1805",
   "resources": {
-    "app.js": "325",
+    "app.js": "326",
     "peer-cloud.js": "1",
     "peerjs.min.js": "1",
     "local-cloud.js": "1",
@@ -10,14 +10,14 @@
     "renju-forbidden.js": "1",
     "puzzles-data.js": "2",
     "insight-worker.js": "104",
-    "styles.css": "103",
-    "mobile.css": "68",
+    "styles.css": "104",
+    "mobile.css": "69",
     "lizzie-assets.js": "4",
     "sabaki-assets.js": "1",
     "renju-search.js": "3",
     "renju-search-worker.js": "5",
     "renju-main-fallback.js": "3",
-    "note": "v326 (20261227-1745)：修复解题陪练/提示引擎规则错乱导致的「明明能赢却乱下必败点」——解谜引擎的 worker 路径旧版把 Rapfi 规则硬编码为 1（Swap2 长连不胜：黑无禁手、长连不算胜），连珠（有禁手）题面在错误规则下评估整体反转，白棋本可 +M25 强制取胜却选成 -M6 的必败点；现改为按题目 ruleId 设规则（连珠有禁手=4 / 无禁手=0）并强制重发 INFO RULE，陪练思考 1.7s（提示 2.0s）、线程与哈希沿用当前配置；同时同步 worker v104 内嵌源。app v325 / worker v104 / styles v103 / mobile v68 / sw wzq-cache-20261227-1745a",
+    "note": "v327 (20261227-1805)：棋局洞察页布局重排——旧版宽屏工作区只有 1256px（两侧大片空白），且左列（棋盘+列表+深度库）先结束、右列继续很长造成左下大片空白；新版 ≥1680px 三栏并放开宽度与顶部导航左右对齐：左=棋盘+逐手一览（滚动列表弹性撑满整列，列底与页面底部对齐）、中=局面评估/胜率轨迹/推荐变化/本手详情/棋力评估、右=深度画像/棋手等级/深度分析库；761–1679px 保持两栏（深度分析库归到右列顺延）；手机端新增报告列顺序（棋盘列→棋局判断列→深度画像/棋手等级/深度库列）。app v326 / worker v104 / styles v104 / mobile v69 / sw wzq-cache-20261227-1805a",
     "library-worker.js": "1",
     "renju-lib-loader.js": "1"
   },

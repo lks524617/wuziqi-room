@@ -1,4 +1,4 @@
-/* QJ_CSS_BUILD=20261227-1505 */
+/* QJ_CSS_BUILD=20261227-1805 */
 :root{
   /* --muted 原来 #8c8b84 在 --paper 上只有 3.11:1，小字达不到 WCAG AA 4.5:1；
      #6a6963 在 #f7f4ed / #f1eee7 / #fff 上分别是 5.01 / 4.75 / 5.51。 */
@@ -2722,3 +2722,32 @@ select.an-native-select{
 .pz-actions-card .puzzle-actions + .puzzle-actions{margin-top:8px;padding-top:8px;border-top:1px dashed var(--line)}
 .pz-actions-card .btn{min-height:36px}
 #puzzle-unwrong{color:#8a5a20;border-color:#e3c99f;background:#fffaf0}
+/* ============================================================
+   洞察页工作区布局 v327（2026-12-27）
+   旧版：宽屏下工作区只有 1256px（两侧大片空白），且左列（棋盘+列表+深度库）先结束、
+         右列（局面/棋力/画像/等级）继续很长 → 左下大片空白。
+   新版：≥1680px 三栏并放开页面宽度（与顶部导航左右对齐）：
+           左 = 棋盘 + 逐手一览（滚动列表弹性撑满整列，列底与页面底部对齐）；
+           中 = 局面评估 / 胜率轨迹 / 推荐变化 / 本手详情 / 棋力评估；
+           右 = 深度画像 / 棋手等级 / 深度分析库。
+         761–1679px 维持两栏（左列棋盘+逐手一览，右列其余卡片顺延向下）。
+   ============================================================ */
+@media (min-width:761px) and (max-width:1679px){
+  html:not(.is-mobile) .insight-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}
+  html:not(.is-mobile) .insight-col-board{grid-column:1;grid-row:1}
+  html:not(.is-mobile) .insight-col-info{grid-column:2;grid-row:1;min-width:0}
+  html:not(.is-mobile) .insight-col-report{grid-column:2;grid-row:2;display:flex;flex-direction:column;gap:12px;min-width:0}
+}
+@media (min-width:1680px){
+  html:not(.is-mobile) #view-insight{max-width:2100px;padding-left:clamp(16px,3.05vw,60px);padding-right:clamp(16px,3.05vw,60px)}
+  html:not(.is-mobile) #view-insight .insight-head,
+  html:not(.is-mobile) #view-insight .insight-entry{padding-left:0;padding-right:0}
+  html:not(.is-mobile) #view-insight .insight-work{padding-left:0;padding-right:0}
+  html:not(.is-mobile) .insight-layout{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:stretch}
+  html:not(.is-mobile) .insight-col-board{grid-column:1;grid-row:1;min-height:0}
+  html:not(.is-mobile) .insight-col-info{grid-column:2;grid-row:1;min-height:0}
+  html:not(.is-mobile) .insight-col-report{grid-column:3;grid-row:1;display:flex;flex-direction:column;gap:12px;min-width:0;min-height:0}
+  html:not(.is-mobile) .insight-col-board>.insight-board-col{flex:0 0 auto}
+  html:not(.is-mobile) .insight-col-board>.list-card{flex:1 1 320px;min-height:320px;display:flex;flex-direction:column}
+  html:not(.is-mobile) .insight-col-board>.list-card>.insight-move-list{flex:1 1 auto;min-height:0;max-height:none}
+}

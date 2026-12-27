@@ -1,4 +1,4 @@
-/* QJ_CSS_BUILD=20261227-1505 */
+/* QJ_CSS_BUILD=20261227-1805 */
 /* =====================================================================
    棋间 · 手机端独立设计系统  (mobile.css)
    ---------------------------------------------------------------------
@@ -1617,3 +1617,8 @@ html:not(.is-mobile) .ilt-more{display:none}
   .pz-quick.primary{grid-column:auto}
   .puzzle-actions .btn{flex:1 1 calc(50% - 4px)}
 }
+
+/* v327：洞察页三栏重组（棋盘列 / 棋局判断+棋力评估列 / 深度画像+棋手等级+深度分析库列）后的手机端顺序 */
+html.is-mobile .insight-col-report{order:3}
+html.is-mobile .insight-col-report .insight-assess{display:flex;flex-direction:column;gap:12px}
+html.is-mobile .insight-col-report .ins-card{width:100%;flex:none}
