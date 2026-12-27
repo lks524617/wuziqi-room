@@ -12,13 +12,15 @@
  */
 'use strict';
 
-var SW_VERSION = 'wzq-cache-20261227-1430m';
+var SW_VERSION = 'wzq-cache-20261227-1505a';
 var CACHE = 'wzq-static-' + SW_VERSION;
 // 固定不可变 commit 镜像：jsDelivr @branch 有 12h 缓存且忽略 ?v=，会把旧 worker/app 写进新缓存键。
 // 固定 40 位 commit sha 内容永不变，再叠加正文版本标记二次校验，彻底杜绝新旧混装。
-var MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@02b32ac112a781c8f8a4feef21e14feaae1c7533/';
+var MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@35cf773c5f7900a41220cae854c1be046e59d21e/';
 var EXPECT_WORKER_TAG = 'QJ_WORKER_VERSION = 103';
-var EXPECT_APP_TAG = "QJ_BUILD = '20261227-1230'";
+var EXPECT_APP_TAG = "QJ_BUILD = '20261227-1505'";
+var EXPECT_HTML_TAG = "var BUILD = '20261227-1505'";
+var EXPECT_CSS_TAG = '/* QJ_CSS_BUILD=20261227-1505 */';
 
 // 首屏核心资源：这些走缓存优先，命中即秒开。URL 带 ?v= 版本号，升级后自动失效。
 // insight-worker.js 按带 ?v=95 的完整查询串缓存（每次 Worker 版本升级 URL 随之变化），
@@ -26,10 +28,10 @@ var EXPECT_APP_TAG = "QJ_BUILD = '20261227-1230'";
 var PRECACHE = [
   './',
   './index.html',
-  './styles.css?v=102',
-  './mobile.css?v=67',
+  './styles.css?v=103',
+  './mobile.css?v=68',
   './dep-bundle.js?v=320',
-  './app.js?v=322',
+  './app.js?v=323',
   './library-worker.js?v=1',
   './insight-worker.js?v=103',
   './engine/rapfi-single-044-simd128.js',
@@ -221,6 +223,11 @@ function fetchWithMirror(url, ms) {
   try {
     var u = new URL(url, self.registration.scope);
     var relPath = u.pathname.replace(/^\//, '').replace(/^wuziqi-room\//, '') + u.search;
+    // 本地验收/开发（localhost/127.0.0.1）：绝不能竞速 jsDelivr 固定旧 commit 镜像，
+    // 否则旧 CSS/HTML 会 0ms 抢占本地新文件（曾导致本地测试跑的是旧样式）。
+    if (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(self.location.hostname)) {
+      return fetch(String(url), { cache: 'no-store' });
+    }
     // 若 scope 带子路径，保持 MIRROR_BASE + 相对路径一致
     var scope = new URL(self.registration.scope);
     var rel = u.href.indexOf(scope.href) === 0 ? u.href.slice(scope.href.length) : relPath;
@@ -295,9 +302,12 @@ function fetchWithMirror(url, ms) {
             var txt = dec.decode(res.buf);
             var tag = /insight-worker\.js$/.test(new URL(url).pathname) ? EXPECT_WORKER_TAG : EXPECT_APP_TAG;
             if (txt.indexOf(tag) < 0) { failOne(); return; }
-          } else if (/\.html($|\?)/.test(url) || url.slice(-1) === '/') {
+          } else if (/\.html($|\?)/.test(url) || url.slice(-1) === '/' || /\.css($|\?)/.test(url)) {
             var ht = dec.decode(res.buf);
-            if (ht.indexOf('<html') < 0 && ht.indexOf('<!DOCTYPE html') < 0) { failOne(); return; }
+            if (/\.css($|\?)/.test(url)) {
+              if (ht.indexOf(EXPECT_CSS_TAG) < 0) { failOne(); return; }
+            } else if (ht.indexOf('<html') < 0 && ht.indexOf('<!DOCTYPE html') < 0) { failOne(); return; }
+            else if (EXPECT_HTML_TAG && ht.indexOf(EXPECT_HTML_TAG) < 0) { failOne(); return; }
           }
           settled = true;
           var hdrs = new Headers();
@@ -326,7 +336,7 @@ function precacheOne(cache, url, ms) {
   }).catch(function () {});
 }
 
-var CORE_PRECACHE = ['./', './index.html', './styles.css?v=102', './mobile.css?v=67', './dep-bundle.js?v=320', './app.js?v=322', './insight-worker.js?v=103', './engine/rapfi-multi-044-simd128.js', './engine/rapfi-single-044-simd128.js'];
+var CORE_PRECACHE = ['./', './index.html', './styles.css?v=103', './mobile.css?v=68', './dep-bundle.js?v=320', './app.js?v=323', './insight-worker.js?v=103', './engine/rapfi-multi-044-simd128.js', './engine/rapfi-single-044-simd128.js'];
 
 // 安装必须毫秒级完成：绝不阻塞等待国内慢速 GitHub Pages 网络预缓存，
 // 立即 skipWaiting，让 sw.js 一旦下载完立刻进入 activate 接管当前页面（拿到 COOP/COEP）。
