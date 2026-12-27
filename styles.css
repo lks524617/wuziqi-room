@@ -1,3 +1,4 @@
+/* QJ_CSS_BUILD=20261227-1505 */
 :root{
   /* --muted 原来 #8c8b84 在 --paper 上只有 3.11:1，小字达不到 WCAG AA 4.5:1；
      #6a6963 在 #f7f4ed / #f1eee7 / #fff 上分别是 5.01 / 4.75 / 5.51。 */
@@ -2669,3 +2670,55 @@ select.an-native-select{
   #ai-styles button{padding:6px 0;font-size:10px}
   #ai-styles button em{font-size:8px}
 }
+
+/* ===== v324 解题训练 2.0 ===== */
+.puzzle-page-head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap}
+.puzzle-page-head p{max-width:760px}
+.puzzle-head-stat{font-size:12px;color:var(--muted);text-align:right;line-height:1.8;white-space:nowrap}
+.puzzle-head-stat b{color:#8a5a20}
+.puzzle-hub{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:11px;margin:16px 0 14px}
+.pz-quick{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:13px 14px 12px;border:1px solid var(--line);border-radius:15px;background:linear-gradient(180deg,#fffefc,#fbf6ec);box-shadow:0 10px 24px -18px rgba(80,54,22,.35);cursor:pointer;text-align:left;transition:.18s;min-height:98px}
+.pz-quick:hover{transform:translateY(-2px);border-color:#d2ab75;box-shadow:0 16px 30px -20px rgba(80,54,22,.45)}
+.pz-quick.primary{background:linear-gradient(135deg,#2f2a24,#4a3c2c);border-color:#3b3024;color:#fdf6e9}
+.pz-quick.primary .pz-quick-k{color:#e8c48f}.pz-quick.primary small{color:#d9c8ae}
+.pz-quick.book.wrong{background:linear-gradient(180deg,#fffafa,#fdf1f1);border-color:#efd6d6}
+.pz-quick.book.fav{background:linear-gradient(180deg,#fffdf6,#fbf3df);border-color:#ecd9b5}
+.pz-quick-k{font-size:10.5px;font-weight:700;letter-spacing:.08em;color:#b07a36;text-transform:uppercase}
+.pz-quick-title{font-size:15px;font-weight:800;color:var(--ink);line-height:1.3}
+.pz-quick.primary .pz-quick-title{color:#fff8ec}
+.pz-quick small{font-size:11px;color:#8a7e6c;line-height:1.45}
+.pz-library{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 15px 15px;box-shadow:var(--shadow);margin-bottom:16px}
+.pz-library.collapsed .pz-cats,.pz-library.collapsed .puzzle-sets{display:none}
+.pz-lib-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.pz-lib-title{font-weight:800;font-size:15px;color:var(--ink)}
+.pz-lib-title span{font-weight:500;font-size:11.5px;color:var(--muted);margin-left:6px}
+.pz-lib-tools{display:flex;gap:8px;align-items:center;flex:1;justify-content:flex-end;min-width:220px}
+.pz-lib-tools input{flex:1;max-width:300px;min-width:140px;padding:8px 11px;border:1px solid var(--line);border-radius:10px;background:#fffdf8;font-size:12.5px;color:var(--ink)}
+.pz-lib-toggle{padding:8px 11px;border:1px solid var(--line);border-radius:10px;background:#fffdf8;color:#6f5a3c;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap}
+.pz-cats{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:11px}
+.pz-cat{padding:5px 12px;border-radius:999px;border:1px solid var(--line);background:#fffdf8;color:#6f6454;font-size:12px;font-weight:600;cursor:pointer;transition:.15s}
+.pz-cat:hover{border-color:#d2ab75;color:#8a5a20}
+.pz-cat.active{background:linear-gradient(180deg,#c98a42,#b4742c);border-color:#a86a28;color:#fff}
+.puzzle-sets{grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:11px;margin-bottom:0;max-height:420px;overflow:auto;padding:3px 4px 5px 2px;align-content:start}
+.pz-set{display:flex;flex-direction:column;gap:4px;padding:12px 13px 11px;min-height:122px}
+.pz-set .pz-set-name{padding-right:64px;line-height:1.4}
+.pz-set .pz-set-desc{font-size:11px;color:#948875;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:32px}
+.pz-set .pz-set-prog{height:5px;border-radius:5px;background:#eee7da;overflow:hidden;margin-top:5px}
+.pz-set .pz-set-prog i{display:block;height:100%;background:linear-gradient(90deg,#dba25c,#b6752c);border-radius:5px}
+.pz-set .pz-set-sub{font-size:10.5px;color:#9b8f7d}
+.pz-empty{padding:22px;text-align:center;color:var(--muted);font-size:12.5px;grid-column:1/-1}
+.puzzle-topline{display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap}
+.pz-mode-badge{display:inline-flex;align-items:center;padding:4px 11px;border-radius:999px;background:linear-gradient(180deg,#f8ecdb,#f1dfc4);border:1px solid rgba(201,138,66,.28);color:#7e501d;font-size:11.5px;font-weight:700}
+.pz-chip{display:inline-flex;align-items:center;padding:4px 10px;border-radius:999px;background:#fffdf8;border:1px solid var(--line);color:#6f6454;font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums}
+.puzzle-work{grid-template-columns:minmax(0,1fr) minmax(310px,390px);gap:18px}
+.puzzle-board-col{min-width:0;display:flex;flex-direction:column}
+.puzzle-board-frame{max-width:640px;margin:0 auto;width:100%}
+.pz-current-card .pz-title-line{display:flex;align-items:center;gap:8px;justify-content:space-between;margin-bottom:6px}
+.pz-current-card .pz-title-line strong{font-size:16px;color:var(--ink);line-height:1.4}
+.pz-level-badge{font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:#f3ede2;color:#7c6b55;white-space:nowrap}
+.pz-prompt{margin-top:9px;padding:9px 11px;border-radius:10px;background:#faf6ee;border:1px solid #efe6d8;font-size:12.5px;color:#5e564a;line-height:1.65}
+.pz-prompt:empty{display:none}
+.pz-actions-card .puzzle-actions{margin-top:0}
+.pz-actions-card .puzzle-actions + .puzzle-actions{margin-top:8px;padding-top:8px;border-top:1px dashed var(--line)}
+.pz-actions-card .btn{min-height:36px}
+#puzzle-unwrong{color:#8a5a20;border-color:#e3c99f;background:#fffaf0}

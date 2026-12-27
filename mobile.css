@@ -1,3 +1,4 @@
+/* QJ_CSS_BUILD=20261227-1505 */
 /* =====================================================================
    棋间 · 手机端独立设计系统  (mobile.css)
    ---------------------------------------------------------------------
@@ -1564,3 +1565,55 @@ html.is-mobile .list-card:not(.is-collapsed) .ilt-more{display:none}
 html:not(.is-mobile) .ins-list-toggle{background:none;border:0;padding:0;font:inherit;color:inherit;cursor:default}
 html:not(.is-mobile) .ins-list-toggle .ilt-caret,
 html:not(.is-mobile) .ilt-more{display:none}
+
+/* ===== v324 解题训练 2.0 移动端 ===== */
+@media (max-width:820px){
+  #view-puzzle{padding-left:12px!important;padding-right:12px!important}
+  .puzzle-page-head{gap:6px;margin-bottom:4px}
+  .puzzle-page-head h1{font-size:22px}
+  .puzzle-page-head p{font-size:12px;line-height:1.6}
+  .puzzle-head-stat{text-align:left;white-space:normal;font-size:11.5px}
+  .puzzle-hub{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}
+  .pz-quick{min-height:82px;padding:10px 11px;border-radius:13px}
+  .pz-quick.primary{grid-column:1/-1;min-height:76px}
+  .pz-quick-title{font-size:14px}
+  .pz-quick:not(.primary) .pz-quick-title{color:#2f2a24}
+  .pz-quick:not(.primary) .pz-quick-k{color:#9a6a2a}
+  .pz-quick:not(.primary) small{color:#756a5a}
+  .pz-quick small{font-size:10.5px}
+  .pz-library{padding:11px 11px 12px;margin-bottom:12px}
+  .pz-lib-head{gap:8px}
+  .pz-lib-tools{flex:1 1 100%;justify-content:flex-start}
+  .pz-lib-tools input{max-width:none;flex:1;min-width:0;font-size:12px;padding:8px 10px}
+  .pz-lib-toggle{padding:8px 10px;font-size:11.5px}
+  .pz-cats{gap:6px;overflow-x:auto;flex-wrap:nowrap;padding-bottom:3px;-webkit-overflow-scrolling:touch}
+  .pz-cat{flex:0 0 auto;padding:5px 11px;font-size:11.5px}
+  .puzzle-sets{grid-template-columns:1fr;max-height:340px;gap:8px;padding:2px 2px 4px}
+  .pz-set{min-height:0;padding:11px 12px}
+  .pz-set .pz-set-desc{-webkit-line-clamp:2;min-height:0}
+  .puzzle-work{grid-template-columns:1fr;gap:12px}
+  .puzzle-panel{display:flex;flex-direction:column;gap:10px}
+  .puzzle-status{padding:8px 11px;font-size:12px;min-height:34px;margin-bottom:8px}
+  .puzzle-board-frame{max-width:none;border-radius:14px}
+  .puzzle-tip{font-size:10.5px;margin-top:7px}
+  .pz-card{padding:12px 13px;border-radius:13px}
+  .pz-card-title{margin-bottom:8px;font-size:12.5px}
+  .z-prompt,.pz-prompt{font-size:12px;padding:8px 10px}
+  .puzzle-actions{gap:7px}
+  .puzzle-actions .btn{min-height:40px!important;padding:9px 10px!important;font-size:12px!important;flex:1 1 calc(33.333% - 5px)}
+  #puzzle-next{flex:1 1 100%;order:20}
+  .puzzle-answer-line{font-size:11px;line-height:1.55}
+  .puzzle-filters{gap:9px}
+  .puzzle-filters label{font-size:12px}
+  .puzzle-filters .an-select-trigger{height:38px}
+  .puzzle-filters select{font-size:12.5px;padding:8px 9px;height:38px}
+  .puzzle-meta{font-size:12px;line-height:1.6}
+  .pz-current-card .pz-title-line strong{font-size:15px}
+  .puzzle-topline{gap:6px}
+  .pz-mode-badge,.pz-chip{font-size:11px;padding:3px 9px}
+}
+@media (max-width:380px){
+  .puzzle-hub{grid-template-columns:1fr}
+  .pz-quick.primary{grid-column:auto}
+  .puzzle-actions .btn{flex:1 1 calc(50% - 4px)}
+}

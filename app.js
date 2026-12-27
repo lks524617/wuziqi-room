@@ -15,7 +15,7 @@ window.__QJ_ENGINE_SRCS__ = {
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261227-1230';
+  const QJ_BUILD = '20261227-1505';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -3386,7 +3386,7 @@ window.__QJ_ENGINE_SRCS__ = {
     const parts = String(location.hash || '').replace(/^#\/?/, '').split('/').filter(Boolean);
     const head = parts[0] || '';
     // analysis 也纳入深链白名单：拆棋页用户常刷新/分享当前局面，若被规范化回首页会丢失分析现场。
-    const keepDeepLink = ['room', 'game', 'local', 'ai', 'insight', 'analysis', 'library'].includes(head);
+    const keepDeepLink = ['room', 'game', 'local', 'ai', 'insight', 'analysis', 'library', 'puzzle'].includes(head);
     // 明确的分享/对局/拆棋深链：即使新标签首次打开也直达目标，不再被规范回首页；
     // 过去 analysis 没进这个名单，刷新/重开标签时会被 initialRoute 强制跳回首页并清空现场。
     const shareDeepLink = keepDeepLink;
@@ -3508,591 +3508,1380 @@ window.__QJ_ENGINE_SRCS__ = {
       a.dataset.nav === 'game' || a.dataset.nav === (mode === 'ai' ? 'ai' : 'local')));
   }
 
-  /* ================= 解题训练（2026-12-11） =================
-   * 题库 window.QJ_PUZZLES（puzzles-data.js）：
-   *   静态答案题 mode:'answer'：item={b:[[x,y]],w:[[x,y]],s:'b'/'w',l:[[x,y,player?]]}
-   *   网站题 mode:'engine'：从网站拉 stones，交替还原题面。
-   * 对弈口径：玩家执题面待走方，Rapfi 执另一方作为对手自动应手。
-   * 玩家先连五 = 解出；引擎连五 / 棋盘满 = 失败并收进错题本。
-   * 提示仍由 Rapfi 给当前局面的玩家一选；预设答案只作题库数据，不再逐手比对。
+  /* ================= 解题训练 · v323 全面重构 =================
+   * 数据：轻量 manifest（内嵌在 app.js）+ 按题集懒加载 puzzle-data/*.json（2.4MB 拆分为 48 套）。
+   * 题型：
+   *  - VCF：本地正解线 / 真实 VCF 规则（每手必须带四，守方唯一防点自动应手；活四双四守方无解）。
+   *  - 选点 / 选择题：对照 options 即时判题，支持多选提交、错点标红、漏点提示。
+   *  - 三手胜 / VCT / 残局：Rapfi 引擎按需启动陪练 + 一选提示；引擎首次启动不阻塞题库浏览。
+   * 进度：按题集记录已解、上次位置；错题本 / 收藏 / 每日一题 / 连胜全部本地持久化。
    */
-  let puzzleReady = false, puzzleSet = null, puzzleSource = [], puzzleItems = [], puzzleIdx = 0;
-  let puzzleState = null, puzzleSolved = 0, puzzleMode = 'answer';
-  let puzzleWebCache = {}, puzzleToken = 900000, puzzleBusy = false;
-  let puzzleDiagLog = []; // ?puzdiag=1 用：记录引擎请求/回包，定位不应手环节
-  let puzzleBookMode = null; // 'wrong' | 'fav' | null：当前是否在错题本/收藏列表里练题
+  var PUZZLE_MANIFEST = {"v":3,"builtAt":"2026-12-27T07:00:28.971Z","localCount":6011,"webCount":7430,"sets":[{"id":"renju-01","name":"入门 · 黑先一手詰","file":"puzzle-data/renju-01.json","count":130,"level":1,"category":"basics","source":"renju.pages.dev","desc":"连珠经典入门题集，从一手诘、三手诘打好计算基本功。","modes":{"vcf":130},"modeSummary":"VCF","url":"https://renju.pages.dev/puzzle/json/%E5%85%A5%E9%97%A8-%E4%B8%80%E6%89%8B%E8%A9%B0_puzzle.json","bytes":8233},{"id":"renju-02","name":"入门 · 黑先三手詰","file":"puzzle-data/renju-02.json","count":200,"level":1,"category":"basics","source":"renju.pages.dev","desc":"连珠经典入门题集，从一手诘、三手诘打好计算基本功。","modes":{"san":148,"vcf":52},"modeSummary":"三手胜 148 / VCF 52","url":"https://renju.pages.dev/puzzle/json/%E5%85%A5%E9%97%A8-%E4%B8%89%E6%89%8B%E8%A9%B0_puzzle.json","bytes":13641},{"id":"renju-03","name":"入门 · 黑先五手詰","file":"puzzle-data/renju-03.json","count":75,"level":1,"category":"basics","source":"renju.pages.dev","desc":"连珠经典入门题集，从一手诘、三手诘打好计算基本功。","modes":{"san":69,"vcf":6},"modeSummary":"三手胜 69 / VCF 6","url":"https://renju.pages.dev/puzzle/json/%E5%85%A5%E9%97%A8-%E4%BA%94%E6%89%8B%E8%A9%B0_puzzle.json","bytes":5614},{"id":"renju-05","name":"入门 · 白先三手詰","file":"puzzle-data/renju-05.json","count":199,"level":1,"category":"basics","source":"renju.pages.dev","desc":"连珠经典入门题集，从一手诘、三手诘打好计算基本功。","modes":{"san":139,"vct":11,"vcf":49},"modeSummary":"三手胜 139 / VCT 11 / VCF 49","url":"https://renju.pages.dev/puzzle/json/%E5%85%A5%E9%97%A8-%E7%99%BD%E5%85%88%E4%B8%89%E6%89%8B%E8%A9%B0_puzzle.json","bytes":14428},{"id":"renju-15","name":"三手胜五子棋题解","file":"puzzle-data/renju-15.json","count":121,"level":3,"category":"san","source":"renju.pages.dev","desc":"三手胜专项：综合活三、四三与 VCF，在三手内找出取胜路线。","modes":{"san":112,"vct":9},"modeSummary":"三手胜 112 / VCT 9","url":"https://renju.pages.dev/puzzle/json/%E4%B8%89%E6%89%8B%E8%83%9C%E4%BA%94%E5%AD%90%E6%A3%8B%E9%A2%98%E8%A7%A3_puzzle.json","bytes":8049},{"id":"renju-19","name":"实战VCF","file":"puzzle-data/renju-19.json","count":678,"level":3,"category":"vcf","source":"renju.pages.dev","desc":"连续冲四（VCF）专项训练：每一手都要带四，直到成五。","modes":{"vcf":678},"modeSummary":"VCF","url":"https://renju.pages.dev/puzzle/json/%E5%AE%9E%E6%88%98VCF.json","bytes":80422},{"id":"renju-20","name":"黑先VCF","file":"puzzle-data/renju-20.json","count":504,"level":3,"category":"vcf","source":"renju.pages.dev","desc":"连续冲四（VCF）专项训练：每一手都要带四，直到成五。","modes":{"vcf":504},"modeSummary":"VCF","url":"https://renju.pages.dev/puzzle/json/%E9%BB%91%E5%85%88VCF_puzzle.json","bytes":39136},{"id":"renju-21","name":"白先VCF","file":"puzzle-data/renju-21.json","count":548,"level":3,"category":"vcf","source":"renju.pages.dev","desc":"连续冲四（VCF）专项训练：每一手都要带四，直到成五。","modes":{"vcf":548},"modeSummary":"VCF","url":"https://renju.pages.dev/puzzle/json/%E7%99%BD%E5%85%88VCF_puzzle.json","bytes":46958},{"id":"vcf-material","name":"VCF 实战精粹","file":"puzzle-data/vcf-material.json","count":763,"level":4,"category":"vcf","source":"qijian","desc":"取材真实对局的 VCF 片段，带完整正解线，最接近实战计算。","modes":{"vcf":763},"levelFilter":0},{"id":"vcf-batch-1001","name":"VCF 基础训练","file":"puzzle-data/vcf-batch-1001.json","count":500,"level":2,"category":"vcf","source":"qijian","desc":"从三手连续冲四开始，练熟“冲四 → 唯一防点 → 再冲四”的基本杀法。","modes":{"vcf":500},"levelFilter":0},{"id":"vcf-batch-2002","name":"VCF 进阶训练","file":"puzzle-data/vcf-batch-2002.json","count":1000,"level":3,"category":"vcf","source":"qijian","desc":"更长连续冲四链与多分支制胜，适合已经掌握基础 VCF 的棋友。","modes":{"vcf":1000},"levelFilter":0},{"id":"vcf-batch-3003","name":"VCF 强化训练","file":"puzzle-data/vcf-batch-3003.json","count":3748,"level":4,"category":"vcf","source":"qijian","desc":"大容量强化题库，覆盖复杂反四、带防与长链 VCF。","modes":{"vcf":3748},"levelFilter":0},{"id":"renju-04","name":"入门 · 黑先四追い","file":"puzzle-data/renju-04.json","count":200,"level":1,"category":"basics","source":"renju.pages.dev","desc":"连珠经典入门题集，从一手诘、三手诘打好计算基本功。","modes":{"vcf":200},"modeSummary":"VCF","url":"https://renju.pages.dev/puzzle/json/%E5%85%A5%E9%97%A8-%E5%9B%9B%E8%BF%BD%E3%81%84_puzzle.json","bytes":15725},{"id":"renju-12","name":"連珠苦楽部詰連珠","file":"puzzle-data/renju-12.json","count":94,"level":1,"category":"vcf","source":"renju.pages.dev","desc":"连续冲四（VCF）专项训练：每一手都要带四，直到成五。","modes":{"san":14,"vct":10,"vcf":70},"modeSummary":"三手胜 14 / VCT 10 / VCF 70","url":"https://renju.pages.dev/puzzle/json/%E9%80%A3%E7%8F%A0%E8%8B%A6%E6%A5%BD%E9%83%A8%E8%A9%B0%E9%80%A3%E7%8F%A0_puzzle.json","bytes":6607},{"id":"renju-31","name":"连珠俱乐部","file":"puzzle-data/renju-31.json","count":30,"level":3,"category":"vcf","source":"renju.pages.dev","desc":"连续冲四（VCF）专项训练：每一手都要带四，直到成五。","modes":{"san":9,"vct":1,"vcf":20},"modeSummary":"三手胜 9 / VCT 1 / VCF 20","url":"https://renju.pages.dev/puzzle/json/%E8%BF%9E%E7%8F%A0%E4%BF%B1%E4%B9%90%E9%83%A8_puzzle.json","bytes":2358},{"id":"renju-33","name":"高村政则诘连珠","file":"puzzle-data/renju-33.json","count":42,"level":5,"category":"vcf","source":"renju.pages.dev","desc":"连续冲四（VCF）专项训练：每一手都要带四，直到成五。","modes":{"vcf":42},"modeSummary":"VCF","url":"https://renju.pages.dev/puzzle/json/%E9%AB%98%E6%9D%91%E6%94%BF%E5%88%99%E8%AF%98%E8%BF%9E%E7%8F%A0_puzzle.json","bytes":6721},{"id":"renju-07","name":"五子棋阶梯训练第一章","file":"puzzle-data/renju-07.json","count":90,"level":2,"category":"san","source":"renju.pages.dev","desc":"三手胜专项：综合活三、四三与 VCF，在三手内找出取胜路线。","modes":{"vcf":10,"san":73,"vct":7},"modeSummary":"VCF 10 / 三手胜 73 / VCT 7","url":"https://renju.pages.dev/puzzle/json/%E4%BA%94%E5%AD%90%E6%A3%8B%E9%98%B6%E6%A2%AF%E8%AE%AD%E7%BB%83%E7%AC%AC%E4%B8%80%E7%AB%A0_puzzle.json","bytes":5771},{"id":"renju-17","name":"趣味连珠习题","file":"puzzle-data/renju-17.json","count":487,"level":3,"category":"san","source":"renju.pages.dev","desc":"三手胜专项：综合活三、四三与 VCF，在三手内找出取胜路线。","modes":{"san":483,"vct":3,"vcf":1},"modeSummary":"三手胜 483 / VCT 3 / VCF 1","url":"https://renju.pages.dev/puzzle/json/%E8%B6%A3%E5%91%B3%E8%BF%9E%E7%8F%A0%E4%B9%A0%E9%A2%98_puzzle.json","bytes":30960},{"id":"renju-08","name":"ひとりでも楽しめる詰連珠の部屋","file":"puzzle-data/renju-08.json","count":481,"level":3,"category":"san","source":"renju.pages.dev","desc":"三手胜专项：综合活三、四三与 VCF，在三手内找出取胜路线。","modes":{"san":479,"vcf":1,"vct":1},"modeSummary":"三手胜 479 / VCF 1 / VCT 1","url":"https://renju.pages.dev/puzzle/json/%E3%81%B2%E3%81%A8%E3%82%8A%E3%81%A7%E3%82%82%E6%A5%BD%E3%81%97%E3%82%81%E3%82%8B%E8%A9%B0%E9%80%A3%E7%8F%A0%E3%81%AE%E9%83%A8%E5%B1%8B_puzzle.json","bytes":29979},{"id":"renju-10","name":"珠々の詰連珠","file":"puzzle-data/renju-10.json","count":388,"level":3,"category":"san","source":"renju.pages.dev","desc":"三手胜专项：综合活三、四三与 VCF，在三手内找出取胜路线。","modes":{"vcf":23,"san":255,"vct":110},"modeSummary":"VCF 23 / 三手胜 255 / VCT 110","url":"https://renju.pages.dev/puzzle/json/%E7%8F%A0%E3%80%85%E3%81%AE%E8%A9%B0%E9%80%A3%E7%8F%A0_puzzle.json","bytes":23064},{"id":"renju-06","name":"一手の詰連珠HT","file":"puzzle-data/renju-06.json","count":136,"level":3,"category":"san","source":"renju.pages.dev","desc":"三手胜专项：综合活三、四三与 VCF，在三手内找出取胜路线。","modes":{"vcf":13,"san":122,"vct":1},"modeSummary":"VCF 13 / 三手胜 122 / VCT 1","url":"https://renju.pages.dev/puzzle/json/%E4%B8%80%E6%89%8B%E3%81%AE%E8%A9%B0%E9%80%A3%E7%8F%A0HT_puzzle.json","bytes":8870},{"id":"renju-09","name":"詰連珠・入門 ～5までの追詰め問題","file":"puzzle-data/renju-09.json","count":116,"level":3,"category":"san","source":"renju.pages.dev","desc":"三手胜专项：综合活三、四三与 VCF，在三手内找出取胜路线。","modes":{"vcf":21,"san":83,"vct":12},"modeSummary":"VCF 21 / 三手胜 83 / VCT 12","url":"https://renju.pages.dev/puzzle/json/%E8%A9%B0%E9%80%A3%E7%8F%A0%E3%83%BB%E5%85%A5%E9%96%80%20%EF%BD%9E5%E3%81%BE%E3%81%A7%E3%81%AE%E8%BF%BD%E8%A9%B0%E3%82%81%E5%95%8F%E9%A1%8C%EF%BD%9E_puzzle.json","bytes":6934},{"id":"renju-16","name":"冈部宽连珠习题","file":"puzzle-data/renju-16.json","count":114,"level":3,"category":"san","source":"renju.pages.dev","desc":"三手胜专项：综合活三、四三与 VCF，在三手内找出取胜路线。","modes":{"san":67,"vct":30,"vcf":17},"modeSummary":"三手胜 67 / VCT 30 / VCF 17","url":"https://renju.pages.dev/puzzle/json/%E5%86%88%E9%83%A8%E5%AE%BD%E8%BF%9E%E7%8F%A0%E4%B9%A0%E9%A2%98_puzzle.json","bytes":7736},{"id":"renju-14","name":"白先胜100题","file":"puzzle-data/renju-14.json","count":100,"level":3,"category":"san","source":"renju.pages.dev","desc":"三手胜专项：综合活三、四三与 VCF，在三手内找出取胜路线。","modes":{"vct":47,"san":53},"modeSummary":"VCT 47 / 三手胜 53","url":"https://renju.pages.dev/puzzle/json/%E7%99%BD%E5%85%88%E8%83%9C100%E9%A2%98_puzzle.json","bytes":6391},{"id":"renju-28","name":"天狗道场","file":"puzzle-data/renju-28.json","count":124,"level":2,"category":"vct","source":"renju.pages.dev","desc":"VCT 连续进攻专项：活三、冲四、做杀组合，锻炼中盘攻杀计算。","modes":{"san":33,"vct":90,"free":1},"modeSummary":"三手胜 33 / VCT 90 / 残局 1","url":"https://renju.pages.dev/puzzle/json/%E5%A4%A9%E7%8B%97%E9%81%93%E5%9C%BA_puzzle.json","bytes":9552},{"id":"renju-26","name":"六路连珠5","file":"puzzle-data/renju-26.json","count":84,"level":2,"category":"vct","source":"renju.pages.dev","desc":"VCT 连续进攻专项：活三、冲四、做杀组合，锻炼中盘攻杀计算。","modes":{"vct":84},"modeSummary":"VCT","url":"https://renju.pages.dev/puzzle/json/%E5%85%AD%E8%B7%AF%E8%BF%9E%E7%8F%A0%E4%B9%A0%E9%A2%985_puzzle.json","bytes":6354},{"id":"renju-25","name":"六路连珠4","file":"puzzle-data/renju-25.json","count":48,"level":2,"category":"vct","source":"renju.pages.dev","desc":"VCT 连续进攻专项：活三、冲四、做杀组合，锻炼中盘攻杀计算。","modes":{"vct":44,"vcf":4},"modeSummary":"VCT 44 / VCF 4","url":"https://renju.pages.dev/puzzle/json/%E5%85%AD%E8%B7%AF%E8%BF%9E%E7%8F%A0%E4%B9%A0%E9%A2%984_puzzle.json","bytes":3734},{"id":"renju-24","name":"六路连珠3","file":"puzzle-data/renju-24.json","count":47,"level":2,"category":"vct","source":"renju.pages.dev","desc":"VCT 连续进攻专项：活三、冲四、做杀组合，锻炼中盘攻杀计算。","modes":{"vct":42,"vcf":5},"modeSummary":"VCT 42 / VCF 5","url":"https://renju.pages.dev/puzzle/json/%E5%85%AD%E8%B7%AF%E8%BF%9E%E7%8F%A0%E4%B9%A0%E9%A2%983_puzzle.json","bytes":3730},{"id":"renju-22","name":"六路连珠1","file":"puzzle-data/renju-22.json","count":44,"level":2,"category":"vct","source":"renju.pages.dev","desc":"VCT 连续进攻专项：活三、冲四、做杀组合，锻炼中盘攻杀计算。","modes":{"vct":40,"vcf":4},"modeSummary":"VCT 40 / VCF 4","url":"https://renju.pages.dev/puzzle/json/%E5%85%AD%E8%B7%AF%E8%BF%9E%E7%8F%A0%E4%B9%A0%E9%A2%981_puzzle.json","bytes":3511},{"id":"renju-23","name":"六路连珠2","file":"puzzle-data/renju-23.json","count":44,"level":2,"category":"vct","source":"renju.pages.dev","desc":"VCT 连续进攻专项：活三、冲四、做杀组合，锻炼中盘攻杀计算。","modes":{"vct":40,"vcf":4},"modeSummary":"VCT 40 / VCF 4","url":"https://renju.pages.dev/puzzle/json/%E5%85%AD%E8%B7%AF%E8%BF%9E%E7%8F%A0%E4%B9%A0%E9%A2%982_puzzle.json","bytes":3494},{"id":"renju-18","name":"高飞习题合集","file":"puzzle-data/renju-18.json","count":252,"level":3,"category":"vct","source":"renju.pages.dev","desc":"VCT 连续进攻专项：活三、冲四、做杀组合，锻炼中盘攻杀计算。","modes":{"vct":228,"san":24},"modeSummary":"VCT 228 / 三手胜 24","url":"https://renju.pages.dev/puzzle/json/%E9%AB%98%E9%A3%9E%E4%B9%A0%E9%A2%98_puzzle.json","bytes":15431},{"id":"renju-27","name":"美味诘连珠.中村茂","file":"puzzle-data/renju-27.json","count":101,"level":3,"category":"vct","source":"renju.pages.dev","desc":"VCT 连续进攻专项：活三、冲四、做杀组合，锻炼中盘攻杀计算。","modes":{"san":30,"vct":70,"vcf":1},"modeSummary":"三手胜 30 / VCT 70 / VCF 1","url":"https://renju.pages.dev/puzzle/json/%E7%BE%8E%E5%91%B3%E8%AF%98%E8%BF%9E%E7%8F%A0.%E4%B8%AD%E6%9D%91%E8%8C%82_puzzle.json","bytes":8186},{"id":"renju-13","name":"黑先胜100题","file":"puzzle-data/renju-13.json","count":100,"level":3,"category":"vct","source":"renju.pages.dev","desc":"VCT 连续进攻专项：活三、冲四、做杀组合，锻炼中盘攻杀计算。","modes":{"san":40,"vct":60},"modeSummary":"三手胜 40 / VCT 60","url":"https://renju.pages.dev/puzzle/json/%E9%BB%91%E5%85%88%E8%83%9C100%E9%A2%98_puzzle.json","bytes":6914},{"id":"renju-29","name":"新图巧百番","file":"puzzle-data/renju-29.json","count":102,"level":4,"category":"vct","source":"renju.pages.dev","desc":"VCT 连续进攻专项：活三、冲四、做杀组合，锻炼中盘攻杀计算。","modes":{"san":24,"vct":76,"vcf":2},"modeSummary":"三手胜 24 / VCT 76 / VCF 2","url":"https://renju.pages.dev/puzzle/json/%E6%96%B0%E5%9B%BE%E5%B7%A7%E7%99%BE%E7%95%AA_puzzle.json","bytes":8924},{"id":"renju-35","name":"五子棋标准26开局速记","file":"puzzle-data/renju-35.json","count":208,"level":1,"category":"point","source":"renju.pages.dev","desc":"要点/选点题型：找出全部要点或在选项中指出正确点。","modes":{"point":208},"modeSummary":"选点","url":"https://renju.pages.dev/puzzle/json/%E4%BA%94%E5%AD%90%E6%A3%8B%E6%A0%87%E5%87%8626%E5%BC%80%E5%B1%80%E9%80%9F%E8%AE%B0_puzzle.json","bytes":36569},{"id":"renju-44","name":"五子茶馆解题大赛21~47届","file":"puzzle-data/renju-44.json","count":228,"level":3,"category":"point","source":"renju.pages.dev","desc":"要点/选点题型：找出全部要点或在选项中指出正确点。","modes":{"point":119,"engine":109},"modeSummary":"选点 119 / 实战演算 109","url":"https://renju.pages.dev/puzzle/json/%E8%A7%A3%E9%A2%98%E5%A4%A7%E8%B5%9B%E5%90%88%E9%9B%86_07_(21~47)_puzzle.json","bytes":32472},{"id":"renju-43","name":"五子茶馆解题大赛11~20届","file":"puzzle-data/renju-43.json","count":214,"level":3,"category":"point","source":"renju.pages.dev","desc":"要点/选点题型：找出全部要点或在选项中指出正确点。","modes":{"point":123,"engine":91},"modeSummary":"选点 123 / 实战演算 91","url":"https://renju.pages.dev/puzzle/json/%E8%A7%A3%E9%A2%98%E5%A4%A7%E8%B5%9B%E5%90%88%E9%9B%86_06_(11~20)_puzzle.json","bytes":30956},{"id":"renju-42","name":"五子茶馆解题大赛01~10届","file":"puzzle-data/renju-42.json","count":200,"level":3,"category":"point","source":"renju.pages.dev","desc":"要点/选点题型：找出全部要点或在选项中指出正确点。","modes":{"point":129,"engine":71},"modeSummary":"选点 129 / 实战演算 71","url":"https://renju.pages.dev/puzzle/json/%E8%A7%A3%E9%A2%98%E5%A4%A7%E8%B5%9B%E5%90%88%E9%9B%86_05_(1~10)_puzzle.json","bytes":22634},{"id":"renju-36","name":"五子茶馆小题目大全","file":"puzzle-data/renju-36.json","count":153,"level":3,"category":"point","source":"renju.pages.dev","desc":"要点/选点题型：找出全部要点或在选项中指出正确点。","modes":{"engine":97,"point":56},"modeSummary":"实战演算 97 / 选点 56","url":"https://renju.pages.dev/puzzle/json/%E4%BA%94%E5%AD%90%E8%8C%B6%E9%A6%86%E5%B0%8F%E9%A2%98%E7%9B%AE%E5%A4%A7%E5%85%A8.json","bytes":13435},{"id":"renju-41","name":"五子茶馆解题大赛双杀赛11-14期","file":"puzzle-data/renju-41.json","count":130,"level":3,"category":"point","source":"renju.pages.dev","desc":"要点/选点题型：找出全部要点或在选项中指出正确点。","modes":{"engine":130},"modeSummary":"实战演算","url":"https://renju.pages.dev/puzzle/json/%E8%A7%A3%E9%A2%98%E5%A4%A7%E8%B5%9B%E5%90%88%E9%9B%86_04_(46%2C48%2C49%2C50)_puzzle.json","bytes":12301},{"id":"renju-40","name":"五子茶馆解题大赛双杀赛07-10期","file":"puzzle-data/renju-40.json","count":120,"level":3,"category":"point","source":"renju.pages.dev","desc":"要点/选点题型：找出全部要点或在选项中指出正确点。","modes":{"engine":120},"modeSummary":"实战演算","url":"https://renju.pages.dev/puzzle/json/%E8%A7%A3%E9%A2%98%E5%A4%A7%E8%B5%9B%E5%90%88%E9%9B%86_03_(36%2C40%2C42%2C43)_puzzle.json","bytes":9576},{"id":"renju-39","name":"五子茶馆解题大赛双杀赛04-06期","file":"puzzle-data/renju-39.json","count":93,"level":3,"category":"point","source":"renju.pages.dev","desc":"要点/选点题型：找出全部要点或在选项中指出正确点。","modes":{"engine":93},"modeSummary":"实战演算","url":"https://renju.pages.dev/puzzle/json/%E8%A7%A3%E9%A2%98%E5%A4%A7%E8%B5%9B%E5%90%88%E9%9B%86_02_(25%2C28%2C31)_puzzle.json","bytes":7451},{"id":"renju-38","name":"五子茶馆解题大赛双杀赛01-03期","file":"puzzle-data/renju-38.json","count":88,"level":3,"category":"point","source":"renju.pages.dev","desc":"要点/选点题型：找出全部要点或在选项中指出正确点。","modes":{"engine":88},"modeSummary":"实战演算","url":"https://renju.pages.dev/puzzle/json/%E8%A7%A3%E9%A2%98%E5%A4%A7%E8%B5%9B%E5%90%88%E9%9B%86_01_(12%2C22%2C23)_puzzle.json","bytes":7132},{"id":"renju-37","name":"第一届画眉杯双杀赛","file":"puzzle-data/renju-37.json","count":10,"level":3,"category":"point","source":"renju.pages.dev","desc":"要点/选点题型：找出全部要点或在选项中指出正确点。","modes":{"engine":8,"point":2},"modeSummary":"实战演算 8 / 选点 2","url":"https://renju.pages.dev/puzzle/json/%E7%AC%AC%E4%B8%80%E5%B1%8A%E7%94%BB%E7%9C%89%E6%9D%AF%E5%8F%8C%E6%9D%80%E8%B5%9B_puzzle.json","bytes":1124},{"id":"renju-34","name":"五子棋发阳论残本1.4","file":"puzzle-data/renju-34.json","count":53,"level":2,"category":"other","source":"renju.pages.dev","desc":"综合连珠习题，配合引擎陪练与提示逐步演算。","modes":{"free":53},"modeSummary":"残局","url":"https://renju.pages.dev/puzzle/json/%E4%BA%94%E5%AD%90%E6%A3%8B%E5%8F%91%E9%98%B3%E8%AE%BA%E6%AE%8B%E6%9C%AC1.4_puzzle.json","bytes":4615},{"id":"renju-11","name":"異着・正着詰連珠","file":"puzzle-data/renju-11.json","count":100,"level":3,"category":"other","source":"renju.pages.dev","desc":"综合连珠习题，配合引擎陪练与提示逐步演算。","modes":{"san":49,"vct":48,"vcf":3},"modeSummary":"三手胜 49 / VCT 48 / VCF 3","url":"https://renju.pages.dev/puzzle/json/%E7%95%B0%E7%9D%80%E3%83%BB%E6%AD%A3%E7%9D%80%E8%A9%B0%E9%80%A3%E7%8F%A0_puzzle.json","bytes":8569},{"id":"renju-30","name":"超级五子棋","file":"puzzle-data/renju-30.json","count":94,"level":3,"category":"other","source":"renju.pages.dev","desc":"综合连珠习题，配合引擎陪练与提示逐步演算。","modes":{"san":43,"vct":10,"vcf":41},"modeSummary":"三手胜 43 / VCT 10 / VCF 41","url":"https://renju.pages.dev/puzzle/json/%E8%B6%85%E7%BA%A7%E4%BA%94%E5%AD%90%E6%A3%8B_puzzle.json","bytes":7652},{"id":"renju-32","name":"坂田吾郎九段连珠教室","file":"puzzle-data/renju-32.json","count":60,"level":3,"category":"other","source":"renju.pages.dev","desc":"综合连珠习题，配合引擎陪练与提示逐步演算。","modes":{"san":29,"vcf":31},"modeSummary":"三手胜 29 / VCF 31","url":"https://renju.pages.dev/puzzle/json/%E5%9D%82%E7%94%B0%E5%90%BE%E9%83%8E%E4%B9%9D%E6%AE%B5%E8%BF%9E%E7%8F%A0%E6%95%99%E5%AE%A4_puzzle.json","bytes":4016}],"total":13441,"setCount":48};
 
-  /* ---- 错题本 / 收藏：按题面内容生成稳定 ID，快照进 localStorage ---- */
-  const PUZZLE_FAV_KEY = 'qj_puzzle_fav_v1', PUZZLE_WRONG_KEY = 'qj_puzzle_wrong_v1';
-  function puzzleStorageKey(kind) { return kind === 'fav' ? PUZZLE_FAV_KEY : PUZZLE_WRONG_KEY; }
-  function puzzleBookLoad(kind) {
-    try {
-      const o = JSON.parse(localStorage.getItem(puzzleStorageKey(kind)) || '{}');
-      return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {};
-    } catch (e) { return {}; }
+  var puzzleReady = false, puzzleSet = null, puzzleSource = [], puzzleItems = [], puzzleIdx = 0;
+  var puzzleItem = null, puzzleState = null, puzzleMyColor = B, puzzleMode = 'engine';
+  var puzzleBookMode = null, puzzleBusy = false, puzzleDone = false, puzzleSolvedThis = false;
+  var puzzleToken = 900000, puzzlePending = null, puzzleHintToken = null, puzzleHintMode = 'hint', puzzleDiagLog = [];
+  var puzzleWebCache = {};
+  var puzzleDataMemo = {};
+  var puzzleLoadSeq = 0, puzzleLoadFailedSet = '';
+  var puzzleSelected = [], puzzleReveal = null, puzzleHintPoint = null, puzzleBadPoint = null;
+  var puzzleUndoStack = [], puzzleLineCursor = 0, puzzlePlayerMoves = 0, puzzleAttempts = 0;
+  var puzzleTimer = null, puzzleStartAt = 0, puzzleElapsed = 0;
+  var puzzleLibCollapsed = false, puzzleCat = 'all', puzzleSearch = '';
+  var puzzleSolvedInRound = 0;
+  var PUZZLE_MODE_SHORT = { 32: 'VCF', 64: 'VCT', 67: '三手胜', 96: '残局', 192: '选点题', 193: '选择题', 194: '找活三点', 195: '找复活三点', 196: '找眠三点', 197: '找活四点', 198: '找冲四点', 199: '找禁手点', 200: '找三三禁点', 201: '找四四禁点', 202: '找长连点', 203: '找防冲四抓禁点', 204: '找做V点', 205: '找做43点', 206: '找做44点', 207: '找VCF防点', 208: '找VCF反防点', 209: '找狭义双杀点', 210: '找狭义双防点', 211: '找两手四三胜点' };
+  var PUZZLE_CATS = [['all', '全部'], ['basics', '入门'], ['vcf', 'VCF'], ['san', '三手胜'], ['vct', 'VCT'], ['point', '要点题'], ['other', '综合']];
+  var PUZZLE_FAV_KEY = 'qj_puzzle_fav_v1', PUZZLE_WRONG_KEY = 'qj_puzzle_wrong_v1';
+  var PUZZLE_PROGRESS_KEY = 'qj_puzzle_progress_v2';
+
+  function pzEsc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
+  function pzOther(c) { return c === B ? W : B; }
+  function pzColorName(c) { return c === B ? '黑' : '白'; }
+  function pzCoord(x, y) { return (typeof G !== 'undefined' && G.coord) ? G.coord(x, y) : ('ABCDEFGHIJKLMNO'.charAt(x) + (15 - y)); }
+  function pzTodayKey() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function pzDateOffset(key, days) { try { var p = key.split('-').map(Number); var d = new Date(p[0], p[1] - 1, p[2]); d.setDate(d.getDate() + days); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); } catch (e) { return ''; } }
+
+  /* ---------------- 进度 / 错题本 / 收藏 ---------------- */
+  function pzLoadProgress() {
+    var o = null;
+    try { o = JSON.parse(localStorage.getItem(PUZZLE_PROGRESS_KEY) || 'null'); } catch (e) {}
+    if (!o || typeof o !== 'object') o = {};
+    if (!o.sets || typeof o.sets !== 'object') o.sets = {};
+    if (!o.total) o.total = 0;
+    if (!o.streak) o.streak = 0;
+    if (!o.lastDate) o.lastDate = '';
+    if (!o.daily || typeof o.daily !== 'object') o.daily = {};
+    if (!o.lastSetId) o.lastSetId = '';
+    return o;
   }
-  function puzzleBookSave(kind, obj) {
-    try { localStorage.setItem(puzzleStorageKey(kind), JSON.stringify(obj)); } catch (e) {}
+  function pzSaveProgress(p) {
+    try { localStorage.setItem(PUZZLE_PROGRESS_KEY, JSON.stringify(p || pzLoadProgress())); } catch (e) {}
   }
-  // 同一道题（无论顺序/来源刷新）都得到同一个 key：题集 ID + 题面内容哈希。
-  function puzzleKeyOf(it, set) {
-    const sid = (it && it._originSetId) || (set && set.id) || 'x';
-    const core = it ? JSON.stringify([it.b || [], it.w || [], it.s || '', it.l || [], it.ans || null]) : '';
-    const str = sid + '|' + core;
-    let h = 2166136261;
-    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
-    return (h >>> 0).toString(36);
+  function pzProgressOf(setId) {
+    var p = pzLoadProgress();
+    if (!p.sets[setId]) p.sets[setId] = { solved: {}, last: 0 };
+    if (!p.sets[setId].solved) p.sets[setId].solved = {};
+    return p.sets[setId];
   }
-  function puzzleCurrentKey() {
-    return puzzleItems.length ? puzzleKeyOf(puzzleItems[puzzleIdx], puzzleSet) : null;
+  function pzSetSolvedCount(setId, total) {
+    var rec = pzProgressOf(setId);
+    var keys = Object.keys(rec.solved || {});
+    var n = 0;
+    for (var i = 0; i < keys.length; i++) { var idx = Number(keys[i].replace(/^i/, '')); if (idx >= 0 && idx < total) n++; }
+    return n;
   }
-  function puzzleBookCount(kind) { return Object.keys(puzzleBookLoad(kind)).length; }
-  function puzzleBookRemove(kind, key) {
-    if (key === undefined) key = puzzleCurrentKey();
+  function pzBookStorageKey(kind) { return kind === 'fav' ? PUZZLE_FAV_KEY : PUZZLE_WRONG_KEY; }
+  function pzBookLoad(kind) {
+    try { var o = JSON.parse(localStorage.getItem(pzBookStorageKey(kind)) || '{}'); return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {}; } catch (e) { return {}; }
+  }
+  function pzBookSave(kind, obj) { try { localStorage.setItem(pzBookStorageKey(kind), JSON.stringify(obj)); } catch (e) {} }
+  function pzBookCount(kind) { return Object.keys(pzBookLoad(kind)).length; }
+  function pzBookHas(kind, key) { return !!(key && pzBookLoad(kind)[key]); }
+  function pzBookRemove(kind, key) {
+    if (key === undefined) key = puzzleItem && puzzleItem._key;
     if (!key) return false;
-    const book = puzzleBookLoad(kind);
+    var book = pzBookLoad(kind);
     if (!book[key]) return false;
-    delete book[key];
-    puzzleBookSave(kind, book);
-    puzzleUpdateBookUI();
+    delete book[key]; pzBookSave(kind, book);
+    pzRefreshBookUI();
     return true;
   }
-  function puzzleBookHas(kind, key) { return !!puzzleBookLoad(kind)[key]; }
-  function puzzleBookAdd(kind) {
-    if (!puzzleItems.length) return false;
-    const key = puzzleCurrentKey(), it = puzzleItems[puzzleIdx];
-    const book = puzzleBookLoad(kind);
-    const rec = {
-      k: key,
-      setId: it._originSetId || (puzzleSet && puzzleSet.id) || '',
-      setName: it._originName || (puzzleSet && puzzleSet.name) || '',
-      mode: it._originMode || puzzleMode,
-      item: { b: it.b, w: it.w, s: it.s, l: it.l, ans: it.ans },
-      ts: Date.now(),
+  function pzBookAdd(kind) {
+    if (!puzzleItem) return false;
+    var key = puzzleItem._key, book = pzBookLoad(kind);
+    var snap = {};
+    Object.keys(puzzleItem).forEach(function (k) { if (k !== '_wrongCount' && k !== '_wrongAdded') snap[k] = puzzleItem[k]; });
+    var rec = {
+      k: key, setId: puzzleItem._setId || (puzzleSet && puzzleSet.id) || '',
+      setName: puzzleItem._setName || (puzzleSet && puzzleSet.name) || '',
+      mode: puzzleItem._type, item: snap, ts: Date.now(),
       n: (book[key] && Number(book[key].n)) || 0
     };
     if (kind === 'wrong') rec.n += 1;
-    book[key] = rec;
-    puzzleBookSave(kind, book);
-    puzzleUpdateBookUI();
+    book[key] = rec; pzBookSave(kind, book);
+    pzRefreshBookUI();
     return true;
   }
-  function puzzleToggleFav() {
-    const key = puzzleCurrentKey();
-    if (!key) { toast('请先选择题集'); return; }
-    if (puzzleBookHas('fav', key)) { puzzleBookRemove('fav', key); toast('已取消收藏'); }
-    else { puzzleBookAdd('fav'); toast('已加入收藏'); }
-    puzzleUpdateBookUI();
+  function pzToggleFav() {
+    if (!puzzleItem) { toast('请先选择一道题'); return; }
+    var key = puzzleItem._key;
+    if (pzBookHas('fav', key)) { pzBookRemove('fav', key); toast('已取消收藏'); }
+    else { pzBookAdd('fav'); toast('已收藏本题'); }
+    pzUpdateBookButton();
   }
-  function puzzleStartBook(kind) {
-    const book = puzzleBookLoad(kind);
-    const recs = Object.keys(book).map(k => book[k]).sort((a, b) => (b.ts || 0) - (a.ts || 0));
-    if (!recs.length) { toast(kind === 'wrong' ? '错题本还是空的，答错一道题会自动收录' : '还没有收藏，点「收藏本题」即可加入'); return; }
-    puzzleSet = { id: 'book-' + kind, name: kind === 'wrong' ? '错题本' : '我的收藏', count: recs.length };
-    puzzleBookMode = kind;
-    puzzleSource = recs.map(r => Object.assign({}, r.item, {
-      _originSetId: r.setId, _originName: r.setName, _originMode: r.mode,
-      _key: r.k, _wrongCount: r.n
-    }));
-    puzzleItems = puzzleSource.slice();
-    puzzleMode = 'answer'; puzzleIdx = 0; puzzleSolved = 0;
-    puzzleApplyFilter(true);
+  function pzRemoveWrong() {
+    if (!puzzleItem) return;
+    if (pzBookRemove('wrong', puzzleItem._key)) toast('已移出错题本');
   }
-  function puzzleUpdateBookUI() {
-    const favBtn = $('#puzzle-fav'), unWrong = $('#puzzle-unwrong');
-    const key = puzzleCurrentKey();
+  function pzRefreshBookUI() {
+    var p = pzLoadProgress();
+    var wrongN = pzBookCount('wrong'), favN = pzBookCount('fav');
+    var wm = $('#pz-wrong-meta'), fm = $('#pz-fav-meta');
+    if (wm) wm.textContent = wrongN ? (wrongN + ' 道 · 点击重练') : '答错自动收录';
+    if (fm) fm.textContent = favN ? (favN + ' 道 · 点击重练') : '手动收藏题目';
+    var totalEl = $('#puzzle-head-stat');
+    if (totalEl && PUZZLE_MANIFEST) totalEl.innerHTML = '<b>' + (PUZZLE_MANIFEST.total || 0).toLocaleString() + '</b> 道题 · ' + (PUZZLE_MANIFEST.setCount || 0) + ' 套题集 · 已解 <b>' + (p.total || 0) + '</b> · 连胜 <b>' + (p.streak || 0) + '</b>';
+    var streakEl = $('#puzzle-streak-chip'); if (streakEl) streakEl.textContent = '连胜 ' + (p.streak || 0);
+  }
+  function pzUpdateBookButton() {
+    var favBtn = $('#puzzle-fav'), unWrong = $('#puzzle-unwrong');
     if (favBtn) {
-      const on = !!(key && puzzleBookHas('fav', key));
-      favBtn.textContent = on ? '★ 已收藏' : '☆ 收藏本题';
-      if (favElClass(favBtn)) favBtn.classList.toggle('on', on);
+      var on = !!(puzzleItem && pzBookHas('fav', puzzleItem._key));
+      favBtn.textContent = on ? '★ 已收藏' : '☆ 收藏';
+      favBtn.classList.toggle('on', on);
     }
     if (unWrong) {
-      const inWrong = !!(key && puzzleBookHas('wrong', key));
+      var inWrong = !!(puzzleItem && pzBookHas('wrong', puzzleItem._key));
       unWrong.style.display = inWrong ? '' : 'none';
     }
-    const wCard = $('#pz-book-wrong'), fCard = $('#pz-book-fav');
-    const setMeta = (card, text) => {
-      if (!card || typeof card.querySelector !== 'function') return;
-      const meta = card.querySelector('.pz-set-meta');
-      if (meta) meta.textContent = text;
-    };
-    setMeta(wCard, puzzleBookCount('wrong') + ' 道错题 · 点此重做');
-    setMeta(fCard, puzzleBookCount('fav') + ' 道题目 · 点此重做');
   }
-  function favElClass(el) { return !!(el && el.classList); }
 
-  function puzzleInit() {
-    if (puzzleReady) return;
-    const P = window.QJ_PUZZLES;
-    if (!P || !P.sets) { $('#puzzle-head-stat').textContent = '题库未加载'; return; }
-    const total = P.answerCount || P.sets.reduce((a, s) => a + s.count, 0);
-    const webTotal = P.engineCount || 0;
-    $('#puzzle-head-stat').textContent = '题库 ' + total + ' 道 + 网站题 ' + webTotal + ' 道 · 引擎当对手';
-    // 题集卡片：错题本 / 收藏置顶
-    const cards = [
-      '<button class="pz-set book wrong" id="pz-book-wrong" data-book="wrong" type="button">' +
-        '<span class="pz-set-badge">自动收录</span>' +
-        '<div class="pz-set-name">📕 错题本</div>' +
-        '<div class="pz-set-meta">— 道错题 · 点此重做</div></button>',
-      '<button class="pz-set book fav" id="pz-book-fav" data-book="fav" type="button">' +
-        '<span class="pz-set-badge">手动收藏</span>' +
-        '<div class="pz-set-name">⭐ 我的收藏</div>' +
-        '<div class="pz-set-meta">— 道题目 · 点此重做</div></button>'
-    ];
-    (P.sets || []).forEach(s => {
-      cards.push('<button class="pz-set" data-set="' + s.id + '" type="button">' +
-        '<span class="pz-set-badge">引擎对手</span>' +
-        '<div class="pz-set-name">' + s.name + '</div>' +
-        '<div class="pz-set-meta">' + s.count + ' 题 · 难度 ' + s.level + '/5 · 连珠</div></button>');
+  /* ---------------- 题面解析 / 规范化 ---------------- */
+  function pzParseCoordToken(tok) {
+    if (!tok) return null;
+    var m = /^([A-Oa-o])(\d{1,2})$/.exec(String(tok).trim());
+    if (!m) return null;
+    var x = m[1].toUpperCase().charCodeAt(0) - 65, num = Number(m[2]);
+    if (x < 0 || x >= N || num < 1 || num > 15) return null;
+    return { x: x, y: 15 - num };
+  }
+  function pzCoordsFromString(str) {
+    var out = [], re = /[A-Oa-o]\d{1,2}/g, m, guard = 0;
+    while ((m = re.exec(String(str || ''))) && guard++ < 500) {
+      var p = pzParseCoordToken(m[0]);
+      if (p) out.push([p.x, p.y]);
+    }
+    return out;
+  }
+  function pzNormStonesArr(raw, firstColor) {
+    var b = [], w = [];
+    for (var i = 0; i < raw.length; i++) {
+      var x = raw[i][0], y = raw[i][1];
+      if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= N || y >= N) continue;
+      var c = (i % 2 === 0) ? firstColor : pzOther(firstColor);
+      (c === B ? b : w).push([x, y]);
+    }
+    return { b: b, w: w };
+  }
+  function pzDefaultComment(type) {
+    if (type === 'vcf') return '连续冲四（VCF）取胜：每一手都必须制造冲四或活四，守方会走唯一防点；注意对手反击四必须先挡。';
+    if (type === 'san') return '三手胜：综合活三、四三与连续冲四，在有限手数内找出取胜路线。';
+    if (type === 'vct') return 'VCT 连续进攻：活用活三、冲四、做杀组合，打破守方防线。';
+    if (type === 'point') return '在棋盘上选出全部要点后点击「提交答案」；选择题点击对应选项即可判定。';
+    if (type === 'free') return '残局演算：你执题面待走方，先连成五子即算解出。';
+    return '实战演算：走出正解后继续进攻，直到成五；引擎会实时应对。';
+  }
+  function pzNormalizeItem(raw, setMeta, idx) {
+    if (raw && raw._norm) {
+      var clone = Object.assign({}, raw);
+      if (!clone._key) clone._key = (setMeta.id || 'set') + '#' + idx;
+      return clone;
+    }
+    var item = { _norm: true, _idx: idx, _setId: setMeta.id || '', _setName: setMeta.name || '', _source: setMeta.source || '', _key: (setMeta.id || 'set') + '#' + idx };
+    if (raw && Array.isArray(raw.b) && Array.isArray(raw.w)) {
+      // 本地 VCF 题库
+      item._b = raw.b.map(function (p) { return [p[0], p[1]]; });
+      item._w = raw.w.map(function (p) { return [p[0], p[1]]; });
+      item._myColor = raw.s === 'w' ? W : B;
+      item._rule = 'forbidden';
+      item._type = 'vcf'; item._modeCode = 32; item._modeName = 'VCF';
+      item._title = raw.t || ('第 ' + (idx + 1) + ' 题');
+      item._comment = raw.c || pzDefaultComment('vcf');
+      item._level = Number(raw.lv || setMeta.level || 3) || 3;
+      item._firstColor = raw.s === 'w' ? W : B;
+      var line = [];
+      var seq = Array.isArray(raw.l) ? raw.l : [];
+      var hasColors = seq.some(function (e) { return Array.isArray(e) && e[2] !== undefined; });
+      for (var i = 0; i < seq.length; i++) {
+        var e = seq[i]; if (!Array.isArray(e)) continue;
+        var x = e[0], y = e[1]; if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= N || y >= N) continue;
+        var c;
+        if (hasColors) c = e[2] === 'b' || e[2] === 1 ? B : (e[2] === 'w' || e[2] === 2 ? W : ((i % 2 === 0) ? item._myColor : pzOther(item._myColor)));
+        else c = item._myColor; // 本地批量题库：l 为攻方连续冲四手顺（不含守方应手）
+        line.push({ x: x, y: y, c: c });
+      }
+      item._line = line;
+      item._lineFull = hasColors;
+      item._atkLine = []; item._atkFullIndex = [];
+      for (var li = 0; li < line.length; li++) if (line[li].c === item._myColor) { item._atkLine.push({ x: line[li].x, y: line[li].y }); item._atkFullIndex.push(li); }
+      item._options = []; item._labels = [];
+      return item;
+    }
+    // renju.pages.dev 结构
+    var side = raw.side === 2 ? 2 : 1;
+    var firstColor = side === 2 ? W : B;
+    var b = [], w = [], myColor = firstColor;
+    if (typeof raw.st === 'string' && raw.st) {
+      var pts = pzCoordsFromString(raw.st).filter(function (p) { return p[0] >= 0 && p[0] < N && p[1] >= 0 && p[1] < N; });
+      var norm = pzNormStonesArr(pts, firstColor);
+      b = norm.b; w = norm.w;
+      myColor = (pts.length % 2 === 0) ? firstColor : pzOther(firstColor);
+    } else {
+      b = pzCoordsFromString(raw.bs || '');
+      w = pzCoordsFromString(raw.ws || '');
+      myColor = firstColor;
+    }
+    // 去掉重复/冲突（异常题面兜底）
+    var seen = {};
+    function clean(arr, color) { return arr.filter(function (p) { var k = p[1] * N + p[0]; if (seen[k]) return false; seen[k] = color; return true; }); }
+    b = clean(b, B); w = clean(w, W);
+    item._b = b; item._w = w; item._myColor = myColor;
+    item._rule = raw.rule === 0 ? 'free' : 'forbidden';
+    if (typeof raw.st === 'string' && raw.st) item._firstColor = firstColor;
+    else if (raw.bs || raw.ws) item._firstColor = side === 2 ? W : B;
+    else item._firstColor = firstColor;
+    var m = raw.m === undefined ? 32 : raw.m;
+    item._modeCode = m;
+    item._modeName = PUZZLE_MODE_SHORT[m] || ('模式' + m);
+    if (m === 32) item._type = 'vcf';
+    else if (m === 67) item._type = 'san';
+    else if (m === 64) item._type = 'vct';
+    else if (m === 96) item._type = 'free';
+    else if (m >= 192 && raw.opt) item._type = 'point';
+    else item._type = 'engine';
+    item._options = raw.opt ? pzCoordsFromString(raw.opt) : [];
+    item._labels = [];
+    (raw.lb || []).forEach(function (s) {
+      var str = String(s || ''), comma = str.search(/[,，]/);
+      if (comma < 0) return;
+      var p = pzParseCoordToken(str.slice(0, comma));
+      if (p) item._labels.push({ x: p.x, y: p.y, text: str.slice(comma + 1).trim() });
     });
-    (P.webSets || []).forEach(s => {
-      cards.push('<button class="pz-set engine" data-web="' + s.id + '" type="button">' +
-        '<span class="pz-set-badge">引擎对手</span>' +
-        '<div class="pz-set-name">' + s.name + '</div>' +
-        '<div class="pz-set-meta">' + s.count + ' 题 · renju.pages.dev</div></button>');
-    });
-    $('#puzzle-sets').innerHTML = cards.join('');
-    $('#puzzle-sets').querySelectorAll('.pz-set').forEach(btn => {
-      btn.onclick = () => {
-        if (btn.dataset.book) puzzleStartBook(btn.dataset.book);
-        else if (btn.dataset.set) puzzleStartSet(btn.dataset.set);
-        else puzzleStartWeb(btn.dataset.web);
-      };
-    });
-    // 下拉
-    const opts = ['<option value="">选择题集…</option>'];
-    (P.sets || []).forEach(s => opts.push('<option value="' + s.id + '">' + s.name + '（' + s.count + '）</option>'));
-    (P.webSets || []).forEach(s => opts.push('<option value="web:' + s.id + '">' + s.name + ' · 引擎（' + s.count + '）</option>'));
-    $('#puzzle-set-select').innerHTML = opts.join('');
-    $('#puzzle-set-select').onchange = e => {
-      const v = e.target.value; if (!v) return;
-      if (v.indexOf('web:') === 0) puzzleStartWeb(v.slice(4)); else puzzleStartSet(v);
-    };
-    $('#puzzle-level-select').onchange = () => puzzleApplyFilter();
-    $('#puzzle-random').onchange = () => puzzleApplyFilter();
-    $('#puzzle-hint').onclick = puzzleHint;
-    $('#puzzle-retry').onclick = puzzleRetry;
-    $('#puzzle-next').onclick = puzzleNext;
-    $('#puzzle-fav').onclick = puzzleToggleFav;
-    $('#puzzle-unwrong').onclick = () => puzzleBookRemove('wrong');
-    try { qjEnhanceSelects($('#view-puzzle')); } catch (e) {}
-    puzzleReady = true;
+    item._title = raw.t || ('第 ' + (idx + 1) + ' 题');
+    item._comment = raw.c || (m >= 192 && !raw.opt ? '本题为选点/做棋类无标准答案题：你执题面待走方，与 Rapfi 引擎实战陪练，先连成五子即算解出。' : pzDefaultComment(item._type));
+    item._level = Number(raw.lv || setMeta.level || 3) || 3;
+    item._line = []; item._lineFull = false; item._atkLine = []; item._atkFullIndex = [];
+    item._seq = raw.sq || 0;
+    return item;
   }
 
-  // 题库约 1.9MB，以前跟着首页一起加载；改为首次进解题页时按需拉取。
-  // 托管对静态资源做分享码校验，动态脚本同样带上 sharecode。
-  let puzzleDataPromise = null;
-  function puzzleLoadData() {
-    if (window.QJ_PUZZLES) return Promise.resolve();
-    if (puzzleDataPromise) return puzzleDataPromise;
-    let shareCode = '';
-    try { shareCode = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
-    puzzleDataPromise = new Promise((resolve, reject) => {
-      const s = document.createElement('script');
-      s.src = 'puzzles-data.js?v=2' + (shareCode ? '&sharecode=' + encodeURIComponent(shareCode) : '');
-      s.onload = () => (window.QJ_PUZZLES ? resolve() : reject(new Error('题库脚本内容异常')));
-      s.onerror = () => reject(new Error('题库脚本加载失败'));
-      document.head.appendChild(s);
-    });
-    return puzzleDataPromise;
+  /* ---------------- 题集加载（懒加载 + Cache Storage 缓存） ---------------- */
+  function pzManifest() { return PUZZLE_MANIFEST && PUZZLE_MANIFEST.sets ? PUZZLE_MANIFEST : null; }
+  function pzFindSet(id) { var m = pzManifest(); return m ? m.sets.find(function (s) { return s.id === id; }) : null; }
+  function pzFetchWithTimeout(url, ms) {
+    var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timer = setTimeout(function () { try { ctl && ctl.abort(); } catch (e) {} }, ms || 12000);
+    return fetch(url, { cache: 'default', signal: ctl ? ctl.signal : undefined }).then(function (r) {
+      clearTimeout(timer); if (!r.ok) throw new Error('HTTP ' + r.status); return r;
+    }, function (e) { clearTimeout(timer); throw e; });
   }
-
-  function puzzleEnter() {
-    puzzleUpdateBookUI(); requestAnimationFrame(puzzleRender);
-    puzzleLoadData().then(() => { puzzleInit(); puzzleUpdateBookUI(); })
-      .catch(err => { $('#puzzle-head-stat').textContent = '题库加载失败：' + ((err && err.message) || '网络异常'); });
+  function pzReadCachedSet(url) {
+    if (!window.caches || location.protocol === 'file:') return Promise.resolve(null);
+    return caches.open('qj-puzzle-data-v3').then(function (c) { return c.match(url); }).then(function (r) {
+      return r ? r.json() : null;
+    }).catch(function () { return null; });
   }
-
-  function puzzleStartSet(id) {
-    const P = window.QJ_PUZZLES, s = P.sets.find(x => x.id === id);
-    if (!s) return;
-    puzzleBookMode = null;
-    puzzleSet = s; puzzleMode = 'answer'; puzzleSource = s.items.slice(); puzzleItems = puzzleSource.slice(); puzzleIdx = 0; puzzleSolved = 0;
-    puzzleApplyFilter(true);
+  function pzCacheSet(url, response) {
+    if (!window.caches || location.protocol === 'file:') return;
+    try {
+      var copy = response.clone();
+      caches.open('qj-puzzle-data-v3').then(function (c) { return c.put(url, copy); }).catch(function () {});
+    } catch (e) {}
   }
-
-  function puzzleStartWeb(id) {
-    const P = window.QJ_PUZZLES, s = P.webSets.find(x => x.id === id);
-    if (!s) return;
-    puzzleBookMode = null;
-    puzzleSet = s; puzzleMode = 'engine'; puzzleSource = []; puzzleItems = []; puzzleIdx = 0; puzzleSolved = 0;
-    $('#puzzle-status').className = 'puzzle-status';
-    $('#puzzle-status').textContent = '正在加载网站题集「' + s.name + '」…';
-    puzzleLoadWeb(s).then(items => {
-      if (!items.length) { $('#puzzle-status').textContent = '该网站题集暂无可解题目'; return; }
-      puzzleSource = items.slice(); puzzleItems = puzzleSource.slice(); puzzleApplyFilter(true);
-    }).catch(err => {
-      $('#puzzle-status').textContent = '网站题集加载失败：' + (err && err.message || '网络异常');
-    });
-  }
-
-  // 从网站拉题集，把 stones 交替还原成题面：第 0/2/4… 手为先方、1/3/5… 为对方。
-  // 取前 (len-1) 手为题面，最后一手作为引擎答案参照（不直接显示）。
-  async function puzzleLoadWeb(s) {
-    if (puzzleWebCache[s.id]) return puzzleWebCache[s.id];
-    const url = 'https://renju.pages.dev/' + encodeURI(s.file);
-    const r = await fetch(url);
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const j = await r.json();
-    const items = [];
-    (j.puzzles || []).forEach(p => {
-      // renju.pages.dev 的 mode=0 是「习题封面」（puzzleCoder.MODE.COVER），不是可解题：
-      // 它没有正解、只是题集说明页。题集标题写「黑先五手詰」却出现白先封面题，就是这题混进来了。
-      // 正式题 mode>=6（MODE.BASE），一并过滤掉其它非解题模式保留的纯展示项。
-      if (p.mode === 0) return;
-      if (typeof p.stones !== 'string') return;
-      const ms = p.stones.match(/[A-Oa-o]\d{1,2}/g) || [];
-      const pts = ms.map(t => {
-        const c = t.toUpperCase().charCodeAt(0) - 65, row = 15 - Number(t.slice(1));
-        return (c >= 0 && c < 15 && row >= 0 && row < 15) ? [c, row] : null;
-      }).filter(Boolean);
-      if (pts.length < 3) return;
-      // 网站 side=1 玩家执黑、side=2 玩家执白，且直接决定 firstColor（第1手颜色）：
-      // main.js: set playerSide(side){ firstColor = ["black","white"][side] }。
-      // 所以 side=2 的题第1手就是白（白先），与「执白」一致，不是 bug。
-      const firstBlack = p.side !== 2;
-      const b = [], w = [];
-      pts.slice(0, -1).forEach((pt, i) => {
-        const isBlack = (i % 2 === 0) ? firstBlack : !firstBlack;
-        (isBlack ? b : w).push(pt);
+  function pzLoadSetData(set, token) {
+    if (puzzleDataMemo[set.id]) return Promise.resolve(puzzleDataMemo[set.id]);
+    var url = './' + set.file + '?v=' + (pzManifest().v || 3);
+    return pzReadCachedSet(url).then(function (cached) {
+      if (cached && cached.items && cached.items.length) return cached;
+      var attempts = [url];
+      if (set.url) attempts.push(set.url);
+      attempts.push('https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@main/' + set.file);
+      var chain = Promise.reject(new Error('no source'));
+      attempts.forEach(function (u) {
+        chain = chain.catch(function () {
+          return pzFetchWithTimeout(u, 15000).then(function (r) {
+            pzCacheSet(url, r.clone());
+            return r.json();
+          });
+        });
       });
-      if (!b.length || !w.length) return;
-      const nextBlack = (pts.length - 1) % 2 === 0 ? firstBlack : !firstBlack;
-      // rule: 0 无禁、2 有禁（网站 puzzleCoder 定义）。带上去在界面明确标注，避免规则口径含糊。
-      items.push({ b, w, s: nextBlack ? 'b' : 'w', ans: pts[pts.length - 1], rule: p.rule === 0 ? 'free' : 'forbidden' });
+      return chain;
+    }).then(function (data) {
+      if (!data || !data.items) throw new Error('题集数据格式异常');
+      var items = data.items.map(function (raw, i) { return pzNormalizeItem(raw, set, i); });
+      puzzleDataMemo[set.id] = items;
+      return items;
     });
-    puzzleWebCache[s.id] = items;
-    return items;
+  }
+  function pzStartSet(id, opts) {
+    opts = opts || {};
+    var set = pzFindSet(id);
+    if (!set) { toast('题集不存在'); return; }
+    var token = ++puzzleLoadSeq;
+    puzzleBookMode = null; puzzleSet = set; puzzleLoadFailedSet = '';
+    puzzleSetPending = true;
+    pzStopTimer();
+    puzzleDone = false; puzzleBusy = false; puzzlePending = null; puzzleHintToken = null;
+    var stEl = $('#puzzle-status'); if (stEl) { stEl.className = 'puzzle-status'; stEl.textContent = '正在加载「' + set.name + '」（' + set.count + ' 题，按需只加载这一套）…'; }
+    var rs = $('#puzzle-result'); if (rs) { rs.className = 'puzzle-result'; rs.textContent = '题库清单已就绪，正在拉取当前题集数据…'; }
+    pzSyncSetSelect(set.id);
+    pzSetActiveCard(set.id);
+    pzLoadSetData(set, token).then(function (items) {
+      if (token !== puzzleLoadSeq) return;
+      puzzleSetPending = false;
+      puzzleSet = set; puzzleSource = items;
+      var p = pzLoadProgress();
+      var last = Number(opts.idx !== undefined ? opts.idx : ((p.sets[set.id] && p.sets[set.id].last) || 0));
+      puzzleIdx = Math.max(0, Math.min(items.length - 1, isFinite(last) ? last : 0));
+      if (opts.random) puzzleIdx = Math.floor(Math.random() * items.length);
+      pzApplyFilter(false, true);
+      if (opts.scroll) { var w = $('#puzzle-work'); if (w && w.scrollIntoView) try { w.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {} }
+    }).catch(function (err) {
+      if (token !== puzzleLoadSeq) return;
+      puzzleSetPending = false; puzzleLoadFailedSet = set.id;
+      if (stEl) { stEl.className = 'puzzle-status bad'; stEl.textContent = '❌ 题集加载失败：' + ((err && err.message) || '网络异常') + '（点「重做」重试）'; }
+      if (rs) { rs.className = 'puzzle-result bad'; rs.textContent = '题库清单已加载成功，仅当前题集文件拉取失败；可点「重做」重试或换一套题。'; }
+    });
+  }
+  function pzSetPending(v) { puzzleSetPending = v; }
+  var puzzleSetPending = false;
+
+  function pzStartBook(kind) {
+    var book = pzBookLoad(kind);
+    var recs = Object.keys(book).map(function (k) { return book[k]; }).sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); });
+    if (!recs.length) { toast(kind === 'wrong' ? '错题本还是空的，答错或看解答的题会自动收录' : '还没有收藏，点「☆ 收藏」即可加入'); return; }
+    ++puzzleLoadSeq; pzStopTimer();
+    puzzleBookMode = kind;
+    puzzleSet = { id: 'book-' + kind, name: kind === 'wrong' ? '错题本' : '我的收藏', count: recs.length, level: 0, source: 'book', category: 'other' };
+    puzzleSource = recs.map(function (r, i) {
+      var raw = r.item || {};
+      var it = pzNormalizeItem(raw._norm ? raw : Object.assign({}, raw, { t: r.setName + ' · 第 ' + (raw._idx !== undefined ? raw._idx + 1 : i + 1) + ' 题' }), { id: r.setId || ('book-' + kind), name: r.setName || (kind === 'wrong' ? '错题本' : '我的收藏'), level: 3, source: r.mode || 'vcf' }, i);
+      it._key = r.k || it._key; it._idx = (raw._idx !== undefined ? raw._idx : i);
+      it._setId = r.setId || it._setId; it._setName = r.setName || it._setName;
+      var bt = r.mode === 'answer' ? 'vcf' : (r.mode || it._type);
+      if (bt === 'vcf' || it._type === 'vcf') { it._type = 'vcf'; it._modeName = 'VCF'; it._modeCode = 32; }
+      else it._type = bt;
+      it._wrongCount = r.n || 0;
+      return it;
+    });
+    puzzleItems = puzzleSource.slice(); puzzleIdx = 0; puzzleSolvedInRound = 0;
+    puzzleLoadFailedSet = ''; puzzleSetPending = false;
+    pzSyncSetSelect(''); pzSetActiveCard('');
+    pzLoadCurrent();
+    pzRefreshBookUI();
   }
 
-  function puzzleApplyFilter(reset) {
+  function pzApplyFilter(reset, keepIdx) {
     if (!puzzleSet) return;
-    const lvl = Number($('#puzzle-level-select').value || 0);
-    // 必须从全量题集 puzzleSource 过滤：早先每次都拿上一次筛完的 puzzleItems 再筛，
-    // 从「难度1」切到「难度3」时高难度题早已被删掉，永远显示不出。
-    let items = puzzleSource;
-    if (!puzzleBookMode && puzzleMode === 'answer' && lvl > 0) items = items.filter(it => {
-      const n = (it.p || (it.l || []).filter(x => !x[2] || x[2] === it.s).length);
-      return n <= lvl * 2 + 2;
+    var lvlSel = $('#puzzle-level-select'), lvl = lvlSel ? Number(lvlSel.value || 0) : 0;
+    var items = puzzleSource.filter(function (it) {
+      if (!lvl) return true;
+      var lv = it._level || 3;
+      if (lvl === 1) return lv <= 2;
+      return lv === lvl;
     });
-    if (!items.length) { $('#puzzle-status').textContent = '当前筛选下没有题目'; puzzleItems = []; puzzleRender(); return; }
-    puzzleItems = items.slice();
-    if (reset || puzzleIdx >= puzzleItems.length) puzzleIdx = 0;
-    puzzleLoadCurrent();
+    if (!items.length) {
+      var rs = $('#puzzle-result'); if (rs) rs.textContent = '当前难度筛选下没有题目，已自动恢复全部题目';
+      items = puzzleSource.slice();
+      if (lvlSel) lvlSel.value = '0';
+    }
+    puzzleItems = items;
+    if (reset) puzzleIdx = 0;
+    else if (!keepIdx && puzzleIdx >= puzzleItems.length) puzzleIdx = 0;
+    // 保持当前题在筛选后的位置
+    if (!reset && puzzleItem) {
+      var at = puzzleItems.indexOf(puzzleItem);
+      if (at >= 0) puzzleIdx = at;
+      else if (puzzleIdx >= puzzleItems.length) puzzleIdx = 0;
+    }
+    pzLoadCurrent();
   }
 
-  function puzzleLoadCurrent() {
-    if (!puzzleItems.length) return;
-    const it = puzzleItems[puzzleIdx];
-    puzzleBusy = false; puzzlePending = null; puzzleHintToken = null; puzzleToken++;
-    const st = G.createState('renju');
-    const E = (G.E !== undefined ? G.E : 0);
-    st.board = new Array(N * N).fill(E);
-    st.rule = 'forbidden'; // 连珠禁手口径：黑方三三/四四/长连无效，恰好五连才算胜
-    st.winner = 0; st.winLine = [];
-    // 题面黑白各自成组存储，按「黑先交替」重建连续手数 n，并同步写入棋盘供胜负判定。
-    {
-      const bs = it.b || [], ws = it.w || [];
-      const seed = (x, y, color) => {
-        // 题面坐标来自 localStorage 错题本与外部题集，可能越界或重复。
-        // 越界写进 board 会让 moves 里出现盘外一手，worker 重建棋盘直接失真；
-        // 重复落点则会造成同一格双色。这里直接丢弃非法子。
-        if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= N || y >= N) return;
-        if (st.board[y * N + x] !== E) return;
-        st.board[y * N + x] = color;
-        const s = { x, y, color, n: st.moves.length + 1 };
-        st.moves.push(s); st.lastMove = s;
-      };
-      // 按真实先后手还原题面顺序：白先题必须 W0,B0,W1,B1…，不能默认黑先。
-      // worker 重建棋盘依赖 moves 顺序与每手 color，顺序错了引擎会看到另一盘棋。
-      const firstWhite = ws.length > bs.length;
-      for (let i = 0; i < bs.length || i < ws.length; i++) {
-        if (firstWhite) {
-          if (i < ws.length) seed(ws[i][0], ws[i][1], W);
-          if (i < bs.length) seed(bs[i][0], bs[i][1], B);
-        } else {
-          if (i < bs.length) seed(bs[i][0], bs[i][1], B);
-          if (i < ws.length) seed(ws[i][0], ws[i][1], W);
+  /* ---------------- 当前题加载 ---------------- */
+  function pzStopTimer() { if (puzzleTimer) { clearInterval(puzzleTimer); puzzleTimer = null; } }
+  function pzStartTimer() {
+    pzStopTimer(); puzzleStartAt = Date.now(); puzzleElapsed = 0;
+    pzUpdateTimerText();
+    puzzleTimer = setInterval(function () {
+      if (!puzzleDone && puzzleItem) { puzzleElapsed = Math.floor((Date.now() - puzzleStartAt) / 1000); pzUpdateTimerText(); }
+    }, 500);
+  }
+  function pzUpdateTimerText() {
+    var el = $('#puzzle-timer'); if (!el) return;
+    var s = puzzleDone && puzzleElapsed ? puzzleElapsed : (puzzleItem ? Math.floor((Date.now() - puzzleStartAt) / 1000) : 0);
+    if (s < 0) s = 0;
+    el.textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+  }
+  function pzTypeLabel(it) {
+    if (!it) return '—';
+    if (it._type === 'point') return it._modeName || (it._modeCode === 193 ? '选择题' : '选点题');
+    if (it._type === 'vcf') return 'VCF';
+    if (it._type === 'san') return '三手胜';
+    if (it._type === 'vct') return 'VCT';
+    if (it._type === 'free') return '残局';
+    return it._modeName && /^找/.test(it._modeName) ? (it._modeName + ' · 实战') : '引擎陪练';
+  }
+  function pzLoadCurrent() {
+    if (!puzzleItems.length) { puzzleItem = null; puzzleState = null; pzRender(); return; }
+    if (puzzleIdx < 0) puzzleIdx = 0;
+    if (puzzleIdx >= puzzleItems.length) puzzleIdx = 0;
+    var it = puzzleItems[puzzleIdx];
+    puzzleItem = it;
+    puzzleToken++; puzzlePending = null; puzzleHintToken = null; puzzleBusy = false;
+    puzzleDone = false; puzzleSolvedThis = false; puzzleSelected = []; puzzleReveal = null;
+    puzzleHintPoint = null; puzzleBadPoint = null; puzzleUndoStack = []; puzzleLineCursor = 0;
+    puzzlePlayerMoves = 0; puzzleAttempts = 0; puzzleMode = it._type;
+    it._wrongAdded = false;
+    puzzleMyColor = it._myColor;
+    var st = G.createState('renju');
+    st.rule = it._rule === 'free' ? 'freestyle' : 'forbidden';
+    st.board = new Array(N * N).fill(0);
+    st.moves = []; st.lastMove = null; st.winner = 0; st.winLine = []; st.status = 'playing';
+    var badSeeds = 0;
+    function seed(x, y, c) {
+      if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= N || y >= N) { badSeeds++; return; }
+      if (st.board[y * N + x] !== 0) { badSeeds++; return; }
+      st.board[y * N + x] = c;
+      st.moves.push({ x: x, y: y, color: c, n: st.moves.length + 1 });
+    }
+    var bs = it._b || [], ws = it._w || [];
+    // 题面用连续交替顺序铺棋（只为显示/引擎重建，题面不显示手数）
+    var firstWhite = ws.length > bs.length;
+    for (var i = 0; i < bs.length || i < ws.length; i++) {
+      if (firstWhite) { if (i < ws.length) seed(ws[i][0], ws[i][1], W); if (i < bs.length) seed(bs[i][0], bs[i][1], B); }
+      else { if (i < bs.length) seed(bs[i][0], bs[i][1], B); if (i < ws.length) seed(ws[i][0], ws[i][1], W); }
+    }
+    st.turn = puzzleMyColor;
+    st.lastMove = null; // 题面最后一手不标，避免误以为是玩家刚下的
+    puzzleState = st;
+    puzzleBadSeeds = badSeeds;
+    pzUpdateMetaUI();
+    pzUpdateBookButton();
+    pzStartTimer();
+    pzRender();
+    // 记录上次位置（题集/错题本）
+    var p = pzLoadProgress();
+    if (puzzleSet && puzzleSet.id && !/^book-/.test(puzzleSet.id)) {
+      p.lastSetId = puzzleSet.id;
+      if (!p.sets[puzzleSet.id]) p.sets[puzzleSet.id] = { solved: {}, last: 0 };
+      p.sets[puzzleSet.id].last = puzzleIdx;
+      pzSaveProgress(p);
+    }
+  }
+  var puzzleBadSeeds = 0;
+
+  function pzUpdateMetaUI() {
+    var it = puzzleItem;
+    var stEl = $('#puzzle-status'), rsEl = $('#puzzle-result'), alEl = $('#puzzle-answer-line');
+    if (!it) { return; }
+    var bookTag = puzzleBookMode ? (' · ' + (puzzleBookMode === 'wrong' ? '错题重练' : '收藏重练')) : '';
+    var sn = $('#puzzle-set-name'); if (sn) sn.textContent = (it._setName || (puzzleSet && puzzleSet.name) || '') + bookTag;
+    var ti = $('#puzzle-title'); if (ti) ti.textContent = it._title || ('第 ' + (puzzleIdx + 1) + ' 题');
+    var lb = $('#puzzle-level-badge'); if (lb) lb.textContent = '难度 ' + (it._level || 3) + '/5';
+    var mb = $('#puzzle-mode-badge'); if (mb) mb.textContent = pzTypeLabel(it);
+    var side = pzColorName(puzzleMyColor);
+    var first = (it._b && it._w) ? ((pzColorName(it._firstColor || ((it._w.length > it._b.length) ? W : B)) + '先')) : '—';
+    var ruleText = it._rule === 'free' ? '无禁手' : '连珠有禁手';
+    var meta = $('#puzzle-meta');
+    if (meta) meta.textContent = pzTypeLabel(it) + ' · ' + ruleText + ' · ' + first + ' · 你执' + side + ' · 题面 ' + ((it._b || []).length + (it._w || []).length) + ' 子' + (it._wrongCount ? ' · 曾错 ' + it._wrongCount + ' 次' : '');
+    var pr = $('#puzzle-prompt'); if (pr) pr.textContent = it._comment || '';
+    var ms = $('#puzzle-my-side'); if (ms) ms.textContent = side;
+    var tip = $('#puzzle-tip-extra');
+    if (tip) {
+      if (it._type === 'point') tip.textContent = ' · 在棋盘上选点后提交';
+      else if (it._type === 'vcf') tip.textContent = ' · 每手必须冲四/活四，守方自动应手';
+      else tip.textContent = ' · Rapfi 引擎陪练按需启动';
+    }
+    if (rsEl) {
+      rsEl.className = 'puzzle-result';
+      if (it._type === 'point') rsEl.textContent = (it._modeCode === 193 ? '点击棋盘上标有选项的点，立即判定。' : '选出你认为的全部要点（可多选），再点「提交答案」。');
+      else if (it._type === 'vcf') rsEl.textContent = '从当前局面开始连续冲四，守方会走唯一防点；先成五即解出。';
+      else if (it._type === 'free') rsEl.textContent = '轮到你落子 · 先连成五子获胜';
+      else rsEl.textContent = '轮到你落子 · 引擎陪练会在首次落子时自动加载';
+    }
+    if (alEl) alEl.textContent = '';
+    if (stEl) {
+      stEl.className = 'puzzle-status';
+      if (it._type === 'point') stEl.textContent = '第 ' + (puzzleIdx + 1) + ' 题 · 选出要点后提交答案' + (puzzleBadSeeds ? '（题面有 ' + puzzleBadSeeds + ' 颗非法子已忽略）' : '');
+      else if (it._type === 'vcf') stEl.textContent = '第 ' + (puzzleIdx + 1) + ' 题 · 你执' + side + ' · 连续冲四取胜' + (it._line && it._line.length ? ' · 带正解校验' : '') + ' · 请落子';
+      else stEl.textContent = '第 ' + (puzzleIdx + 1) + ' 题 · 你执' + side + ' · ' + pzTypeLabel(it) + ' · 请落子';
+    }
+    var sub = $('#puzzle-submit'), clr = $('#puzzle-clear');
+    if (sub) sub.style.display = it._type === 'point' && it._modeCode !== 193 ? '' : 'none';
+    if (clr) clr.style.display = it._type === 'point' ? '' : 'none';
+    var solBtn = $('#puzzle-solution'); if (solBtn) solBtn.style.display = '';
+    var hintBtn = $('#puzzle-hint'); if (hintBtn) hintBtn.textContent = it._type === 'point' ? '提示一点' : '提示一步';
+    var undoBtn = $('#puzzle-undo'); if (undoBtn) undoBtn.disabled = false;
+  }
+
+  function pzUpdateRoundUI() {
+    var total = puzzleItems.length, solvedTotal = 0;
+    if (puzzleSet && puzzleSet.id && !/^book-/.test(puzzleSet.id)) solvedTotal = pzSetSolvedCount(puzzleSet.id, puzzleSet.count || total);
+    else if (puzzleBookMode) { puzzleItems.forEach(function (it) { if (pzBookHas('fav', it._key)) { /* noop */ } }); solvedTotal = 0; }
+    var done = puzzleBookMode ? 0 : solvedTotal;
+    var pc = $('#puzzle-count');
+    if (pc) pc.textContent = '本题集已解 ' + done + ' / ' + (puzzleSet ? puzzleSet.count || total : total) + ' 题 · 当前第 ' + (puzzleIdx + 1) + ' / ' + total + ' 题' + (puzzleItem && puzzleItem._level ? ' · 难度 ' + puzzleItem._level + '/5' : '');
+    var bar = $('#puzzle-progress-bar');
+    if (bar) bar.style.width = (puzzleSet && puzzleSet.count ? Math.min(100, done / puzzleSet.count * 100) : (total ? (puzzleIdx + 1) / total * 100 : 0)) + '%';
+    pzRefreshBookUI();
+  }
+
+  /* ---------------- 棋盘绘制与覆盖标记 ---------------- */
+  function pzRender() {
+    var canvas = $('#puzzle-board');
+    if (!canvas || !canvas.offsetParent) return;
+    if (!puzzleState) {
+      var empty = G.createState('renju');
+      drawBoard(canvas, empty, { insight: true, candidates: [], hero: false });
+      return;
+    }
+    drawBoard(canvas, puzzleState, { insight: true, candidates: [], numbers: false });
+    pzDrawOverlay(canvas);
+    pzUpdateRoundUI();
+    pzUpdateTimerText();
+    pzUpdateBookButton();
+  }
+  function puzzleRender() { pzRender(); }
+  function pzDrawOverlay(canvas) {
+    var it = puzzleItem; if (!it) return;
+    var rect = canvas.getBoundingClientRect(); if (!rect.width || !rect.height) return;
+    var S = Math.min(rect.width, rect.height), pad = S * 0.055, cell = (S - pad * 2) / (N - 1);
+    var dpr = canvas.width ? canvas.width / rect.width : 1;
+    var ctx = canvas.getContext('2d'); if (!ctx) return;
+    ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    var px = function (x) { return pad + x * cell; }, py = function (y) { return pad + y * cell; };
+    var R = cell * 0.455;
+    function ring(x, y, color, width, fill) {
+      ctx.beginPath(); ctx.arc(px(x), py(y), R * 0.82, 0, Math.PI * 2);
+      if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+      ctx.strokeStyle = color; ctx.lineWidth = width || 3; ctx.stroke();
+    }
+    function cross(x, y, color) {
+      var d = cell * 0.28; ctx.strokeStyle = color; ctx.lineWidth = Math.max(2.5, cell * 0.09); ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(px(x) - d, py(y) - d); ctx.lineTo(px(x) + d, py(y) + d); ctx.moveTo(px(x) + d, py(y) - d); ctx.lineTo(px(x) - d, py(y) + d); ctx.stroke();
+    }
+    function check(x, y, color) {
+      var d = cell * 0.23; ctx.strokeStyle = color; ctx.lineWidth = Math.max(2.2, cell * 0.075); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath(); ctx.moveTo(px(x) - d, py(y)); ctx.lineTo(px(x) - d * 0.15, py(y) + d * 0.8); ctx.lineTo(px(x) + d, py(y) - d * 0.75); ctx.stroke();
+    }
+    if (it._type === 'point') {
+      // 选项标签
+      (it._labels || []).forEach(function (lb) {
+        var sel = puzzleSelected.some(function (p) { return p.x === lb.x && p.y === lb.y; });
+        var fsz = Math.max(9, Math.min(14, S * 0.026));
+        ctx.font = '700 ' + fsz + 'px "PingFang SC","Microsoft YaHei",system-ui,sans-serif';
+        var tw = ctx.measureText(lb.text).width + 10, th = fsz + 6;
+        var cx = px(lb.x), cy = py(lb.y) - R * 1.35;
+        if (cy - th < 2) cy = py(lb.y) + R * 1.35 + th * 0.5;
+        var rx = Math.max(2, Math.min(S - tw - 2, cx - tw / 2));
+        ctx.fillStyle = sel ? 'rgba(201,138,66,.95)' : 'rgba(255,251,242,.94)';
+        ctx.strokeStyle = sel ? '#8a5a20' : 'rgba(169,107,39,.55)'; ctx.lineWidth = 1;
+        ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(rx, cy - th / 2, tw, th, 5); else ctx.rect(rx, cy - th / 2, tw, th);
+        ctx.fill(); ctx.stroke();
+        ctx.fillStyle = sel ? '#fff' : '#6e4518'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(lb.text, rx + tw / 2, cy + 0.5);
+      });
+      puzzleSelected.forEach(function (p) {
+        ring(p.x, p.y, '#c98a42', Math.max(2, cell * 0.075), 'rgba(201,138,66,.24)');
+        if (it._modeCode !== 193) {
+          ctx.fillStyle = '#8a4b12'; ctx.font = '700 ' + Math.max(9, R * 0.68) + 'px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          var n = 0; puzzleSelected.forEach(function (q, i) { if (q.x === p.x && q.y === p.y) n = i + 1; });
+          ctx.fillText(String(n), px(p.x), py(p.y));
         }
+      });
+      if (puzzleReveal) {
+        var correctSet = {};
+        puzzleReveal.correct.forEach(function (p) { correctSet[p.x + ',' + p.y] = 1; });
+        var pickedSet = {};
+        puzzleReveal.picked.forEach(function (p) { pickedSet[p.x + ',' + p.y] = 1; });
+        puzzleReveal.correct.forEach(function (p) {
+          if (!pickedSet[p.x + ',' + p.y]) { ring(p.x, p.y, '#3f8f68', Math.max(2, cell * 0.07), 'rgba(63,143,104,.16)'); check(p.x, p.y, '#2f7a54'); }
+        });
+        puzzleReveal.picked.forEach(function (p) {
+          if (!correctSet[p.x + ',' + p.y]) { ring(p.x, p.y, '#c2544a', Math.max(2, cell * 0.07), 'rgba(194,84,74,.15)'); cross(p.x, p.y, '#c2544a'); }
+        });
+        puzzleReveal.correct.forEach(function (p) { if (pickedSet[p.x + ',' + p.y]) { ring(p.x, p.y, '#3f8f68', Math.max(2, cell * 0.075), 'rgba(63,143,104,.22)'); check(p.x, p.y, '#2f7a54'); } });
       }
     }
-    st.turn = it.s === 'w' ? W : B;
-    st.status = 'playing';
-    const badSeeds = ((it.b || []).length + (it.w || []).length) - st.moves.length;
-    puzzleState = st;
-    puzzleMyColor = st.turn;
-    // 错题本/收藏里的题记住原题集来源，重做时沿用同一题面。
-    if (it._originMode) puzzleMode = it._originMode;
-    const side = puzzleMyColor === B ? '黑' : '白', foe = G.other(puzzleMyColor) === B ? '黑' : '白';
-    // 规则与先手明确标注。规则直接从 st.rule（实际判定口径）派生，保证「说的」与「做的」同源：
-    // 本地 st.rule='forbidden'、引擎 ruleId=4 都是有禁，界面就必须写「连珠有禁手」，不能各写各的。
-    // 先手方取题面第 1 手真实颜色（还原后 st.moves[0]），不能靠题集标题猜「黑先/白先」——
-    // 那正是「黑先五手詰题集里出现白先题」让人困惑的根因。
-    const ruleText = st.rule === 'forbidden' ? '连珠有禁手' : '无禁手';
-    const firstText = st.moves.length ? (st.moves[0].color === B ? '黑先' : '白先') : '—';
-    $('#puzzle-status').className = 'puzzle-status';
-    $('#puzzle-status').textContent = '第 ' + (puzzleIdx + 1) + ' 题 · 你执' + side + '，引擎执' + foe + ' · ' + firstText + ' · 请落子' +
-      (badSeeds ? '（题面有 ' + badSeeds + ' 颗非法子已忽略）' : '');
-    $('#puzzle-my-side').textContent = side;
-    $('#puzzle-set-name').textContent = (it._originName || puzzleSet.name) +
-      (puzzleBookMode ? ' · ' + (puzzleBookMode === 'wrong' ? '错题重做' : '收藏重做') : '');
-    $('#puzzle-meta').textContent = ruleText + ' · ' + firstText + ' · 你执' + side + ' · 题面 ' +
-      ((it.b || []).length + (it.w || []).length) + ' 手' +
-      (puzzleBookMode && it._wrongCount ? ' · 曾错 ' + it._wrongCount + ' 次' : '');
-    $('#puzzle-result').className = 'puzzle-result';
-    $('#puzzle-result').textContent = '你走一步，引擎立即应手；你先连五即解出';
-    puzzleRefreshAnswerLine();
-    puzzleRender();
-  }
-  let puzzleMyColor = B;
-
-  function puzzleRender() {
-    const canvas = $('#puzzle-board');
-    if (!canvas || !canvas.offsetParent) return;
-    if (!puzzleState) { drawBoard(canvas, G.createState('renju'), { insight: true, candidates: [] }); return; }
-    drawBoard(canvas, puzzleState, { insight: true, candidates: [] });
-    const done = puzzleSolved, total = puzzleItems.length;
-    $('#puzzle-count').textContent = '已解 ' + done + ' / 本轮 ' + total + ' 题 · 当前第 ' + (puzzleIdx + 1) + ' 题';
-    $('#puzzle-progress-bar').style.width = (total ? (done / total * 100) : 0) + '%';
+    if (puzzleHintPoint) {
+      ring(puzzleHintPoint.x, puzzleHintPoint.y, '#d59a55', Math.max(2.5, cell * 0.09), 'rgba(213,154,85,.2)');
+      ctx.fillStyle = '#8a4b12'; ctx.font = '700 ' + Math.max(10, cell * 0.32) + 'px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('?', px(puzzleHintPoint.x), py(puzzleHintPoint.y));
+    }
+    if (puzzleBadPoint) cross(puzzleBadPoint.x, puzzleBadPoint.y, '#d24b40');
+    ctx.restore();
   }
 
-  // ---- 棋盘落子 / 胜负 / 禁手：题面与后续对弈共用同一套状态 ----
-  function puzzleAt(x, y) {
-    if (!puzzleState || !puzzleState.board || x < 0 || y < 0 || x >= N || y >= N) return -1;
-    return puzzleState.board[y * N + x];
+  /* ---------------- 棋盘状态操作 ---------------- */
+  function pzAt(x, y) { return (puzzleState && puzzleState.board && x >= 0 && y >= 0 && x < N && y < N) ? puzzleState.board[y * N + x] : -1; }
+  function pzForbiddenAt(board, x, y, color) {
+    if (color !== B || !puzzleItem || puzzleItem._rule === 'free' || typeof G.forbiddenMove !== 'function') return null;
+    var old = board[y * N + x]; board[y * N + x] = B;
+    try { return G.forbiddenMove(board, x, y); } catch (e) { return null; }
+    finally { board[y * N + x] = old; }
   }
-  function puzzleIllegalFor(x, y, color) {
-    if (color !== B || typeof G.forbiddenMove !== 'function' || !puzzleState || !puzzleState.board) return null;
-    puzzleState.board[y * N + x] = B;
-    try { return G.forbiddenMove(puzzleState.board, x, y); }
-    finally { puzzleState.board[y * N + x] = (G.E !== undefined ? G.E : 0); }
+  function pzWinRule() { return (puzzleItem && puzzleItem._rule === 'free') ? 'freestyle' : 'forbidden'; }
+  function pzCheckWinAt(board, x, y, color) {
+    try {
+      var wr = G.winResult(board, x, y, pzWinRule());
+      if (wr && wr.color === color) return wr;
+    } catch (e) {}
+    return null;
   }
-  function puzzlePlace(x, y, color) {
+  function pzPlace(x, y, color) {
     if (!puzzleState || !puzzleState.board) return null;
-    const E = (G.E !== undefined ? G.E : 0);
     puzzleState.board[y * N + x] = color;
-    const mv = { x, y, color, n: puzzleState.moves.length + 1 };
-    puzzleState.moves.push(mv); puzzleState.lastMove = mv;
-    puzzleState.turn = G.other(color);
-    const wr = (typeof G.winResult === 'function') ? G.winResult(puzzleState.board, x, y, 'forbidden') : null;
-    if (wr) { puzzleState.status = 'finished'; puzzleState.winner = wr.color; puzzleState.winLine = wr.line; }
+    var mv = { x: x, y: y, color: color, n: puzzleState.moves.length + 1 };
+    puzzleState.moves.push(mv); puzzleState.lastMove = mv; puzzleState.turn = pzOther(color);
+    var wr = pzCheckWinAt(puzzleState.board, x, y, color);
+    if (wr) { puzzleState.status = 'finished'; puzzleState.winner = wr.color; puzzleState.winLine = wr.line || []; }
     else if (puzzleState.moves.length >= N * N) { puzzleState.status = 'finished'; puzzleState.winner = 3; }
     return mv;
   }
-
-  // 提示卡只说明规则；预设答案坐标不再显示，避免与引擎实时一选矛盾。
-  function puzzleRefreshAnswerLine() {
-    const el = $('#puzzle-answer-line');
-    if (!el) return;
-    el.textContent = '提示由引擎给当前一选；你的对手也由引擎实时应手';
+  function pzTakeSnapshot() {
+    if (!puzzleState) return;
+    puzzleUndoStack.push({
+      moves: puzzleState.moves.map(function (m) { return { x: m.x, y: m.y, color: m.color, n: m.n }; }),
+      board: puzzleState.board.slice(), turn: puzzleState.turn, status: puzzleState.status,
+      winner: puzzleState.winner, winLine: (puzzleState.winLine || []).map(function (p) { return { x: p.x, y: p.y }; }),
+      lastMove: puzzleState.lastMove ? Object.assign({}, puzzleState.lastMove) : null,
+      lineCursor: puzzleLineCursor, playerMoves: puzzlePlayerMoves, attempts: puzzleAttempts
+    });
+    if (puzzleUndoStack.length > 40) puzzleUndoStack.shift();
   }
-  function puzzleShowEngineBest(best) {
-    const el = $('#puzzle-answer-line');
-    if (el) el.textContent = best ? ('引擎一选：' + G.coord(best.x, best.y)) : '引擎未给出可用落点';
-  }
-
-  function puzzleFail(msg, addWrong) {
-    if (addWrong) puzzleBookAdd('wrong');
-    $('#puzzle-status').className = 'puzzle-status bad';
-    $('#puzzle-status').textContent = '❌ ' + msg;
-    $('#puzzle-result').className = 'puzzle-result bad';
-    $('#puzzle-result').textContent = msg;
-    puzzleRefreshAnswerLine();
-  }
-
-  function renderPuzzleResult(ok, msg) {
-    $('#puzzle-result').className = 'puzzle-result' + (ok ? ' ok' : ' bad');
-    $('#puzzle-result').textContent = msg;
-    if (ok) {
-      $('#puzzle-status').className = 'puzzle-status ok';
-      $('#puzzle-status').textContent = '✓ ' + msg;
-      puzzleRefreshAnswerLine();
+  function pzUndo() {
+    if (!puzzleItem) return;
+    if (puzzleDone) { toast('本题已结束，点「重做」重新开始'); return; }
+    if (puzzleItem._type === 'point') {
+      if (!puzzleSelected.length) { toast('还没有选点'); return; }
+      puzzleSelected.pop(); puzzleReveal = null; pzRender();
+      var rs = $('#puzzle-result'); if (rs) rs.textContent = '已撤销一个选点，当前选中 ' + puzzleSelected.length + ' 个点';
+      return;
     }
+    if (!puzzleUndoStack.length) { toast('还没有可悔的棋步'); return; }
+    var s = puzzleUndoStack.pop();
+    puzzleState.moves = s.moves.map(function (m) { return Object.assign({}, m); });
+    puzzleState.board = s.board.slice();
+    puzzleState.turn = s.turn; puzzleState.status = s.status; puzzleState.winner = s.winner;
+    puzzleState.winLine = s.winLine.map(function (p) { return { x: p.x, y: p.y }; });
+    puzzleState.lastMove = s.lastMove;
+    puzzleLineCursor = s.lineCursor; puzzlePlayerMoves = s.playerMoves; puzzleAttempts = s.attempts;
+    puzzleDone = false; puzzleBusy = false; puzzlePending = null; puzzleHintToken = null; puzzleHintPoint = null; puzzleBadPoint = null;
+    puzzleToken++;
+    var st = $('#puzzle-status'); if (st) { st.className = 'puzzle-status'; st.textContent = '已撤销上一手，继续思考'; }
+    var rs = $('#puzzle-result'); if (rs) { rs.className = 'puzzle-result'; rs.textContent = '已撤回上一轮，换个落点再试。'; }
+    pzRender();
   }
 
-  function puzzleClearWrongIfSolved() {
-    const key = puzzleCurrentKey();
-    if (key && puzzleBookRemove('wrong', key)) toast('已赢下引擎，本题从错题本移出');
+  /* ---------------- 题集列表 / 快捷入口 ---------------- */
+  function pzCatLabel(cat) { var x = PUZZLE_CATS.find(function (c) { return c[0] === cat; }); return x ? x[1] : cat; }
+  function pzRenderCats() {
+    var box = $('#pz-cats'); if (!box) return;
+    box.innerHTML = PUZZLE_CATS.map(function (c) {
+      return '<button type="button" class="pz-cat' + (puzzleCat === c[0] ? ' active' : '') + '" data-cat="' + c[0] + '">' + pzEsc(c[1]) + '</button>';
+    }).join('');
+    box.querySelectorAll('.pz-cat').forEach(function (b) {
+      b.onclick = function () { puzzleCat = b.dataset.cat; pzRenderCats(); pzRenderSetCards(); };
+    });
+  }
+  function pzSetCardProgress(set) {
+    var n = pzSetSolvedCount(set.id, set.count || 0);
+    return { n: n, pct: set.count ? Math.round(n / set.count * 100) : 0 };
+  }
+  function pzRenderSetCards() {
+    var box = $('#puzzle-sets'); if (!box || !pzManifest()) return;
+    var q = puzzleSearch.trim().toLowerCase();
+    var list = pzManifest().sets.filter(function (s) {
+      if (puzzleCat !== 'all' && s.category !== puzzleCat) return false;
+      if (q && (String(s.name + ' ' + (s.desc || '') + ' ' + (s.modeSummary || '')).toLowerCase().indexOf(q) < 0)) return false;
+      return true;
+    });
+    var lc = $('#pz-lib-count'); if (lc) lc.textContent = '共 ' + list.length + ' 套 / ' + (pzManifest().setCount || 0) + ' 套';
+    box.innerHTML = list.map(function (s) {
+      var pr = pzSetCardProgress(s);
+      var active = puzzleSet && puzzleSet.id === s.id;
+      return '<button type="button" class="pz-set' + (active ? ' active' : '') + '" data-set="' + pzEsc(s.id) + '">' +
+        '<span class="pz-set-badge">' + pzEsc(pzCatLabel(s.category)) + '</span>' +
+        '<div class="pz-set-name">' + pzEsc(s.name) + '</div>' +
+        '<div class="pz-set-meta">' + s.count + ' 题 · 难度 ' + (s.level || 3) + '/5' + (s.modeSummary ? ' · ' + pzEsc(s.modeSummary) : '') + '</div>' +
+        '<div class="pz-set-desc">' + pzEsc(s.desc || '') + '</div>' +
+        '<div class="pz-set-prog"><i style="width:' + pr.pct + '%"></i></div>' +
+        '<div class="pz-set-sub">' + (pr.n ? ('已解 ' + pr.n + ' / ' + s.count) : ('未解 · ' + s.count + ' 题')) + '</div>' +
+        '</button>';
+    }).join('');
+    if (!list.length) box.innerHTML = '<div class="pz-empty">没有找到匹配的题集，换个关键词或分类试试。</div>';
+    box.querySelectorAll('.pz-set').forEach(function (btn) {
+      btn.onclick = function () { pzStartSet(btn.dataset.set, { scroll: true }); };
+    });
+  }
+  function pzSetActiveCard(id) {
+    var box = $('#puzzle-sets'); if (!box) return;
+    box.querySelectorAll('.pz-set').forEach(function (b) { b.classList.toggle('active', !!id && b.dataset.set === id); });
+  }
+  function pzSyncSetSelect(id) {
+    var sel = $('#puzzle-set-select'); if (!sel) return;
+    if (!sel.options.length && pzManifest()) {
+      var opts = '<option value="">选择题集…</option>';
+      pzManifest().sets.forEach(function (s) {
+        opts += '<option value="' + pzEsc(s.id) + '">' + pzEsc(s.name) + '（' + s.count + '）</option>';
+      });
+      sel.innerHTML = opts;
+    }
+    sel.value = id || '';
+  }
+  function pzQuickUpdate() {
+    var p = pzLoadProgress();
+    var set = p.lastSetId ? pzFindSet(p.lastSetId) : null;
+    var cont = $('#pz-quick-continue-sub');
+    if (cont) {
+      if (set) {
+        var last = (p.sets[set.id] && Number(p.sets[set.id].last)) || 0;
+        cont.textContent = set.name + ' · 第 ' + (Math.max(0, last) + 1) + ' 题';
+      } else cont.textContent = '从入门题开始';
+    }
+    var daily = pzDailyPick();
+    var dEl = $('#pz-quick-daily-sub');
+    if (dEl) {
+      var done = p.daily && p.daily[daily.date] && p.daily[daily.date].done;
+      dEl.textContent = done ? '今日已解 ✓ · 明天再来' : ('今日一题 · ' + (pzFindSet(daily.setId) ? pzFindSet(daily.setId).name : ''));
+    }
+    pzRefreshBookUI();
+  }
+  function pzHash(str) { var h = 2166136261; for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+  function pzDailyPick() {
+    var m = pzManifest(), date = pzTodayKey();
+    if (!m) return { date: date, setId: '', idx: 0 };
+    var pool = m.sets.filter(function (s) { return (s.category === 'basics' || s.category === 'vcf' || s.category === 'san') && s.count >= 30 && s.count <= 1100 && s.id !== 'vcf-batch-3003'; });
+    if (!pool.length) pool = m.sets;
+    var h = pzHash('qj-daily-' + date);
+    var set = pool[h % pool.length];
+    var idx = Math.floor(h / 131) % Math.max(1, set.count);
+    return { date: date, setId: set.id, idx: idx };
+  }
+  function pzQuickContinue() {
+    var p = pzLoadProgress(), set = p.lastSetId ? pzFindSet(p.lastSetId) : null;
+    if (set) pzStartSet(set.id, { idx: (p.sets[set.id] && p.sets[set.id].last) || 0, scroll: true });
+    else { var first = pzManifest().sets[0]; if (first) pzStartSet(first.id, { scroll: true }); }
+  }
+  function pzQuickDaily() {
+    var d = pzDailyPick();
+    if (d.setId) pzStartSet(d.setId, { idx: d.idx, scroll: true });
+  }
+  function pzQuickRandom() {
+    var m = pzManifest(); if (!m || !m.sets.length) return;
+    var set = m.sets[Math.floor(Math.random() * m.sets.length)];
+    pzRandomIntent = true;
+    pzStartSet(set.id, { random: true, scroll: true });
+  }
+  var pzRandomIntent = false;
+
+  function pzRenderLibrary() {
+    pzRenderCats();
+    pzRenderSetCards();
+    var lib = $('#pz-library'); if (lib) lib.classList.toggle('collapsed', puzzleLibCollapsed);
+    var tb = $('#pz-lib-toggle'); if (tb) tb.textContent = puzzleLibCollapsed ? '展开题集库 ▾' : '收起题集库 ▴';
+    pzQuickUpdate();
   }
 
-  function puzzleWin() {
-    puzzleSolved++;
-    puzzleClearWrongIfSolved();
-    $('#puzzle-result').className = 'puzzle-result ok';
-    $('#puzzle-result').textContent = '🎉 你连成五子，赢下引擎！本题解出，可点「下一题」继续。';
-    $('#puzzle-status').className = 'puzzle-status ok';
-    $('#puzzle-status').textContent = '✓ 赢下引擎 · 累计 ' + puzzleSolved + ' 题';
-    puzzleRender();
-  }
-
-  // 引擎作为对手：玩家落子后调用 Rapfi 求对手一选并直接落子。
+  /* ---------------- 引擎（仅三手胜 / VCT / 实战陪练 / 引擎提示按需启动） ---------------- */
+  function puzzleEnsureWorker() { return (typeof insightEnsureWorker === 'function') ? insightEnsureWorker() : null; }
+  function puzzleEngineBooted() { return typeof insightBooted !== 'undefined' && insightBooted; }
   function puzzleSendAi(token, aiColor, extra) {
-    return () => {
+    return function () {
       if (token !== puzzleToken) return;
-      const w = puzzleEnsureWorker();
-      if (!w) {
-        puzzleBusy = false; puzzlePending = null; puzzleHintToken = null;
-        $('#puzzle-status').textContent = '引擎不可用';
-        return;
-      }
-      const payload = {
-        cmd: 'ai', token: token, moves: puzzleState.moves.map(m => ({ x: m.x, y: m.y, color: m.color })),
-        // 题面按连珠禁手口径判胜负（见 puzzleLoadCurrent 的 st.rule = 'forbidden'），
-        // 引擎必须用同一口径：ruleId 4 = 禁手，否则黑方会被引擎给出三三/四四/长连，
-        // 只能靠下面的禁点重试兜底，白白多跑几轮甚至直接判负。
-        ruleId: 4, budgetMs: 1500, aiColor: aiColor, options: { threads: 2, hashMb: 128 }
+      var w = puzzleEnsureWorker();
+      if (!w) { puzzleBusy = false; puzzlePending = null; puzzleHintToken = null; var st = $('#puzzle-status'); if (st) st.textContent = '引擎不可用'; return; }
+      var payload = {
+        cmd: 'ai', token: token, moves: puzzleState.moves.map(function (m) { return { x: m.x, y: m.y, color: m.color }; }),
+        ruleId: puzzleItem && puzzleItem._rule === 'free' ? 0 : 4,
+        budgetMs: (extra && extra.hintOnly) ? 1600 : 1200,
+        aiColor: aiColor, options: { threads: 2, hashMb: 128 }
       };
-      if (extra) Object.keys(extra).forEach(k => { if (extra[k] !== undefined) payload[k] = extra[k]; });
+      if (extra) Object.keys(extra).forEach(function (k) { if (extra[k] !== undefined) payload[k] = extra[k]; });
       puzzleDiagLog.push((payload.purpose || 'ai') + '#SEND t=' + token + ' color=' + aiColor);
-      if (puzzleDiagLog.length > 12) puzzleDiagLog.shift();
+      if (puzzleDiagLog.length > 16) puzzleDiagLog.shift();
       w.postMessage(payload);
     };
   }
   function puzzleWhenEngineReady(send) {
-    // 关键：解题页必须自己把 worker 拉起来。以前只等 insightBooted，
-    // 用户直接进解题页时 worker 从未创建，于是无限等待、CPU 完全不动。
     if (!puzzleEngineBooted()) {
       puzzleEnsureWorker();
-      $('#puzzle-status').textContent = '引擎首次加载中（Rapfi 0.44.1，需下载约 40MB 权重），就绪后自动应手…';
-    } else {
-      send();
-      return;
-    }
-    const wait = () => {
+      var st = $('#puzzle-status');
+      if (st) { st.className = 'puzzle-status'; st.textContent = '引擎陪练首次加载中（Rapfi 权重约 40MB，加载一次后会缓存）…'; }
+    } else { send(); return; }
+    var wait = function () {
       if (puzzleEngineBooted()) { send(); return; }
       if (typeof insightBootFailed !== 'undefined' && insightBootFailed) {
         puzzlePending = null; puzzleHintToken = null; puzzleBusy = false;
-        $('#puzzle-status').textContent = '引擎加载失败，请检查网络后点「重做本题」';
+        var s2 = $('#puzzle-status'); if (s2) { s2.className = 'puzzle-status bad'; s2.textContent = '引擎加载失败，可先做 VCF / 选点题，或检查网络后点「重做」重试'; }
         return;
       }
       setTimeout(wait, 200);
     };
     setTimeout(wait, 200);
   }
-  function puzzleEngineRespond(banned) {
-    if (!puzzleState || puzzleState.status === 'finished') return;
+  function pzEngineRespond() {
+    if (!puzzleState || puzzleState.status === 'finished' || puzzleDone) return;
     puzzleBusy = true; puzzleToken++;
-    const token = puzzleToken, foe = G.other(puzzleMyColor);
-    const list = Array.isArray(banned) ? banned.slice() : [];
-    puzzlePending = { kind: 'opponent', token: token, banned: list };
-    $('#puzzle-status').className = 'puzzle-status';
-    $('#puzzle-status').textContent = '引擎（执' + (foe === B ? '黑' : '白') + '）正在应手…';
-    puzzleWhenEngineReady(puzzleSendAi(token, foe, { purpose: 'puzzle-opponent', banned: list }));
+    var token = puzzleToken, foe = pzOther(puzzleMyColor);
+    puzzlePending = { kind: 'opponent', token: token, banned: [] };
+    var st = $('#puzzle-status');
+    if (st) { st.className = 'puzzle-status'; st.textContent = '引擎（执' + pzColorName(foe) + '）正在应手…'; }
+    puzzleWhenEngineReady(puzzleSendAi(token, foe, { purpose: 'puzzle-opponent', banned: [] }));
   }
-  let puzzlePending = null;
-
-  function puzzleHandleEngineDone(msg) {
+  function pzHandleEngineDone(msg) {
     if (!puzzlePending || msg.token !== puzzlePending.token) return;
-    const req = puzzlePending; puzzlePending = null; puzzleBusy = false;
-    const m = msg.move, foe = G.other(puzzleMyColor), E = (G.E !== undefined ? G.E : 0);
-    if (!m || !Number.isInteger(m.x) || !Number.isInteger(m.y) || m.x < 0 || m.y < 0 || m.x >= N || m.y >= N) {
-      puzzleFail('引擎未给出可用应手，请点「重做本题」再试');
-      return;
-    }
-    if (puzzleAt(m.x, m.y) !== E || puzzleIllegalFor(m.x, m.y, foe)) {
-      if (req.banned.length < 3) { puzzleEngineRespond(req.banned.concat([{ x: m.x, y: m.y }])); return; }
-      puzzleFail('引擎连续给出非法应手，请换一题再试');
-      return;
-    }
-    puzzlePlace(m.x, m.y, foe);
-    if (puzzleState.status === 'finished') {
-      if (puzzleState.winner === foe) {
-        puzzleFail('引擎（执' + (foe === B ? '黑' : '白') + '）连成五子，本题失败，已收入错题本', true);
-      } else {
-        puzzleFail('棋盘下满仍未分胜负，本题失败，已收入错题本', true);
+    var req = puzzlePending; puzzlePending = null; puzzleBusy = false;
+    var m = msg.move, foe = pzOther(puzzleMyColor);
+    if (!m || !Number.isInteger(m.x) || !Number.isInteger(m.y) || m.x < 0 || m.y < 0 || m.x >= N || m.y >= N) { pzFatalFail('引擎未给出可用应手，请点「重做」再试', false); return; }
+    if (pzAt(m.x, m.y) !== 0 || pzForbiddenAt(puzzleState.board, m.x, m.y, foe)) {
+      if (req.banned.length < 3) {
+        var list = req.banned.concat([{ x: m.x, y: m.y }]); puzzleBusy = true; puzzleToken++;
+        var token = puzzleToken; puzzlePending = { kind: 'opponent', token: token, banned: list };
+        puzzleWhenEngineReady(puzzleSendAi(token, foe, { purpose: 'puzzle-opponent', banned: list }));
+        return;
       }
-      puzzleRender();
-      return;
+      pzFatalFail('引擎连续给出非法应手，请换一题再试', false); return;
     }
-    renderPuzzleResult(true, '引擎应手 ' + G.coord(m.x, m.y) + '，轮到你继续进攻');
-    puzzleRender();
-  }
-
-  // 复用洞察页引擎 worker（boot/ai 命令），不另开实例。
-  function puzzleEnsureWorker() {
-    if (typeof insightEnsureWorker === 'function') return insightEnsureWorker();
-    return null;
-  }
-  function puzzleEngineBooted() {
-    return typeof insightBooted !== 'undefined' && insightBooted;
-  }
-
-  function puzzleHint() {
-    if (!puzzleItems.length || !puzzleState) { toast('请先选择题集'); return; }
-    if (puzzleBusy) { toast('引擎正在应手或计算提示'); return; }
-    puzzleBusy = true; puzzleToken++; puzzlePending = null;
-    const token = puzzleToken;
-    $('#puzzle-answer-line').textContent = '引擎正在计算提示…';
-    puzzleWhenEngineReady(puzzleSendAi(token, puzzleMyColor, { purpose: 'puzzle-hint', hintOnly: true }));
-    puzzleHintToken = token;
-  }
-  let puzzleHintToken = null;
-
-  function puzzleRetry() { if (puzzleItems.length) puzzleLoadCurrent(); else toast('请先选择题集'); }
-  function puzzleNext() {
-    if (!puzzleItems.length) { toast('请先选择题集'); return; }
-    puzzleIdx = (puzzleIdx + 1) % puzzleItems.length;
-    puzzleLoadCurrent();
-  }
-
-  // 玩家落子：本地立即生效，未连五就交给引擎应对；不再是「点一步判一步一选」。
-  function puzzleBoardClick(x, y) {
-    if (!puzzleItems.length || !puzzleState) { toast('请先选择题集'); return; }
-    if (puzzleBusy) { toast('引擎正在应手，请稍候'); return; }
-    if (puzzleState.status === 'finished') { toast('本题已结束，请点「重做本题」或「下一题」'); return; }
-    const E = (G.E !== undefined ? G.E : 0);
-    if (puzzleAt(x, y) !== E) return;
-    const bad = puzzleIllegalFor(x, y, puzzleMyColor);
-    if (bad) { puzzleFail('这里对你是' + bad + '，请换一个落点'); return; }
-    puzzlePlace(x, y, puzzleMyColor);
+    pzPlace(m.x, m.y, foe);
     if (puzzleState.status === 'finished') {
-      if (puzzleState.winner === puzzleMyColor) puzzleWin();
-      else puzzleFail('棋盘下满仍未连五，本题失败，已收入错题本', true);
-      puzzleRender();
-      return;
+      if (puzzleState.winner === foe) pzFatalFail('引擎（执' + pzColorName(foe) + '）连成五子，本题失败，已收入错题本', true);
+      else pzFatalFail('棋盘下满仍未分胜负，本题失败，已收入错题本', true);
+      pzRender(); return;
     }
-    renderPuzzleResult(true, '已落 ' + G.coord(x, y) + '，引擎正在应手…');
-    puzzleRender(); // 立即显示玩家这一手，不等引擎应手回包
-    puzzleEngineRespond();
+    var st = $('#puzzle-status'); if (st) { st.className = 'puzzle-status'; st.textContent = '引擎应手 ' + pzCoord(m.x, m.y) + ' · 轮到你继续进攻'; }
+    var rs = $('#puzzle-result'); if (rs) { rs.className = 'puzzle-result'; rs.textContent = '第 ' + (puzzlePlayerMoves + 1) + ' 手 · 引擎已应手，继续思考'; }
+    pzRender();
   }
-
-  // 绑定棋盘点击（与对局棋盘同款坐标换算）。
-  function puzzleBindBoard() {
-    const canvas = $('#puzzle-board'); if (!canvas || canvas._pzBound) return;
-    canvas._pzBound = true;
-    const locate = e => {
-      const rect = canvas.getBoundingClientRect(), S = Math.min(rect.width, rect.height), pad = S * .055, cell = (S - pad * 2) / (N - 1);
-      const cx = e.clientX - rect.left, cy = e.clientY - rect.top;
-      const x = Math.round((cx - pad) / cell), y = Math.round((cy - pad) / cell);
-      return x >= 0 && y >= 0 && x < N && y < N && Math.abs(cx - (pad + x * cell)) < cell * .62 && Math.abs(cy - (pad + y * cell)) < cell * .62 ? { x, y } : null;
-    };
-    canvas.addEventListener('click', e => { const p = locate(e); if (p) puzzleBoardClick(p.x, p.y); });
+  function pzHintEngine(mode) {
+    if (puzzleBusy) { toast('引擎正在思考，请稍候'); return; }
+    puzzleBusy = true; puzzleToken++; puzzlePending = null;
+    puzzleHintMode = mode || 'hint';
+    var token = puzzleToken; puzzleHintToken = token;
+    var al = $('#puzzle-answer-line'); if (al) al.textContent = (puzzleHintMode === 'reveal' ? '正在计算参考解答…' : '引擎正在计算提示…');
+    puzzleWhenEngineReady(puzzleSendAi(token, puzzleMyColor, { purpose: 'puzzle-hint', hintOnly: true }));
   }
-
-  // 引擎回包钩子：在现有 worker 消息处理里分流解题提示与对手应手。
   function puzzleOnWorkerMessage(d) {
     if (!d) return;
     if (d.evt && /^ai-/.test(d.evt)) {
-      puzzleDiagLog.push(d.evt + '#RECV t=' + d.token +
-        (d.move ? (' mv=' + d.move.x + ',' + d.move.y) : '') +
-        (d.message ? (' msg=' + String(d.message).slice(0, 24)) : ''));
-      if (puzzleDiagLog.length > 12) puzzleDiagLog.shift();
+      puzzleDiagLog.push(d.evt + '#RECV t=' + d.token + (d.move ? (' mv=' + d.move.x + ',' + d.move.y) : ''));
+      if (puzzleDiagLog.length > 16) puzzleDiagLog.shift();
     }
     if (d.evt === 'ai-done') {
       if (puzzleHintToken === d.token) {
         puzzleHintToken = null; puzzleBusy = false;
-        if (d.move) $('#puzzle-answer-line').textContent = '提示：引擎一选 ' + G.coord(d.move.x, d.move.y);
-        else $('#puzzle-answer-line').textContent = '引擎未给出可用落点';
-      } else if (puzzlePending && puzzlePending.token === d.token) {
-        puzzleHandleEngineDone(d);
-      }
+        if (d.move) {
+          puzzleHintPoint = { x: d.move.x, y: d.move.y };
+          var revealMode = puzzleHintMode === 'reveal';
+          var st = $('#puzzle-status'); if (st) { st.className = 'puzzle-status'; st.textContent = (revealMode ? '已显示解答 · 参考一选 ' : '提示：引擎一选 ') + pzCoord(d.move.x, d.move.y); }
+          var al = $('#puzzle-answer-line'); if (al) al.textContent = revealMode ? ('参考一选 ' + pzCoord(d.move.x, d.move.y) + '（引擎给出，建议点「重做」自己算一遍）') : ('引擎提示 ' + pzCoord(d.move.x, d.move.y) + '（仅标出位置，仍需自己算完后续）');
+          var rs = $('#puzzle-result'); if (rs && revealMode) { rs.className = 'puzzle-result'; rs.textContent = '已显示参考解答，可点「重做」自己再走一遍。'; }
+          pzRender();
+        } else { var al2 = $('#puzzle-answer-line'); if (al2) al2.textContent = '引擎未给出可用落点'; }
+      } else if (puzzlePending && puzzlePending.token === d.token) pzHandleEngineDone(d);
     } else if (d.evt === 'ai-fail') {
-      if (puzzleHintToken === d.token) { puzzleHintToken = null; puzzleBusy = false; $('#puzzle-answer-line').textContent = '引擎提示失败：' + (d.message || '未知'); }
-      else if (puzzlePending && puzzlePending.token === d.token) { puzzlePending = null; puzzleBusy = false; puzzleFail('引擎应手失败：' + (d.message || '未知')); }
+      if (puzzleHintToken === d.token) { puzzleHintToken = null; puzzleBusy = false; var al = $('#puzzle-answer-line'); if (al) al.textContent = '引擎提示失败：' + (d.message || '未知'); }
+      else if (puzzlePending && puzzlePending.token === d.token) { puzzlePending = null; puzzleBusy = false; pzFatalFail('引擎应手失败：' + (d.message || '未知'), false); }
     }
   }
 
+  /* ---------------- VCF 规则与求解 ---------------- */
+  function pzNearEmpty(board) {
+    var mark = new Uint8Array(N * N), out = [];
+    for (var y = 0; y < N; y++) for (var x = 0; x < N; x++) {
+      if (!board[y * N + x]) continue;
+      for (var dy = -2; dy <= 2; dy++) for (var dx = -2; dx <= 2; dx++) {
+        if (!dx && !dy) continue;
+        var nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+        var k = ny * N + nx;
+        if (board[k] === 0 && !mark[k]) { mark[k] = 1; out.push({ x: nx, y: ny }); }
+      }
+    }
+    return out;
+  }
+  function pzWinCells(board, color) {
+    var out = [], cells = pzNearEmpty(board), rule = pzWinRule();
+    for (var i = 0; i < cells.length; i++) {
+      var c = cells[i], idx = c.y * N + c.x;
+      if (pzForbiddenAt(board, c.x, c.y, color)) continue;
+      board[idx] = color;
+      var wr = null;
+      try { wr = G.winResult(board, c.x, c.y, rule); } catch (e) {}
+      board[idx] = 0;
+      if (wr && wr.color === color) out.push(c);
+    }
+    return out;
+  }
+  function pzWinCellsNear(board, color, cx, cy, rad) {
+    var out = [], rule = pzWinRule(), r = rad || 4;
+    for (var dy = -r; dy <= r; dy++) for (var dx = -r; dx <= r; dx++) {
+      if (!dx && !dy) continue;
+      var nx = cx + dx, ny = cy + dy;
+      if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+      var idx = ny * N + nx;
+      if (board[idx] !== 0) continue;
+      if (pzForbiddenAt(board, nx, ny, color)) continue;
+      board[idx] = color;
+      var wr = null; try { wr = G.winResult(board, nx, ny, rule); } catch (e) {}
+      board[idx] = 0;
+      if (wr && wr.color === color) out.push({ x: nx, y: ny });
+    }
+    return out;
+  }
+  function pzVcfSearch(board, atk, def, depth, state) {
+    if (Date.now() > state.deadline || state.nodes++ > state.maxNodes) return null;
+    var atkWins = pzWinCells(board, atk);
+    if (atkWins.length) return atkWins[0];
+    var oppWins = pzWinCells(board, def);
+    if (oppWins.length > 1) return null;
+    var cells = oppWins.length === 1 ? oppWins : pzNearEmpty(board);
+    for (var i = 0; i < cells.length; i++) {
+      if ((i & 7) === 0 && (Date.now() > state.deadline || state.nodes++ > state.maxNodes)) return null;
+      var c = cells[i], ci = c.y * N + c.x;
+      if (board[ci] !== 0) continue;
+      if (pzForbiddenAt(board, c.x, c.y, atk)) continue;
+      board[ci] = atk;
+      var wr = null; try { wr = G.winResult(board, c.x, c.y, pzWinRule()); } catch (e) {}
+      var madeFive = !!(wr && wr.color === atk);
+      if (madeFive) { board[ci] = 0; return c; }
+      var wins = pzWinCellsNear(board, atk, c.x, c.y, 4);
+      if (!wins.length) { board[ci] = 0; continue; }
+      if (depth >= 2 && wins.length >= 2) { board[ci] = 0; return c; }
+      if (depth <= 1 || wins.length !== 1) { board[ci] = 0; continue; }
+      var dcell = wins[0], di = dcell.y * N + dcell.x;
+      if (pzForbiddenAt(board, dcell.x, dcell.y, def)) { board[ci] = 0; if (depth >= 2) return c; else continue; }
+      board[di] = def;
+      var dwr = null; try { dwr = G.winResult(board, dcell.x, dcell.y, pzWinRule()); } catch (e2) {}
+      var defFive = !!(dwr && dwr.color === def);
+      var sub = defFive ? null : pzVcfSearch(board, atk, def, depth - 1, state);
+      board[di] = 0; board[ci] = 0;
+      if (sub) return c;
+    }
+    return null;
+  }
+  function pzVcfHint(allowEngineFallback) {
+    if (!puzzleState) return null;
+    var atk = puzzleMyColor, def = pzOther(atk);
+    // 1) 正解手顺下一手优先（本地批量题库 l 为攻方手顺；vcf-material 为带颜色的完整攻防线）
+    var atkLine = puzzleItem._atkLine || [];
+    var exp = puzzleLineCursor >= 0 ? atkLine[puzzleLineCursor] : null;
+    if (exp && exp.c === atk && pzAt(exp.x, exp.y) === 0 && !pzForbiddenAt(puzzleState.board, exp.x, exp.y, atk)) return { x: exp.x, y: exp.y };
+    // 2) 本地 VCF 搜索
+    var state = { deadline: Date.now() + 750, maxNodes: 30000, nodes: 0 };
+    var mv = null;
+    try { mv = pzVcfSearch(puzzleState.board.slice(), atk, def, 12, state); } catch (e) { mv = null; }
+    if (mv) return mv;
+    if (allowEngineFallback) pzHintEngine();
+    return null;
+  }
 
+  /* ---------------- 判题 / 结算 ---------------- */
+  function pzFlashBad(x, y) {
+    puzzleBadPoint = { x: x, y: y };
+    pzRender();
+    setTimeout(function () { if (puzzleBadPoint && puzzleBadPoint.x === x && puzzleBadPoint.y === y) { puzzleBadPoint = null; pzRender(); } }, 900);
+  }
+  function pzWrongAttempt(msg, x, y) {
+    puzzleAttempts++;
+    var rs = $('#puzzle-result'), st = $('#puzzle-status');
+    if (rs) { rs.className = 'puzzle-result bad'; rs.textContent = msg; }
+    if (st) { st.className = 'puzzle-status bad'; st.textContent = '❌ ' + msg; }
+    if (puzzleItem && x !== undefined) pzFlashBad(x, y);
+    else pzRender();
+  }
+  function pzAddWrongOnce() {
+    if (!puzzleItem) return;
+    var key = puzzleItem._key;
+    var book = pzBookLoad('wrong');
+    if (!book[key] || !puzzleItem._wrongAdded) { pzBookAdd('wrong'); puzzleItem._wrongAdded = true; }
+  }
+  function pzMarkSolved() {
+    if (!puzzleItem) return;
+    puzzleSolvedThis = true;
+    var it = puzzleItem, p = pzLoadProgress();
+    var setId = it._setId || (puzzleSet && puzzleSet.id) || '';
+    if (!/^book-/.test(setId)) {
+      if (!p.sets[setId]) p.sets[setId] = { solved: {}, last: puzzleIdx };
+      if (!p.sets[setId].solved) p.sets[setId].solved = {};
+      var sk = 'i' + (it._idx !== undefined ? it._idx : puzzleIdx);
+      if (!p.sets[setId].solved[sk]) {
+        p.sets[setId].solved[sk] = Date.now();
+        p.total = (p.total || 0) + 1;
+        var today = pzTodayKey(), yest = pzDateOffset(today, -1);
+        if (p.lastDate === today) { if (!p.streak) p.streak = 1; }
+        else if (p.lastDate === yest) p.streak = (p.streak || 0) + 1;
+        else p.streak = 1;
+        p.lastDate = today;
+      }
+      p.sets[setId].last = puzzleIdx;
+      p.lastSetId = setId;
+      var dp = pzDailyPick();
+      if (dp.setId === setId && dp.idx === (it._idx !== undefined ? it._idx : puzzleIdx)) {
+        p.daily[dp.date] = { done: true, setId: dp.setId, idx: dp.idx, ts: Date.now() };
+      }
+      pzSaveProgress(p);
+    }
+    pzBookRemove('wrong', it._key);
+    pzRefreshBookUI();
+    pzRenderSetCards();
+    pzQuickUpdate();
+  }
+  function pzSolveSuccess(msg) {
+    puzzleDone = true; puzzleBusy = false; puzzlePending = null; puzzleHintToken = null;
+    var stEl = $('#puzzle-status'), rs = $('#puzzle-result'), al = $('#puzzle-answer-line');
+    if (puzzleElapsed <= 0) puzzleElapsed = Math.max(0, Math.floor((Date.now() - puzzleStartAt) / 1000));
+    pzStopTimer(); pzUpdateTimerText();
+    pzMarkSolved();
+    if (stEl) { stEl.className = 'puzzle-status ok'; stEl.textContent = '✓ ' + (msg || '回答正确，本题解出！'); }
+    if (rs) { rs.className = 'puzzle-result ok'; rs.textContent = '🎉 ' + (msg || '回答正确，本题解出！') + ' 用时 ' + puzzleElapsed + ' 秒，点「下一题」继续。'; }
+    if (al) {
+      if (puzzleItem && puzzleItem._line && puzzleItem._line.length) {
+        al.textContent = '参考正解线：' + puzzleItem._line.map(function (m) { return pzCoord(m.x, m.y); }).join(' → ');
+      } else if (puzzleItem && puzzleItem._type === 'point') {
+        al.textContent = '正确要点：' + (puzzleItem._options || []).map(function (p) { return pzCoord(p[0], p[1]); }).join('、');
+      }
+    }
+    pzUpdateBookButton();
+    pzRender();
+  }
+  function pzFatalFail(msg, addWrong) {
+    puzzleDone = true; puzzleBusy = false; puzzlePending = null; puzzleHintToken = null;
+    if (puzzleElapsed <= 0) puzzleElapsed = Math.max(0, Math.floor((Date.now() - puzzleStartAt) / 1000));
+    pzStopTimer(); pzUpdateTimerText();
+    if (addWrong) pzAddWrongOnce();
+    var stEl = $('#puzzle-status'), rs = $('#puzzle-result');
+    if (stEl) { stEl.className = 'puzzle-status bad'; stEl.textContent = '❌ ' + msg; }
+    if (rs) { rs.className = 'puzzle-result bad'; rs.textContent = msg; }
+    var al = $('#puzzle-answer-line');
+    if (al && puzzleItem && puzzleItem._line && puzzleItem._line.length) al.textContent = '参考正解线：' + puzzleItem._line.map(function (m) { return pzCoord(m.x, m.y); }).join(' → ');
+    pzRender();
+  }
+  function pzRevealAnswer() {
+    if (!puzzleItem || !puzzleState) return;
+    pzStopTimer();
+    if (!puzzleDone) {
+      puzzleDone = true; puzzleBusy = false; puzzlePending = null; puzzleHintToken = null; puzzleToken++;
+    }
+    var stEl = $('#puzzle-status'), rs = $('#puzzle-result'), al = $('#puzzle-answer-line');
+    if (puzzleItem._type === 'point') {
+      puzzleReveal = { correct: puzzleItem._options.map(function (p) { return { x: p[0], y: p[1] }; }), picked: puzzleSelected.slice() };
+      if (rs) { rs.className = 'puzzle-result'; rs.textContent = '已显示答案：绿色圈为正确要点，红叉为多选/错选。'; }
+      if (stEl) { stEl.className = 'puzzle-status'; stEl.textContent = '已显示解答 · 点「重做」再试一次'; }
+      if (al) al.textContent = '正确要点：' + (puzzleItem._options || []).map(function (p) { return pzCoord(p[0], p[1]); }).join('、');
+      pzRender(); return;
+    }
+    if (puzzleItem._type === 'vcf') {
+      var line = puzzleItem._line && puzzleItem._line.length ? puzzleItem._line.map(function (m) { return pzCoord(m.x, m.y); }).join(' → ') : '';
+      if (line) {
+        if (stEl) { stEl.className = 'puzzle-status'; stEl.textContent = '已显示正解线 · 点「重做」自己再走一遍'; }
+        if (rs) { rs.className = 'puzzle-result'; rs.textContent = '参考正解线已显示在下方；建议点「重做」跟着摆一遍。'; }
+        if (al) al.textContent = '正解线：' + line;
+        pzRender(); return;
+      }
+    }
+    // 引擎题型 / 无解线 VCF：请求引擎一选并直接标出
+    if (stEl) { stEl.className = 'puzzle-status'; stEl.textContent = '正在请求引擎给出参考一选…'; }
+    if (puzzleItem._type === 'vcf') {
+      var mv = pzVcfHint(false);
+      if (mv) {
+        puzzleHintPoint = mv;
+        if (stEl) { stEl.className = 'puzzle-status'; stEl.textContent = '已显示解答 · 参考首手 ' + pzCoord(mv.x, mv.y); }
+        if (al) al.textContent = '参考首手：' + pzCoord(mv.x, mv.y) + '（VCF 连续冲四）';
+        if (rs) { rs.className = 'puzzle-result'; rs.textContent = '已标出参考首手，仍可点「重做」自己完成整条 VCF。'; }
+        pzRender(); return;
+      }
+    }
+    pzHintEngine('reveal');
+    if (rs) { rs.className = 'puzzle-result'; rs.textContent = '已请求引擎参考一选，稍后标在棋盘上。'; }
+  }
+
+  function pzIsDone() { return puzzleDone || !!puzzleSolvedThis; }
+
+  /* ---------------- 玩家落子：选点题 ---------------- */
+  function pzPointToggle(x, y) {
+    if (pzIsDone()) { toast('本题已结束，点「重做」或「下一题」'); return; }
+    if (pzAt(x, y) !== 0) { toast('这里已有棋子，请选择空点'); return; }
+    if (puzzleReveal) { puzzleReveal = null; }
+    var idx = puzzleSelected.findIndex(function (p) { return p.x === x && p.y === y; });
+    if (puzzleItem._modeCode === 193) {
+      // 选择题：只能点带标签的选项（若 labels 存在）
+      if ((puzzleItem._labels || []).length && !puzzleItem._labels.some(function (l) { return l.x === x && l.y === y; })) {
+        toast('请点击棋盘上标有选项的点'); return;
+      }
+      puzzleSelected = [{ x: x, y: y }];
+      pzRender();
+      pzSubmitPoints();
+      return;
+    }
+    if (idx >= 0) puzzleSelected.splice(idx, 1); else puzzleSelected.push({ x: x, y: y });
+    var st = $('#puzzle-status');
+    if (st) { st.className = 'puzzle-status'; st.textContent = '已选 ' + puzzleSelected.length + ' 个点 · 选完后点「提交答案」'; }
+    pzRender();
+  }
+  function pzSamePoints(a, b) {
+    if (a.length !== b.length) return false;
+    var m = {}; a.forEach(function (p) { m[p.x + ',' + p.y] = 1; });
+    return b.every(function (p) { return !!m[p.x + ',' + p.y]; });
+  }
+  function pzSubmitPoints() {
+    if (!puzzleItem || puzzleItem._type !== 'point') return;
+    if (pzIsDone()) { toast('本题已判定'); return; }
+    if (!puzzleSelected.length) { toast('请先在棋盘上选点'); return; }
+    var correct = puzzleItem._options.map(function (p) { return { x: p[0], y: p[1] }; });
+    if (pzSamePoints(puzzleSelected, correct)) {
+      puzzleReveal = { correct: correct, picked: puzzleSelected.slice() };
+      pzSolveSuccess('回答正确！');
+      return;
+    }
+    var picked = puzzleSelected.slice();
+    var wrongPicked = picked.filter(function (p) { return !correct.some(function (q) { return q.x === p.x && q.y === p.y; }); });
+    var missing = correct.filter(function (p) { return !picked.some(function (q) { return q.x === p.x && q.y === p.y; }); });
+    pzAddWrongOnce();
+    puzzleAttempts++;
+    if (puzzleAttempts >= 2) {
+      puzzleReveal = { correct: correct, picked: picked };
+      puzzleDone = true; puzzleBusy = false; pzStopTimer();
+      var st = $('#puzzle-status'), rs = $('#puzzle-result'), al = $('#puzzle-answer-line');
+      if (st) { st.className = 'puzzle-status bad'; st.textContent = '❌ 仍未选全：漏选 ' + missing.length + ' 个，错选 ' + wrongPicked.length + ' 个'; }
+      if (rs) { rs.className = 'puzzle-result bad'; rs.textContent = '两次提交未全对，已显示答案：绿色为应选点，红叉为错选点；点「重做」再练一次。'; }
+      if (al) al.textContent = '正确要点：' + correct.map(function (p) { return pzCoord(p.x, p.y); }).join('、');
+      pzRender(); return;
+    }
+    // 第一次错：只标红错选点，提示漏选数量，允许修改再交
+    puzzleReveal = { correct: [], picked: wrongPicked };
+    var st2 = $('#puzzle-status'), rs2 = $('#puzzle-result');
+    if (st2) { st2.className = 'puzzle-status bad'; st2.textContent = '❌ 选点不对：错选 ' + wrongPicked.length + ' 个' + (missing.length ? '，还漏了 ' + missing.length + ' 个' : '') + '（已收入错题本，可继续调整）'; }
+    if (rs2) { rs2.className = 'puzzle-result bad'; rs2.textContent = '红叉为多选/错选的点，已保留你的选择；去掉错点或补选后再提交一次。'; }
+    var al2 = $('#puzzle-answer-line'); if (al2) al2.textContent = '最多可提交两次；第二次仍错会自动显示答案。';
+    pzRender();
+  }
+
+  /* ---------------- 玩家落子：VCF ---------------- */
+  function pzVcfPlayerMove(x, y) {
+    if (pzIsDone()) { toast('本题已结束，点「重做」或「下一题」'); return; }
+    if (puzzleBusy) { toast('请稍候'); return; }
+    if (pzAt(x, y) !== 0) return;
+    var atk = puzzleMyColor, def = pzOther(atk);
+    if (pzForbiddenAt(puzzleState.board, x, y, atk)) { pzWrongAttempt('禁手点不能落子，换一个位置', x, y); return; }
+    pzTakeSnapshot();
+    var board = puzzleState.board.slice();
+    var oppWinsBefore = pzWinCells(board, def);
+    // 立即成五永远优先
+    board[y * N + x] = atk;
+    var madeFive = !!pzCheckWinAt(board, x, y, atk);
+    board[y * N + x] = 0;
+    if (oppWinsBefore.length) {
+      if (oppWinsBefore.length > 1) { puzzleUndoStack.pop(); pzWrongAttempt('守方有双成五点，必须直接成五；这题当前不能这样走', x, y); return; }
+      var must = oppWinsBefore[0];
+      if (!madeFive && (must.x !== x || must.y !== y)) {
+        puzzleUndoStack.pop();
+        pzWrongAttempt('守方下一手就能成五！这手必须带四并挡住 ' + pzCoord(must.x, must.y), x, y); return;
+      }
+    }
+    if (!madeFive) {
+      board[y * N + x] = atk;
+      var myWins = pzWinCells(board, atk);
+      board[y * N + x] = 0;
+      if (!myWins.length) {
+        puzzleUndoStack.pop();
+        pzWrongAttempt('这手没有形成冲四或活四，不符合 VCF「连续冲四」规则（已撤回）', x, y);
+        pzAddWrongOnce();
+        var st0 = $('#puzzle-status'), rs0 = $('#puzzle-result');
+        if (st0) { st0.className = 'puzzle-status bad'; st0.textContent = '❌ 这手没有制造冲四，VCF 要求每一手都带四（已自动撤回，可再试）'; }
+        if (rs0) { rs0.className = 'puzzle-result bad'; rs0.textContent = '提示：找能形成“四”的点——落子后存在一手成五点（活四/冲四）；已记入错题本。'; }
+        return;
+      }
+    }
+    // 正式落子
+    pzPlace(x, y, atk);
+    puzzlePlayerMoves++;
+    if (madeFive || (puzzleState.status === 'finished' && puzzleState.winner === atk)) {
+      puzzleSelected = []; pzSolveSuccess('连续冲四成功，五连取胜！');
+      return;
+    }
+    board = puzzleState.board;
+    var winsAfter = pzWinCells(board, atk);
+    if (!winsAfter.length) { pzSolveSuccess('形成不可防守的杀棋，胜局已定！'); return; }
+    if (winsAfter.length >= 2) { pzSolveSuccess('形成活四 / 双四，守方无法全防，胜局已定！'); return; }
+    // 正解线防守优先（仅当玩家落在正解攻方手顺上）
+    var defReply = null;
+    var atkLine = puzzleItem._atkLine || [];
+    var expAtk = puzzleLineCursor >= 0 ? atkLine[puzzleLineCursor] : null;
+    if (expAtk && expAtk.x === x && expAtk.y === y) {
+      if (puzzleItem._lineFull && puzzleItem._atkFullIndex && puzzleItem._atkFullIndex[puzzleLineCursor] !== undefined) {
+        var expDef = puzzleItem._line[puzzleItem._atkFullIndex[puzzleLineCursor] + 1];
+        if (expDef && expDef.c === def && winsAfter.some(function (p) { return p.x === expDef.x && p.y === expDef.y; })) defReply = { x: expDef.x, y: expDef.y };
+      }
+      puzzleLineCursor++;
+    } else {
+      puzzleLineCursor = -1;
+    }
+    if (!defReply) defReply = winsAfter[0] || null;
+    if (!defReply) {
+      // 没有任何防守点：胜局已定
+      pzSolveSuccess('形成不可防守的四，胜局已定！');
+      return;
+    }
+    // 守方应手
+    var defForbidden = pzForbiddenAt(puzzleState.board, defReply.x, defReply.y, def);
+    if (defForbidden) {
+      pzSolveSuccess('守方无法阻挡，形成绝杀！');
+      return;
+    }
+    pzPlace(defReply.x, defReply.y, def);
+    if (puzzleState.status === 'finished') {
+      if (puzzleState.winner === def) { pzFatalFail('守方应手反成五，本题失败，已收入错题本', true); pzRender(); return; }
+    }
+    var st = $('#puzzle-status'), rs = $('#puzzle-result');
+    if (st) {
+      st.className = 'puzzle-status';
+      st.textContent = '你冲四 ' + pzCoord(x, y) + ' → 守方 ' + (winsAfter.length > 1 ? '无法全防，挡 ' : '唯一防 ') + pzCoord(defReply.x, defReply.y) + ' · 继续冲四';
+    }
+    if (rs) {
+      rs.className = 'puzzle-result';
+      rs.textContent = winsAfter.length > 1 ? '好手！形成活四/双四，守方只能挡一处；下一手在另一处成五即可。' : ('已形成冲四，守方被逼挡 ' + pzCoord(defReply.x, defReply.y) + '；轮到你继续算下一手冲四。');
+    }
+    pzRender();
+  }
+
+  /* ---------------- 玩家落子：引擎陪练题型 ---------------- */
+  function pzEnginePlayerMove(x, y) {
+    if (pzIsDone()) { toast('本题已结束，点「重做」或「下一题」'); return; }
+    if (puzzleBusy) { toast('引擎正在思考，请稍候'); return; }
+    if (pzAt(x, y) !== 0) return;
+    var bad = pzForbiddenAt(puzzleState.board, x, y, puzzleMyColor);
+    if (bad) { pzWrongAttempt('这里对你是' + bad + '，请换一个落点', x, y); return; }
+    pzTakeSnapshot();
+    pzPlace(x, y, puzzleMyColor);
+    puzzlePlayerMoves++;
+    if (puzzleState.status === 'finished') {
+      if (puzzleState.winner === puzzleMyColor) pzSolveSuccess('五连取胜，本题解出！');
+      else { pzFatalFail('棋盘下满仍未连五，本题失败，已收入错题本', true); pzRender(); }
+      return;
+    }
+    var st = $('#puzzle-status'), rs = $('#puzzle-result');
+    if (st) { st.className = 'puzzle-status'; st.textContent = '已落 ' + pzCoord(x, y) + ' · 引擎思考中…'; }
+    if (rs) { rs.className = 'puzzle-result'; rs.textContent = '第 ' + puzzlePlayerMoves + ' 手已下，等待引擎应手（首次需加载引擎权重）。'; }
+    pzRender();
+    pzEngineRespond();
+  }
+
+  /* ---------------- 提示 ---------------- */
+  function pzHint() {
+    if (!puzzleItem) { toast('请先选择题集'); return; }
+    if (pzIsDone()) { toast('本题已结束，点「重做」或「下一题」'); return; }
+    if (puzzleItem._type === 'point') {
+      var correct = puzzleItem._options.map(function (p) { return { x: p[0], y: p[1] }; });
+      var missing = correct.find(function (p) { return !puzzleSelected.some(function (q) { return q.x === p.x && q.y === p.y; }); }) || correct[0];
+      if (!missing) return;
+      puzzleHintPoint = { x: missing.x, y: missing.y };
+      var st = $('#puzzle-status'); if (st) { st.className = 'puzzle-status'; st.textContent = '提示：' + pzCoord(missing.x, missing.y) + ' 是正确要点之一'; }
+      var al = $('#puzzle-answer-line'); if (al) al.textContent = '已用提示标出一个正确点（只是其中之一，仍需找全所有要点）';
+      pzRender(); return;
+    }
+    if (puzzleItem._type === 'vcf') {
+      if (puzzleBusy) { toast('请稍候'); return; }
+      var mv = pzVcfHint(true);
+      if (mv) {
+        puzzleHintPoint = { x: mv.x, y: mv.y };
+        var st2 = $('#puzzle-status'); if (st2) { st2.className = 'puzzle-status'; st2.textContent = '提示：' + pzCoord(mv.x, mv.y) + ' 是下一手冲四 / 取胜点'; }
+        var atkLine = puzzleItem._atkLine || [];
+        var al2 = $('#puzzle-answer-line'); if (al2) al2.textContent = 'VCF 提示：' + pzCoord(mv.x, mv.y) + (puzzleLineCursor >= 0 && atkLine[puzzleLineCursor] ? '（正解手顺下一手）' : '（VCF 搜索首手）');
+        pzRender(); return;
+      }
+      if (puzzleBusy) return;
+      var st3 = $('#puzzle-status'); if (st3) { st3.className = 'puzzle-status bad'; st3.textContent = '暂未在本地搜到 VCF 首手，可点「看解答」看参考线'; }
+      return;
+    }
+    pzHintEngine();
+  }
+
+  /* ---------------- 交互事件 ---------------- */
+  function pzBoardClick(x, y) {
+    if (!puzzleItem || !puzzleState) { toast('请先选择题集'); return; }
+    if (puzzleItem._type === 'point') { pzPointToggle(x, y); return; }
+    if (puzzleItem._type === 'vcf') { pzVcfPlayerMove(x, y); return; }
+    pzEnginePlayerMove(x, y);
+  }
+  function puzzleBindBoard() {
+    var canvas = $('#puzzle-board'); if (!canvas || canvas._pzBound) return;
+    canvas._pzBound = true;
+    var locate = function (e) {
+      var rect = canvas.getBoundingClientRect(), S = Math.min(rect.width, rect.height), pad = S * 0.055, cell = (S - pad * 2) / (N - 1);
+      var cx = e.clientX - rect.left, cy = e.clientY - rect.top;
+      var x = Math.round((cx - pad) / cell), y = Math.round((cy - pad) / cell);
+      return x >= 0 && y >= 0 && x < N && y < N && Math.abs(cx - (pad + x * cell)) < cell * 0.62 && Math.abs(cy - (pad + y * cell)) < cell * 0.62 ? { x: x, y: y } : null;
+    };
+    canvas.addEventListener('click', function (e) { var p = locate(e); if (p) pzBoardClick(p.x, p.y); });
+  }
+  function pzNext() {
+    if (!puzzleItems.length) { toast('请先选择题集'); return; }
+    var rand = $('#puzzle-random');
+    if (rand && rand.checked && puzzleItems.length > 1) {
+      var n = puzzleIdx; for (var k = 0; k < 12 && n === puzzleIdx; k++) n = Math.floor(Math.random() * puzzleItems.length);
+      puzzleIdx = n;
+    } else puzzleIdx = (puzzleIdx + 1) % puzzleItems.length;
+    pzLoadCurrent();
+  }
+  function pzPrev() {
+    if (!puzzleItems.length) { toast('请先选择题集'); return; }
+    puzzleIdx = (puzzleIdx - 1 + puzzleItems.length) % puzzleItems.length;
+    pzLoadCurrent();
+  }
+  function pzRetry() {
+    if (puzzleLoadFailedSet) { pzStartSet(puzzleLoadFailedSet, { scroll: false }); return; }
+    if (!puzzleItems.length) { toast('请先选择题集'); return; }
+    pzLoadCurrent();
+  }
+  function pzUpdateTimerTick() { pzUpdateTimerText(); }
+
+  function puzzleInit() {
+    if (puzzleReady) return;
+    if (typeof window !== 'undefined' && window.innerWidth <= 760) puzzleLibCollapsed = true;
+    if (!pzManifest()) {
+      var h = $('#puzzle-head-stat'); if (h) h.textContent = '题库清单未加载';
+      return;
+    }
+    pzRenderLibrary();
+    pzSyncSetSelect('');
+    var bind = function (id, fn) { var el = $(id); if (el) el.onclick = fn; };
+    bind('#pz-quick-continue', pzQuickContinue);
+    bind('#pz-quick-daily', pzQuickDaily);
+    bind('#pz-quick-random', pzQuickRandom);
+    bind('#pz-book-wrong', function () { pzStartBook('wrong'); });
+    bind('#pz-book-fav', function () { pzStartBook('fav'); });
+    bind('#puzzle-hint', pzHint);
+    bind('#puzzle-undo', pzUndo);
+    bind('#puzzle-retry', pzRetry);
+    bind('#puzzle-solution', pzRevealAnswer);
+    bind('#puzzle-fav', pzToggleFav);
+    bind('#puzzle-unwrong', pzRemoveWrong);
+    bind('#puzzle-submit', pzSubmitPoints);
+    bind('#puzzle-clear', function () { puzzleSelected = []; puzzleReveal = null; pzRender(); var st = $('#puzzle-status'); if (st) { st.className = 'puzzle-status'; st.textContent = '已清空选点，重新选择题面要点'; } });
+    bind('#puzzle-next', pzNext);
+    bind('#puzzle-prev', pzPrev);
+    bind('#puzzle-pick-set', function () {
+      puzzleLibCollapsed = false; pzRenderLibrary();
+      var lib = $('#pz-library'); if (lib && lib.scrollIntoView) try { lib.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {}
+    });
+    bind('#pz-lib-toggle', function () { puzzleLibCollapsed = !puzzleLibCollapsed; var lib = $('#pz-library'); if (lib) lib.classList.toggle('collapsed', puzzleLibCollapsed); var tb = $('#pz-lib-toggle'); if (tb) tb.textContent = puzzleLibCollapsed ? '展开题集库 ▾' : '收起题集库 ▴'; });
+    var search = $('#puzzle-search'); if (search) search.oninput = function () { puzzleSearch = search.value || ''; pzRenderSetCards(); };
+    var lvlSel = $('#puzzle-level-select'); if (lvlSel) lvlSel.onchange = function () { pzApplyFilter(true); };
+    var setSel = $('#puzzle-set-select'); if (setSel) setSel.onchange = function (e) { var v = e.target.value; if (v) pzStartSet(v, { scroll: true }); };
+    var rand = $('#puzzle-random'); if (rand) rand.checked = false;
+    var note = $('#puzzle-note');
+    if (note) note.textContent = '题库按题集懒加载并缓存：首次打开某套题只拉取这一套 JSON，之后秒开。VCF 与选点题即时判题；三手胜 / VCT 由 Rapfi 引擎按需陪练。';
+    try { qjEnhanceSelects($('#view-puzzle')); } catch (e) {}
+    puzzleReady = true;
+  }
+
+  function puzzleEnter() {
+    puzzleInit();
+    requestAnimationFrame(pzRender);
+    var p = pzLoadProgress();
+    if (p.lastSetId && pzFindSet(p.lastSetId)) {
+      pzStartSet(p.lastSetId, { idx: (p.sets[p.lastSetId] && p.sets[p.lastSetId].last) || 0, scroll: false });
+    } else if (pzManifest() && pzManifest().sets.length) {
+      var first = pzManifest().sets[0];
+      pzStartSet(first.id, { idx: 0, scroll: false });
+    }
+  }
+  // 兼容旧入口命名（showView / redraw / 消息钩子会调用）
+  function puzzleUpdateBookUI() { pzUpdateBookButton(); pzRefreshBookUI(); }
+  // 重绘时如果计时器在跑，顺便刷新时间
+  var _pzOldRedraw = null;
   /* ---------------- 本地对局 ---------------- */
   function startLocal(rule) {
     mode = 'local'; room = null; mySeat = null;

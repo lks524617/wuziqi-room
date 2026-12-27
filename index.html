@@ -16,9 +16,9 @@
      jsDelivr 带 cross-origin-resource-policy:cross-origin，COEP 页面可用；?v= 递增触发回源。 -->
 <style>html,body{margin:0;background:#f5efe4;color:#2b261f}</style>
 <!-- CSS 非阻塞加载（media=print+onload），慢网不阻塞后续经典脚本；SW 接管后缓存 20ms 命中 -->
-<link rel="stylesheet" href="./styles.css?v=102" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="./mobile.css?v=67" media="print" onload="this.media='all'">
-<noscript><link rel="stylesheet" href="./styles.css?v=102"><link rel="stylesheet" href="./mobile.css?v=67"></noscript>
+<link rel="stylesheet" href="./styles.css?v=103" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="./mobile.css?v=68" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="./styles.css?v=103"><link rel="stylesheet" href="./mobile.css?v=68"></noscript>
 <script>
 /* 尽早启动 sw.js（约 14KB）下载与注册，缩短 SW 接管与跨源隔离生效时间；隔离刷新/续算逻辑在 app.js。 */
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
@@ -26,16 +26,16 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 }
 </script>
 <script>
-window.QJ_APP_VERSION = '322';
+window.QJ_APP_VERSION = '323';
 (function () {
   // v313：纯预取，不在 <head> 执行任何业务脚本。
   // 1) dep-bundle.js（内含 12 个依赖脚本，与远端 git blob sha 逐一核对一致）与 app.js 各自在 fastly/cdn 双主力 + testingcf 保底源上并发竞速，读满完整正文才胜出；
   // 2) 若 SW 已接管，同源 ./ 缓存路径同时参与竞速（20ms 秒中）；
   // 3) 底部 __QJ_APP_CONSUME 在 DOM 就绪后先按序 eval 12 个依赖，再 eval app.js，绝不提前执行。
   var sha = '85d454a447b52ba76a69a662391c62c6a70bbb0a';
-  var wantBuild = "QJ_BUILD = '20261227-1230'";
+  var wantBuild = "QJ_BUILD = '20261227-1505'";
   var bundleMark = '__QJ_DEP_BUNDLE_VER__ = "20261227-1000"';
-  var localApp = './app.js?v=322';
+  var localApp = './app.js?v=323';
   var localDep = './dep-bundle.js?v=320';
 
   function httpUrl(u) {
@@ -119,7 +119,7 @@ window.QJ_APP_VERSION = '322';
     { u: baseCdn + 'app.js', baseU: baseCdn + 'app.js', d: 0, t: 15000 },
     { u: baseCf + 'app.js', baseU: baseCf + 'app.js', d: 2000, t: 15000 }
   ];
-  if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+  if ((navigator.serviceWorker && navigator.serviceWorker.controller) || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
     appSrcs.push({ u: localApp, baseU: localApp, d: 0, t: 10000 });
   } else {
     appSrcs.push({ u: localApp, baseU: localApp, d: 6500, t: 12000 });
@@ -133,7 +133,7 @@ window.QJ_APP_VERSION = '322';
     { u: baseDepCdn + 'dep-bundle.js', baseU: baseDepCdn + 'dep-bundle.js', d: 0, t: 15000 },
     { u: baseDepCf + 'dep-bundle.js', baseU: baseDepCf + 'dep-bundle.js', d: 2000, t: 15000 }
   ];
-  if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+  if ((navigator.serviceWorker && navigator.serviceWorker.controller) || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
     depSrcs.push({ u: localDep, baseU: localDep, d: 0, t: 10000 });
   } else {
     depSrcs.push({ u: localDep, baseU: localDep, d: 6500, t: 12000 });
@@ -777,23 +777,9 @@ window.QJ_APP_VERSION = '322';
             <div class="board-pref-bar" data-pref-host></div>
             <div class="insight-board-frame"><canvas id="insight-board" role="img" aria-label="洞察复盘棋盘"></canvas></div>
           </section>
-          <!-- 棋盘下最上面：局面评估 + 胜率波动图（DOM 直接排序，不依赖跨列 display:contents） -->
-          <div class="ins-card eval-card">
-            <div class="ins-card-title">局面评估 <span id="insight-eval-side">黑方胜率</span></div>
-            <div class="eval-big" id="insight-eval-big">50%</div>
-            <div class="eval-sub" id="insight-eval-sub">黑方 50% · 白方 50%</div>
-            <div class="eval-bar"><i id="insight-eval-fill"></i></div>
-            <div class="eval-legend"><span id="insight-legend-left">白方优势</span><span>均势</span><span id="insight-legend-right">黑方优势</span></div>
-            <div class="eval-meta"><span id="insight-eval-depth">深度 —</span><span id="insight-eval-nodes">节点 —</span><span id="insight-eval-perf">NPS — · 哈希 —</span></div>
-          </div>
-          <div class="ins-card curve-card">
-            <div class="ins-card-title">胜率轨迹 <span>黑线=黑方 · 浅灰线=白方 · 引擎绝对胜率（杀棋判 100%/0%）</span></div>
-            <canvas id="insight-curve"></canvas>
-          </div>
-          <div class="ins-card list-card is-collapsed" id="insight-list-card">
-            <div class="ins-card-title"><button type="button" class="ins-list-toggle" id="insight-list-toggle" aria-expanded="false" aria-controls="insight-move-list"><span class="ilt-caret" aria-hidden="true">▸</span>逐手一览</button> <span>行棋方胜率 · <span id="insight-list-count">0 手</span> · 棋盘上手数在上/胜率在下 · ←/→ 切手 · F 失误 · 1–6 评级档</span></div>
+          <div class="ins-card list-card">
+            <div class="ins-card-title">逐手一览 <span>行棋方胜率 · <span id="insight-list-count">0 手</span> · 棋盘上手数在上/胜率在下 · ←/→ 切手 · F 失误 · 1–6 评级档</span></div>
             <div class="insight-move-list" id="insight-move-list"></div>
-            <button type="button" class="ilt-more" id="insight-list-more">展开全部逐手 ▾</button>
           </div>
           <div class="ins-card deep-card">
             <div class="ins-card-title">深度分析库 <span>个人库 · 手动导入 · 多局集成 · ≥2 局出结果</span></div>
@@ -802,6 +788,18 @@ window.QJ_APP_VERSION = '322';
         </div>
         <div class="insight-col insight-col-info">
           <aside class="insight-side">
+            <div class="ins-card eval-card">
+              <div class="ins-card-title">局面评估 <span id="insight-eval-side">黑方胜率</span></div>
+              <div class="eval-big" id="insight-eval-big">50%</div>
+              <div class="eval-sub" id="insight-eval-sub">黑方 50% · 白方 50%</div>
+              <div class="eval-bar"><i id="insight-eval-fill"></i></div>
+              <div class="eval-legend"><span id="insight-legend-left">白方优势</span><span>均势</span><span id="insight-legend-right">黑方优势</span></div>
+              <div class="eval-meta"><span id="insight-eval-depth">深度 —</span><span id="insight-eval-nodes">节点 —</span><span id="insight-eval-perf">NPS — · 哈希 —</span></div>
+            </div>
+            <div class="ins-card curve-card">
+              <div class="ins-card-title">胜率轨迹 <span>黑线=黑方 · 浅灰线=白方 · 引擎绝对胜率（杀棋判 100%/0%）</span></div>
+              <canvas id="insight-curve"></canvas>
+            </div>
             <div class="ins-card pv-card">
               <div class="ins-card-title">推荐变化 <span id="insight-pv-meta">引擎一选主变化</span></div>
               <div class="insight-pv" id="insight-pv"></div>
@@ -1067,52 +1065,107 @@ window.QJ_APP_VERSION = '322';
 
   <!-- ============ PUZZLE / 解题 ============ -->
   <section class="view hidden" id="view-puzzle">
-    <div class="page-head">
+    <div class="page-head puzzle-page-head">
       <div>
         <div class="section-kicker">PUZZLE TRAINING</div>
         <h1>解题训练</h1>
-        <p>精选连珠题库（统一按连珠有禁手规则：黑方三三/四四/长连禁手，恰好五连才算胜）：你执题面待走方，Rapfi 引擎执另一方当对手实时应手；先连成五子的一方获胜。每道题的先后手与规则见「本题」卡片。</p>
+        <p>连珠习题库：VCF、三手胜、VCT、选点题、开局选择题与残局。按题集懒加载，打开即用；VCF 与选点题即时判题、自动应手，三手胜 / VCT / 残局由 Rapfi 引擎按需陪练。</p>
       </div>
       <div class="puzzle-head-stat" id="puzzle-head-stat">题库加载中…</div>
     </div>
 
-    <div class="puzzle-sets" id="puzzle-sets"></div>
+    <div class="puzzle-hub" id="puzzle-hub">
+      <button type="button" class="pz-quick primary" id="pz-quick-continue">
+        <span class="pz-quick-k">继续做题</span>
+        <span class="pz-quick-title">▶ 接着上一题</span>
+        <small id="pz-quick-continue-sub">从未开始</small>
+      </button>
+      <button type="button" class="pz-quick" id="pz-quick-daily">
+        <span class="pz-quick-k">每日一题</span>
+        <span class="pz-quick-title">📅 今日挑战</span>
+        <small id="pz-quick-daily-sub">今日一题</small>
+      </button>
+      <button type="button" class="pz-quick" id="pz-quick-random">
+        <span class="pz-quick-k">随机一题</span>
+        <span class="pz-quick-title">🎲 全库随机</span>
+        <small>从全部题集随机抽一题</small>
+      </button>
+      <button type="button" class="pz-quick book wrong" id="pz-book-wrong" data-book="wrong">
+        <span class="pz-quick-k">自动收录</span>
+        <span class="pz-quick-title">📕 错题本</span>
+        <small class="pz-set-meta" id="pz-wrong-meta">答错自动收录</small>
+      </button>
+      <button type="button" class="pz-quick book fav" id="pz-book-fav" data-book="fav">
+        <span class="pz-quick-k">手动收藏</span>
+        <span class="pz-quick-title">⭐ 我的收藏</span>
+        <small class="pz-set-meta" id="pz-fav-meta">手动收藏题目</small>
+      </button>
+    </div>
 
-    <div class="puzzle-work">
+    <div class="pz-library" id="pz-library">
+      <div class="pz-lib-head">
+        <div class="pz-lib-title">题集库 <span id="pz-lib-count">—</span></div>
+        <div class="pz-lib-tools">
+          <input type="search" id="puzzle-search" placeholder="搜索题集 / 题型，如 VCF、三手胜、入门…" autocomplete="off">
+          <button type="button" class="pz-lib-toggle" id="pz-lib-toggle">收起题集库 ▴</button>
+        </div>
+      </div>
+      <div class="pz-cats" id="pz-cats"></div>
+      <div class="puzzle-sets" id="puzzle-sets"></div>
+    </div>
+
+    <div class="puzzle-work" id="puzzle-work">
       <section class="puzzle-board-col">
-        <div class="puzzle-status" id="puzzle-status">选择上方题集开始解题</div>
+        <div class="puzzle-topline">
+          <span class="pz-mode-badge" id="puzzle-mode-badge">—</span>
+          <span class="pz-chip" id="puzzle-timer">00:00</span>
+          <span class="pz-chip" id="puzzle-streak-chip">连胜 0</span>
+        </div>
+        <div class="puzzle-status" id="puzzle-status">选择题集开始解题</div>
         <div class="puzzle-board-frame"><canvas id="puzzle-board" role="img" aria-label="解题棋盘"></canvas></div>
         <div class="board-pref-bar" data-pref-host></div>
-        <div class="puzzle-tip">点击棋盘落子 · 你执<span id="puzzle-my-side">黑</span> · 引擎执另一方自动应手 · 你先连五即解出</div>
+        <div class="puzzle-tip">点击棋盘操作 · 你执<span id="puzzle-my-side">黑</span><span id="puzzle-tip-extra"></span></div>
       </section>
       <aside class="puzzle-panel">
-        <div class="pz-card">
+        <div class="pz-card pz-current-card">
           <div class="pz-card-title">本题 <span id="puzzle-set-name">—</span></div>
+          <div class="pz-title-line"><strong id="puzzle-title">—</strong><span class="pz-level-badge" id="puzzle-level-badge"></span></div>
           <div class="puzzle-meta" id="puzzle-meta">尚未选题</div>
+          <div class="pz-prompt" id="puzzle-prompt"></div>
           <div class="puzzle-progress"><div class="puzzle-progress-bar" id="puzzle-progress-bar"></div></div>
           <div class="puzzle-count" id="puzzle-count">—</div>
         </div>
-        <div class="pz-card">
-          <div class="pz-card-title">对局</div>
-          <div class="puzzle-result" id="puzzle-result">你走一步，引擎立即应手；你先连五即解出</div>
-          <div class="puzzle-actions">
-            <button class="btn btn-secondary" id="puzzle-hint" type="button">提示一步</button>
-            <button class="btn btn-secondary" id="puzzle-retry" type="button">重做本题</button>
-            <button class="btn btn-secondary" id="puzzle-fav" type="button">☆ 收藏本题</button>
-            <button class="btn btn-secondary" id="puzzle-unwrong" type="button" style="display:none">移出错题本</button>
-            <button class="btn btn-primary" id="puzzle-next" type="button">下一题 →</button>
-          </div>
-          <div class="puzzle-note" style="margin-top:8px">输给引擎（对方先连五）自动收进错题本；赢下引擎后自动移出。收藏可长期保存，随时在上方「我的收藏」重做。</div>
+        <div class="pz-card pz-feedback-card">
+          <div class="pz-card-title">判定</div>
+          <div class="puzzle-result" id="puzzle-result">选择题集开始解题</div>
           <div class="puzzle-answer-line" id="puzzle-answer-line"></div>
         </div>
-        <div class="pz-card">
+        <div class="pz-card pz-actions-card">
+          <div class="pz-card-title">操作</div>
+          <div class="puzzle-actions">
+            <button class="btn btn-secondary" id="puzzle-hint" type="button">提示一步</button>
+            <button class="btn btn-secondary" id="puzzle-undo" type="button">悔棋</button>
+            <button class="btn btn-secondary" id="puzzle-retry" type="button">重做</button>
+            <button class="btn btn-secondary" id="puzzle-solution" type="button">看解答</button>
+            <button class="btn btn-secondary" id="puzzle-fav" type="button">☆ 收藏</button>
+            <button class="btn btn-secondary" id="puzzle-unwrong" type="button" style="display:none">移出错题</button>
+            <button class="btn btn-primary" id="puzzle-submit" type="button" style="display:none">提交答案</button>
+            <button class="btn btn-secondary" id="puzzle-clear" type="button" style="display:none">清空选点</button>
+            <button class="btn btn-primary" id="puzzle-next" type="button">下一题 →</button>
+          </div>
+          <div class="puzzle-actions pz-nav-actions">
+            <button class="btn btn-secondary" id="puzzle-prev" type="button">‹ 上一题</button>
+            <button class="btn btn-secondary" id="puzzle-pick-set" type="button">选择题集</button>
+          </div>
+        </div>
+        <div class="pz-card pz-filter-card">
           <div class="pz-card-title">筛选 / 顺序</div>
           <div class="puzzle-filters">
             <label>题集 <select id="puzzle-set-select"></select></label>
-            <label>难度 <select id="puzzle-level-select"><option value="0">全部</option><option value="1">入门</option><option value="2">初级</option><option value="3">中级</option><option value="4">进阶</option><option value="5">高级</option></select></label>
+            <label>难度 <select id="puzzle-level-select"><option value="0">全部</option><option value="1">入门（1–2）</option><option value="2">初级（2）</option><option value="3">中级（3）</option><option value="4">进阶（4）</option><option value="5">高级（5）</option></select></label>
             <label class="pz-check"><input type="checkbox" id="puzzle-random"> 随机出题</label>
           </div>
-          <div class="puzzle-note" id="puzzle-note">所有题（含经典题集与网站题）都由 Rapfi 0.44.1 引擎（Meter-Gomoku 调试构建）执对手方实时应手，不再逐手比对预设答案；引擎需先加载，首次应手会稍慢。</div>
+          <div class="puzzle-note" id="puzzle-note"></div>
         </div>
       </aside>
     </div>
@@ -1199,37 +1252,10 @@ window.__QJ_APP_CONSUME();
 })();
 </script>
 <script>
-/* 手机端洞察「逐手一览」可收放：默认折叠只显示最新 6 手，点标题或底部按钮展开/收起。
-   独立热补丁，不触碰 app.js / 版本链，避免与并行开发的人机对弈改动冲突。 */
-(function () {
-  var SHOW = 6;
-  var card = document.getElementById('insight-list-card');
-  var toggle = document.getElementById('insight-list-toggle');
-  var more = document.getElementById('insight-list-more');
-  var list = document.getElementById('insight-move-list');
-  if (!card || !toggle || !more || !list) return;
-  var collapsed = true;
-  function sync() {
-    card.classList.toggle('is-collapsed', collapsed);
-    var n = list.querySelectorAll('.im-row').length;
-    toggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-    more.textContent = collapsed
-      ? ('展开全部 ' + n + ' 手 ▾（当前仅显示最新 ' + Math.min(SHOW, n) + ' 手）')
-      : '收起逐手一览 ▴';
-    more.style.display = (!collapsed || n <= SHOW) ? 'none' : '';
-  }
-  function flip() { collapsed = !collapsed; sync(); }
-  toggle.addEventListener('click', flip);
-  more.addEventListener('click', flip);
-  if (window.MutationObserver) new MutationObserver(sync).observe(list, { childList: true });
-  sync();
-})();
-</script>
-<script>
 /* 构建号自检：页面若跑的是旧缓存（HTML/JS 未更新），自动刷新一次拿到新版本。
    三处必须一致：本脚本 BUILD、app.js 的 QJ_BUILD、version.json 的 build。 */
 (function () {
-  var BUILD = '20261227-1230';
+  var BUILD = '20261227-1505';
   var KEY = 'qj_build_reload';
   // 全局强制更新入口：任何页面都能调用。刷新前把已分析好的洞察结果落盘，
   // 结果缓存跨构建号有效（键里只有评级协议+设置+棋谱，不含 BUILD），刷新后秒开恢复。
