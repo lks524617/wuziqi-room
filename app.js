@@ -15,7 +15,7 @@ window.__QJ_ENGINE_SRCS__ = {
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261227-1505';
+  const QJ_BUILD = '20261227-1640';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -3525,7 +3525,7 @@ window.__QJ_ENGINE_SRCS__ = {
   var puzzleWebCache = {};
   var puzzleDataMemo = {};
   var puzzleLoadSeq = 0, puzzleLoadFailedSet = '';
-  var puzzleSelected = [], puzzleReveal = null, puzzleHintPoint = null, puzzleBadPoint = null;
+  var puzzleSelected = [], puzzleReveal = null, puzzleHintPoint = null, puzzleBadPoint = null, puzzleHover = null, puzzleHoverRaf = 0;
   var puzzleUndoStack = [], puzzleLineCursor = 0, puzzlePlayerMoves = 0, puzzleAttempts = 0;
   var puzzleTimer = null, puzzleStartAt = 0, puzzleElapsed = 0;
   var puzzleLibCollapsed = false, puzzleCat = 'all', puzzleSearch = '';
@@ -3920,7 +3920,7 @@ window.__QJ_ENGINE_SRCS__ = {
     puzzleItem = it;
     puzzleToken++; puzzlePending = null; puzzleHintToken = null; puzzleBusy = false;
     puzzleDone = false; puzzleSolvedThis = false; puzzleSelected = []; puzzleReveal = null;
-    puzzleHintPoint = null; puzzleBadPoint = null; puzzleUndoStack = []; puzzleLineCursor = 0;
+    puzzleHintPoint = null; puzzleBadPoint = null; puzzleUndoStack = []; puzzleLineCursor = 0; puzzleHover = null;
     puzzlePlayerMoves = 0; puzzleAttempts = 0; puzzleMode = it._type;
     it._wrongAdded = false;
     puzzleMyColor = it._myColor;
@@ -4033,6 +4033,13 @@ window.__QJ_ENGINE_SRCS__ = {
     pzUpdateBookButton();
   }
   function puzzleRender() { pzRender(); }
+  // 轻量重绘：只重画棋盘与标记层，不碰右侧面板/计时/题库卡片，用于鼠标悬停预览
+  function pzRepaint() {
+    var canvas = $('#puzzle-board');
+    if (!canvas || !canvas.offsetParent || !puzzleState) return;
+    drawBoard(canvas, puzzleState, { insight: true, candidates: [], numbers: false });
+    pzDrawOverlay(canvas);
+  }
   function pzDrawOverlay(canvas) {
     var it = puzzleItem; if (!it) return;
     var rect = canvas.getBoundingClientRect(); if (!rect.width || !rect.height) return;
@@ -4100,6 +4107,51 @@ window.__QJ_ENGINE_SRCS__ = {
       ctx.fillText('?', px(puzzleHintPoint.x), py(puzzleHintPoint.y));
     }
     if (puzzleBadPoint) cross(puzzleBadPoint.x, puzzleBadPoint.y, '#d24b40');
+    // 鼠标悬停前瞻：空点画出半透明「我这一手」的棋子 + 四角括号定位；
+    // 选点题改用虚线圈 + 淡填充，避免被误解为已经落子。
+    if (puzzleHover && puzzleState && puzzleState.status === 'playing' && !puzzleDone && pzAt(puzzleHover.x, puzzleHover.y) === 0) {
+      var hx = px(puzzleHover.x), hy = py(puzzleHover.y);
+      var hc = puzzleMyColor === W ? W : B;
+      ctx.save();
+      // 四角括号：比满盘十字线更清晰，也不会和棋盘格线混在一起
+      var br = R * 1.24, ln = cell * 0.2;
+      ctx.strokeStyle = 'rgba(138,75,18,.5)'; ctx.lineWidth = Math.max(1.2, cell * 0.045); ctx.lineCap = 'round';
+      [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (q) {
+        ctx.beginPath();
+        ctx.moveTo(hx + q[0] * br, hy + q[1] * br - q[1] * ln);
+        ctx.lineTo(hx + q[0] * br, hy + q[1] * br);
+        ctx.lineTo(hx + q[0] * br - q[0] * ln, hy + q[1] * br);
+        ctx.stroke();
+      });
+      if (it._type === 'point') {
+        ctx.fillStyle = 'rgba(201,138,66,.14)';
+        ctx.beginPath(); ctx.arc(hx, hy, R * 0.96, 0, Math.PI * 2); ctx.fill();
+        ctx.setLineDash([Math.max(3, cell * 0.13), Math.max(2.5, cell * 0.11)]);
+        ctx.lineWidth = Math.max(1.6, cell * 0.06);
+        ctx.strokeStyle = 'rgba(201,138,66,.9)';
+        ctx.beginPath(); ctx.arc(hx, hy, R * 0.96, 0, Math.PI * 2); ctx.stroke();
+      } else {
+        ctx.save();
+        ctx.shadowColor = 'rgba(60,40,15,.32)'; ctx.shadowBlur = cell * 0.16; ctx.shadowOffsetY = cell * 0.045;
+        var g = ctx.createRadialGradient(hx - R * 0.34, hy - R * 0.38, R * 0.08, hx, hy, R * 1.02);
+        if (hc === B) { g.addColorStop(0, '#7a7a7a'); g.addColorStop(0.6, '#2b2b2b'); g.addColorStop(1, '#121212'); }
+        else { g.addColorStop(0, '#ffffff'); g.addColorStop(0.6, '#f7f5f0'); g.addColorStop(1, '#d3cec4'); }
+        ctx.globalAlpha = 0.6;
+        ctx.beginPath(); ctx.arc(hx, hy, R, 0, Math.PI * 2); ctx.fillStyle = g; ctx.fill();
+        ctx.restore();
+        // 高光：让预览更像一颗真棋子，而不是一团灰影
+        var hg = ctx.createRadialGradient(hx - R * 0.33, hy - R * 0.38, R * 0.02, hx - R * 0.3, hy - R * 0.33, R * 0.6);
+        hg.addColorStop(0, hc === B ? 'rgba(255,255,255,.5)' : 'rgba(255,255,255,.8)');
+        hg.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.globalAlpha = 0.55;
+        ctx.beginPath(); ctx.arc(hx, hy, R * 0.72, 0, Math.PI * 2); ctx.fillStyle = hg; ctx.fill();
+        ctx.globalAlpha = 0.62;
+        ctx.lineWidth = Math.max(1, cell * 0.03);
+        ctx.strokeStyle = hc === B ? 'rgba(0,0,0,.3)' : 'rgba(122,110,92,.4)';
+        ctx.beginPath(); ctx.arc(hx, hy, R, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.restore();
+    }
     ctx.restore();
   }
 
@@ -4124,6 +4176,8 @@ window.__QJ_ENGINE_SRCS__ = {
     puzzleState.board[y * N + x] = color;
     var mv = { x: x, y: y, color: color, n: puzzleState.moves.length + 1 };
     puzzleState.moves.push(mv); puzzleState.lastMove = mv; puzzleState.turn = pzOther(color);
+    // 落子音效：与对局/拆棋共用同一套 playStone（Sabaki 皮肤音效或合成木质脆响）
+    try { playStone(color); } catch (e) {}
     var wr = pzCheckWinAt(puzzleState.board, x, y, color);
     if (wr) { puzzleState.status = 'finished'; puzzleState.winner = wr.color; puzzleState.winLine = wr.line || []; }
     else if (puzzleState.moves.length >= N * N) { puzzleState.status = 'finished'; puzzleState.winner = 3; }
@@ -4475,6 +4529,7 @@ window.__QJ_ENGINE_SRCS__ = {
   }
   function pzWrongAttempt(msg, x, y) {
     puzzleAttempts++;
+    try { playTap(); } catch (e) {}
     var rs = $('#puzzle-result'), st = $('#puzzle-status');
     if (rs) { rs.className = 'puzzle-result bad'; rs.textContent = msg; }
     if (st) { st.className = 'puzzle-status bad'; st.textContent = '❌ ' + msg; }
@@ -4520,6 +4575,7 @@ window.__QJ_ENGINE_SRCS__ = {
   }
   function pzSolveSuccess(msg) {
     puzzleDone = true; puzzleBusy = false; puzzlePending = null; puzzleHintToken = null;
+    try { playChime(); } catch (e) {}
     var stEl = $('#puzzle-status'), rs = $('#puzzle-result'), al = $('#puzzle-answer-line');
     if (puzzleElapsed <= 0) puzzleElapsed = Math.max(0, Math.floor((Date.now() - puzzleStartAt) / 1000));
     pzStopTimer(); pzUpdateTimerText();
@@ -4606,6 +4662,7 @@ window.__QJ_ENGINE_SRCS__ = {
       return;
     }
     if (idx >= 0) puzzleSelected.splice(idx, 1); else puzzleSelected.push({ x: x, y: y });
+    try { playTap(); } catch (e) {}
     var st = $('#puzzle-status');
     if (st) { st.className = 'puzzle-status'; st.textContent = '已选 ' + puzzleSelected.length + ' 个点 · 选完后点「提交答案」'; }
     pzRender();
@@ -4676,7 +4733,7 @@ window.__QJ_ENGINE_SRCS__ = {
       board[y * N + x] = 0;
       if (!myWins.length) {
         puzzleUndoStack.pop();
-        pzWrongAttempt('这手没有形成冲四或活四，不符合 VCF「连续冲四」规则（已撤回）', x, y);
+        try { playTap(); } catch (e) {}
         pzAddWrongOnce();
         var st0 = $('#puzzle-status'), rs0 = $('#puzzle-result');
         if (st0) { st0.className = 'puzzle-status bad'; st0.textContent = '❌ 这手没有制造冲四，VCF 要求每一手都带四（已自动撤回，可再试）'; }
@@ -4805,6 +4862,20 @@ window.__QJ_ENGINE_SRCS__ = {
       return x >= 0 && y >= 0 && x < N && y < N && Math.abs(cx - (pad + x * cell)) < cell * 0.62 && Math.abs(cy - (pad + y * cell)) < cell * 0.62 ? { x: x, y: y } : null;
     };
     canvas.addEventListener('click', function (e) { var p = locate(e); if (p) pzBoardClick(p.x, p.y); });
+    // 悬停前瞻：与对局一致，鼠标移动即刷新半透明落子预览（rAF 合并高频移动）
+    var hoverAt = function (p) {
+      if ((p && puzzleHover && p.x === puzzleHover.x && p.y === puzzleHover.y) || (!p && !puzzleHover)) return;
+      puzzleHover = p;
+      if (puzzleHoverRaf) return;
+      puzzleHoverRaf = (window.requestAnimationFrame || function (fn) { return setTimeout(fn, 16); })(function () {
+        puzzleHoverRaf = 0;
+        if (puzzleState && !puzzleDone) pzRepaint();
+      });
+    };
+    canvas.addEventListener('mousemove', function (e) { hoverAt(locate(e)); });
+    canvas.addEventListener('mouseleave', function () { hoverAt(null); });
+    canvas.addEventListener('blur', function () { hoverAt(null); });
+    try { canvas.style.cursor = 'pointer'; } catch (e) {}
   }
   function pzNext() {
     if (!puzzleItems.length) { toast('请先选择题集'); return; }
