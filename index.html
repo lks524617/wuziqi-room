@@ -16,9 +16,9 @@
      jsDelivr 带 cross-origin-resource-policy:cross-origin，COEP 页面可用；?v= 递增触发回源。 -->
 <style>html,body{margin:0;background:#f5efe4;color:#2b261f}</style>
 <!-- CSS 非阻塞加载（media=print+onload），慢网不阻塞后续经典脚本；SW 接管后缓存 20ms 命中 -->
-<link rel="stylesheet" href="./styles.css?v=106" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="./mobile.css?v=71" media="print" onload="this.media='all'">
-<noscript><link rel="stylesheet" href="./styles.css?v=106"><link rel="stylesheet" href="./mobile.css?v=71"></noscript>
+<link rel="stylesheet" href="./styles.css?v=107" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="./mobile.css?v=72" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="./styles.css?v=107"><link rel="stylesheet" href="./mobile.css?v=72"></noscript>
 <script>
 /* 尽早启动 sw.js（约 14KB）下载与注册，缩短 SW 接管与跨源隔离生效时间；隔离刷新/续算逻辑在 app.js。 */
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
@@ -26,16 +26,16 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 }
 </script>
 <script>
-window.QJ_APP_VERSION = '328';
+window.QJ_APP_VERSION = '329';
 (function () {
   // v313：纯预取，不在 <head> 执行任何业务脚本。
   // 1) dep-bundle.js（内含 12 个依赖脚本，与远端 git blob sha 逐一核对一致）与 app.js 各自在 fastly/cdn 双主力 + testingcf 保底源上并发竞速，读满完整正文才胜出；
   // 2) 若 SW 已接管，同源 ./ 缓存路径同时参与竞速（20ms 秒中）；
   // 3) 底部 __QJ_APP_CONSUME 在 DOM 就绪后先按序 eval 12 个依赖，再 eval app.js，绝不提前执行。
   var sha = '85d454a447b52ba76a69a662391c62c6a70bbb0a';
-  var wantBuild = "QJ_BUILD = '20261227-2128'";
+  var wantBuild = "QJ_BUILD = '20261227-2224'";
   var bundleMark = '__QJ_DEP_BUNDLE_VER__ = "20261227-1000"';
-  var localApp = './app.js?v=328';
+  var localApp = './app.js?v=329';
   var localDep = './dep-bundle.js?v=320';
 
   function httpUrl(u) {
@@ -325,6 +325,7 @@ window.QJ_APP_VERSION = '328';
     <a href="#/insight" data-nav="insight">棋局洞察</a>
     <a href="#/analysis" data-nav="analysis">拆棋分析</a>
     <a href="#/puzzle" data-nav="puzzle">解题</a>
+    <a href="#/learn" data-nav="learn">学习</a>
     <a href="#/library" data-nav="library">棋谱库</a>
     <a href="#/rules" data-nav="rules">规则</a>
   </nav>
@@ -396,6 +397,11 @@ window.QJ_APP_VERSION = '328';
       <span class="section-sub">对局、约棋、复盘、引擎分析、棋谱库与报告，全部在这里。</span>
     </div>
     <div class="home-features">
+      <a class="hf-card" href="#/learn">
+        <span class="hf-icon">学</span><b>学习中心</b>
+        <p>每日一题热身、错题本自动收录、AI 教练复盘挑出失误并配好专项训练，再把每次复盘画成棋力曲线——把“复盘发现问题”变成“下一盘不再犯”。</p>
+        <span class="hf-go">进入学习中心 →</span>
+      </a>
       <a class="hf-card" href="#/local">
         <span class="hf-icon">棋</span><b>本地对战</b>
         <p>八种规则单击即换：无禁手、一手交换、Swap2、RIF、山口、SosoF8、塔十、简单有禁手；包干、加秒、无限步时与自定义局时 / 步时。</p>
@@ -704,6 +710,7 @@ window.QJ_APP_VERSION = '328';
       <div><span class="section-kicker">INSIGHT</span><h1>棋局洞察</h1><p>粘贴棋谱或载入当前对局，让引擎逐手评估胜率与推荐着法。<span class="ie-build" id="ie-build"></span></p></div>
       <div class="insight-head-actions">
         <button class="ghost-btn" id="insight-load-current">载入当前对局</button>
+        <a class="ghost-btn" href="#/learn">学习中心</a>
         <a class="text-link" href="#/home">返回首页 →</a>
       </div>
     </div>
@@ -766,6 +773,7 @@ window.QJ_APP_VERSION = '328';
         <button class="ctrl-btn" id="insight-only-mistakes" aria-pressed="false" title="只看失误 / 漏防 / 错杀 / 败着">只看失误</button>
         <button class="ctrl-btn" id="insight-stop" title="暂停分析，已完成的手数会保留">暂停</button>
         <button class="ctrl-btn" id="insight-export-pdf" title="直接下载电子版 PDF 复盘报告">导出 PDF</button>
+        <button class="ctrl-btn" id="insight-go-coach" title="把本局做成 AI 教练复盘：失误清单 + 专项训练建议">教练复盘</button>
         <button class="ctrl-btn" id="insight-reedit">重新录入</button>
       </div>
       <div class="ie-last-move work-last-move" id="insight-last-move-work">等待分析开始…</div>
@@ -1068,6 +1076,18 @@ window.QJ_APP_VERSION = '328';
   </section>
 
   <!-- ============ PUZZLE / 解题 ============ -->
+  <!-- ============ LEARN ============ -->
+  <section class="view hidden" id="view-learn">
+    <div class="page-head">
+      <div><span class="section-kicker">LEARNING LOOP</span><h1>学习中心</h1><p>每日一题 → 错题本 → AI 教练复盘 → 专项训练 → 棋力曲线：一个页面把“发现问题”接到“变强”。全部数据只保存在本设备。</p></div>
+      <div class="insight-head-actions learn-head-actions">
+        <a class="ghost-btn" href="#/insight">去棋局洞察</a>
+        <a class="ghost-btn" href="#/puzzle">去解题训练</a>
+      </div>
+    </div>
+    <div id="learn-root" aria-live="polite"></div>
+  </section>
+
   <section class="view hidden" id="view-puzzle">
     <div class="page-head puzzle-page-head">
       <div>
@@ -1183,6 +1203,7 @@ window.QJ_APP_VERSION = '328';
     <a href="#/insight" data-nav="insight"><svg viewBox="0 0 24 24"><path d="M3 17l5-5 4 3 8-9"/><path d="M3 21h18"/></svg><span>洞察</span></a>
     <a href="#/analysis" data-nav="analysis"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v9l6 4"/><circle cx="12" cy="12" r="1.5"/></svg><span>拆棋</span></a>
     <a href="#/puzzle" data-nav="puzzle"><svg viewBox="0 0 24 24"><path d="M9 3h6v4l3 3v8l-4 3H8l-4-3v-8l3-3z"/><path d="M9 7h6M9 12h6M12 12v6"/></svg><span>解题</span></a>
+    <a href="#/learn" data-nav="learn"><svg viewBox="0 0 24 24"><path d="M4 5h7a2 2 0 012 2v12a2 2 0 00-2-2H4z"/><path d="M20 5h-7a2 2 0 00-2 2v12a2 2 0 012-2h7z"/><path d="M7 8h3M14 8h3M7 11h3M14 11h3"/></svg><span>学习</span></a>
     <a href="#/library" data-nav="library"><svg viewBox="0 0 24 24"><path d="M4 4h7a3 3 0 013 3v13a3 3 0 00-3-3H4z"/><path d="M20 4h-3a3 3 0 00-3 3v13a3 3 0 013-3h3z"/></svg><span>棋谱库</span></a>
   <a href="#/records" data-nav="records"><svg viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 01-8 0z"/><path d="M8 6H5v2a3 3 0 003 3"/><path d="M16 6h3v2a3 3 0 01-3 3"/><path d="M12 13v4M9 20h6"/></svg><span>战绩</span></a>
 </nav>
@@ -1259,7 +1280,7 @@ window.__QJ_APP_CONSUME();
 /* 构建号自检：页面若跑的是旧缓存（HTML/JS 未更新），自动刷新一次拿到新版本。
    三处必须一致：本脚本 BUILD、app.js 的 QJ_BUILD、version.json 的 build。 */
 (function () {
-  var BUILD = '20261227-2128';
+  var BUILD = '20261227-2224';
   var KEY = 'qj_build_reload';
   // 全局强制更新入口：任何页面都能调用。刷新前把已分析好的洞察结果落盘，
   // 结果缓存跨构建号有效（键里只有评级协议+设置+棋谱，不含 BUILD），刷新后秒开恢复。
@@ -1305,7 +1326,7 @@ window.__QJ_APP_CONSUME();
     var sc = share();
     var ts = Date.now();
     var url = 'version.json?t=' + ts + (sc ? '&sharecode=' + encodeURIComponent(sc) : '');
-    var mirrorUrl = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@746a729f633beb1c5e18b7476509a230ab71dab9/version.json?t=' + ts;
+    var mirrorUrl = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@d9aaabaf8f71eccd36ca2ce98e7b16c803637ed2/version.json?t=' + ts;
     function fetchVersionOne(u) {
       var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
       var timer = setTimeout(function () { try { ctl && ctl.abort(); } catch (e) {} }, 3500);

@@ -12,15 +12,15 @@
  */
 'use strict';
 
-var SW_VERSION = 'wzq-cache-20261227-2128a';
+var SW_VERSION = 'wzq-cache-20261227-2224a';
 var CACHE = 'wzq-static-' + SW_VERSION;
 // 固定不可变 commit 镜像：jsDelivr @branch 有 12h 缓存且忽略 ?v=，会把旧 worker/app 写进新缓存键。
 // 固定 40 位 commit sha 内容永不变，再叠加正文版本标记二次校验，彻底杜绝新旧混装。
-var MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@746a729f633beb1c5e18b7476509a230ab71dab9/';
+var MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@d9aaabaf8f71eccd36ca2ce98e7b16c803637ed2/';
 var EXPECT_WORKER_TAG = 'QJ_WORKER_VERSION = 105';
-var EXPECT_APP_TAG = "QJ_BUILD = '20261227-2128'";
-var EXPECT_HTML_TAG = "var BUILD = '20261227-2128'";
-var EXPECT_CSS_TAG = '/* QJ_CSS_BUILD=20261227-2128 */';
+var EXPECT_APP_TAG = "QJ_BUILD = '20261227-2224'";
+var EXPECT_HTML_TAG = "var BUILD = '20261227-2224'";
+var EXPECT_CSS_TAG = '/* QJ_CSS_BUILD=20261227-2224 */';
 
 // 首屏核心资源：这些走缓存优先，命中即秒开。URL 带 ?v= 版本号，升级后自动失效。
 // insight-worker.js 按带 ?v=95 的完整查询串缓存（每次 Worker 版本升级 URL 随之变化），
@@ -28,10 +28,10 @@ var EXPECT_CSS_TAG = '/* QJ_CSS_BUILD=20261227-2128 */';
 var PRECACHE = [
   './',
   './index.html',
-  './styles.css?v=106',
-  './mobile.css?v=71',
+  './styles.css?v=107',
+  './mobile.css?v=72',
   './dep-bundle.js?v=320',
-  './app.js?v=328',
+  './app.js?v=329',
   './library-worker.js?v=1',
   './insight-worker.js?v=105',
   './engine/rapfi-single-044-simd128.js',
@@ -336,7 +336,7 @@ function precacheOne(cache, url, ms) {
   }).catch(function () {});
 }
 
-var CORE_PRECACHE = ['./', './index.html', './styles.css?v=106', './mobile.css?v=71', './dep-bundle.js?v=320', './app.js?v=328', './insight-worker.js?v=105', './engine/rapfi-multi-044-simd128.js', './engine/rapfi-single-044-simd128.js'];
+var CORE_PRECACHE = ['./', './index.html', './styles.css?v=107', './mobile.css?v=72', './dep-bundle.js?v=320', './app.js?v=329', './insight-worker.js?v=105', './engine/rapfi-multi-044-simd128.js', './engine/rapfi-single-044-simd128.js'];
 
 // 安装必须毫秒级完成：绝不阻塞等待国内慢速 GitHub Pages 网络预缓存，
 // 立即 skipWaiting，让 sw.js 一旦下载完立刻进入 activate 接管当前页面（拿到 COOP/COEP）。
