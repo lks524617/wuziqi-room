@@ -10,7 +10,7 @@
  *   上游开源项目 Rapfi（作者 dhbloo，GPLv3）：https://github.com/dhbloo/rapfi
  */
 
-var QJ_WORKER_VERSION = 102; // v321: 人机新增超保守/超激进：在真实 multiPV 候选内按攻/守棋形分最大化风格（允许牺牲部分胜率），并守必杀/必防底线；精确 044 内核/评估/规则/坐标不动
+var QJ_WORKER_VERSION = 103; // v322: 超保守/超激进改为真实五连窗口威胁棋形 + 自适应小损失预算（≤12%/10% 且绝对胜率不低于 30% 或最优 72%），杜绝死形/2% 崩盘手；精确 044 内核/评估/规则/坐标不动
 
 // Emscripten pthread 子工作线程会以 name="em-pthread" 加载本脚本。
 // 此时只需加载引擎脚本，其末尾的 `isPthread && Rapfi()` 会自动接管线程，
@@ -1989,13 +1989,14 @@ var AI_STYLES = {
   defensive:  { weight: -0.02, tolerance: 0.020, label: '保守' },
   balanced:   { weight: 0,      tolerance: 0,     label: '均衡' },
   aggressive: { weight: 0.02,   tolerance: 0.030, label: '激进' },
-  // v321 超保守/超激进：不再只做 2%~3% 容差内微调，而是把「封堵稳健 / 进攻压迫」放在首位。
-  // 在引擎真实同深度 multiPV 候选里，允许胜率损失 ≤ lossBudget 的候选参与风格竞争：
-  //   ultra_defense：优先取 defense（封堵对手最强棋形）最高的一手，即使胜率更低；
-  //   ultra_attack ：优先取 attack（自造活三/冲四/活四）最高的一手，即使胜率更低。
+  // v322 超保守/超激进：真实同深度 multiPV 候选中做“计算型风格”，而不是乱下：
+  //   - 损失预算收紧到 ≤10%（防守）/≤12%（进攻），并随当前最优胜率自适应收缩（topWin*0.25，最低 4%）；
+  //   - 候选绝对胜率不得低于 max(30%, topWin*72%)，彻底排除 2% 胜率的崩盘手/送子手；
+  //   - attack/defense 用 aiThreatScore 的真实五连窗口棋形分（活三/冲四/活四/双威胁），堵死的死四不再得分；
+  //   - 没有真实三/四进攻机会（或真实封堵价值）时按引擎最高胜率落子，不为风格硬走亏棋。
   // 两者都保留战术底线：能立即成五必走；对手下一手能成五必堵。
-  ultra_conservative: { weight: 0, tolerance: 0, label: '超保守', mode: 'ultra_defense', minCandidates: 10, lossBudget: 0.42 },
-  ultra_aggressive:   { weight: 0, tolerance: 0, label: '超激进', mode: 'ultra_attack',  minCandidates: 10, lossBudget: 0.42 }
+  ultra_conservative: { weight: 0, tolerance: 0, label: '超保守', mode: 'ultra_defense', minCandidates: 6, lossBudget: 0.10, styleMin: 200 },
+  ultra_aggressive:   { weight: 0, tolerance: 0, label: '超激进', mode: 'ultra_attack',  minCandidates: 6, lossBudget: 0.12, styleMin: 2500 }
 };
 var AI_DIRS = [[1, 0], [0, 1], [1, 1], [1, -1]];
 var AI_N = 15;
@@ -2042,6 +2043,31 @@ function aiPatternScore(b, x, y, c) {
   }
   aiPut(b, x, y, 0);
   return total + best * 0.5;
+}
+// v322 真实威胁棋形分：枚举穿过落点的全部五连窗口；窗口内被对手或边界挡住则作废。
+// 这样能识别活三、冲四、活四、双三，且两端被堵死的“死四”不会像 v321 的连续长度法那样拿到高分。
+function aiThreatScore(b, x, y, c) {
+  var total = 0, opp = 3 - c;
+  aiPut(b, x, y, c);
+  for (var d = 0; d < AI_DIRS.length; d++) {
+    var dx = AI_DIRS[d][0], dy = AI_DIRS[d][1];
+    for (var s = -4; s <= 0; s++) {
+      var stones = 0, blocked = false;
+      for (var k = 0; k < 5; k++) {
+        var v = aiAt(b, x + dx * (s + k), y + dy * (s + k));
+        if (v === -1 || v === opp) { blocked = true; break; }
+        if (v === c) stones++;
+      }
+      if (blocked) continue;
+      if (stones >= 5) total += 1000000;
+      else if (stones === 4) total += 30000;
+      else if (stones === 3) total += 2500;
+      else if (stones === 2) total += 250;
+      else if (stones === 1) total += 15;
+    }
+  }
+  aiPut(b, x, y, 0);
+  return total;
 }
 function aiNearCount(b, x, y) {
   var n = 0;
@@ -2410,31 +2436,31 @@ async function aiMove(token, moves, budgetMs, ruleId, rawOptions, styleKey, aiCo
     var tmp = board.slice();
     aiPut(tmp, x, y, aiColor);
     var isFive = aiFive(tmp, x, y, aiColor);
-    var pair = isFive
-      ? { attack: 1, defense: 0 }
-      : {
-          attack: Math.min(1, aiPatternScore(board, x, y, aiColor) / 20000),
-          defense: Math.min(1, aiPatternScore(board, x, y, 3 - aiColor) / 20000)
-        };
+    var attRaw = isFive ? 1000000 : aiThreatScore(board, x, y, aiColor);
+    var defRaw = isFive ? 0 : aiThreatScore(board, x, y, 3 - aiColor);
+    var pair = { attack: Math.min(1, attRaw / 20000), defense: Math.min(1, defRaw / 20000) };
     var bias = style.weight * (pair.attack - pair.defense);
     return {
       x: x, y: y, win: +c.win.toFixed(4),
       attack: +pair.attack.toFixed(3), defense: +pair.defense.toFixed(3),
+      attackRaw: attRaw, defenseRaw: defRaw,
       five: isFive ? 1 : 0,
       score: +(c.win + bias).toFixed(4), primary: i === 0 || (multi.best && x === multi.best.x && y === multi.best.y)
     };
   });
   if (!results.length) {
     var fb = multi.best;
-    results = [{ x: fb.x, y: fb.y, win: 0.5, score: 0.5, attack: 0, defense: 0, primary: true }];
+    results = [{ x: fb.x, y: fb.y, win: 0.5, score: 0.5, attack: 0, defense: 0, attackRaw: 0, defenseRaw: 0, five: 0, primary: true }];
   }
   var ultraChosen = null;
   if (ultra) {
     var byWinAll = results.slice().sort(function (a, b) { return b.win - a.win; });
     var topWin = byWinAll.length ? byWinAll[0].win : 0;
-    var lossBudget = style.lossBudget || 0.42;
-    // 只从与最优胜率相差不超过 lossBudget 的真实候选里挑；超保守连优势局也愿意放弃部分胜率换稳。
-    var pool = results.filter(function (r) { return topWin - r.win <= lossBudget; });
+    // v322：损失预算随局面自适应收紧，绝不允许为了风格把胜率打到崩盘。
+    var baseBudget = style.lossBudget || 0.12;
+    var lossBudget = Math.min(baseBudget, Math.max(0.04, topWin * 0.25));
+    var floorWin = Math.max(0.30, topWin * 0.72);
+    var pool = results.filter(function (r) { return topWin - r.win <= lossBudget && r.win >= floorWin; });
     if (!pool.length) pool = byWinAll.slice(0, 1);
     // 战术底线①：能立即成五，任何风格都直接赢。
     var fiveNow = results.filter(function (r) { return r.five; });
@@ -2453,15 +2479,28 @@ async function aiMove(token, moves, budgetMs, ruleId, rawOptions, styleKey, aiCo
         var blocks = results.filter(function (r) { return !!threats[r.x + ',' + r.y]; });
         if (blocks.length) pool = blocks;
       }
-      // 风格最大化：超激进按 attack（自造活三/冲四/活四）降序，超保守按 defense（封堵对手棋形）降序；
-      // 棋形分相同才比胜率，确保风格特征压过微小胜率差。
-      pool.sort(function (a, b) {
-        var sa = style.mode === 'ultra_attack' ? a.attack : a.defense;
-        var sb = style.mode === 'ultra_attack' ? b.attack : b.defense;
-        if (Math.abs(sb - sa) > 1e-6) return sb - sa;
+      var isAttack = style.mode === 'ultra_attack';
+      var minStyle = style.styleMin || (isAttack ? 2500 : 200);
+      var styleBest = pool.slice().sort(function (a, b) {
+        var sa = isAttack ? a.attackRaw : a.defenseRaw;
+        var sb = isAttack ? b.attackRaw : b.defenseRaw;
+        if (sb !== sa) return sb - sa;
         return b.win - a.win;
-      });
-      ultraChosen = pool[0];
+      })[0];
+      var styleBestVal = styleBest ? (isAttack ? styleBest.attackRaw : styleBest.defenseRaw) : 0;
+      // 有真实三/四威胁（攻击）或真实封堵价值（防守）才按风格优先；否则按引擎胜率优先，
+      // 避免在没有任何攻防收益的位置为了“风格”走亏棋。
+      if (styleBest && styleBestVal >= minStyle) {
+        ultraChosen = styleBest;
+      } else {
+        var byWinPool = pool.slice().sort(function (a, b) {
+          if (b.win !== a.win) return b.win - a.win;
+          var ra = isAttack ? a.attackRaw : a.defenseRaw;
+          var rb = isAttack ? b.attackRaw : b.defenseRaw;
+          return rb - ra;
+        });
+        ultraChosen = byWinPool[0] || byWinAll[0];
+      }
     }
   }
   var maxWin = -1;
