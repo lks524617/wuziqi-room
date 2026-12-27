@@ -10,7 +10,7 @@
  *   上游开源项目 Rapfi（作者 dhbloo，GPLv3）：https://github.com/dhbloo/rapfi
  */
 
-var QJ_WORKER_VERSION = 104; // v326: 解题陪练/提示引擎规则修复——puzzleReply 不再硬编码 Rapfi 规则 1(Swap2)，改用题目 ruleId(连珠有禁手 4 / 无禁手 0)并 setRuleForce 强制重发；思考预算 1.2s→按调用方(陪练 1.7s / 提示 2.0s)，线程/哈希沿用当前配置
+var QJ_WORKER_VERSION = 105; // v329: 超激进改为「进攻大师」——真实威胁分级(活四/四三/双三/活三/静手做杀) + 引擎主变(PV)验证 + 惩罚无后续废冲四 + 远离主战场奇兵加权，预算内仍服从引擎胜率；v326: 解题陪练/提示引擎规则修复——puzzleReply 不再硬编码 Rapfi 规则 1(Swap2)，改用题目 ruleId(连珠有禁手 4 / 无禁手 0)并 setRuleForce 强制重发；思考预算 1.2s→按调用方(陪练 1.7s / 提示 2.0s)，线程/哈希沿用当前配置
 
 // Emscripten pthread 子工作线程会以 name="em-pthread" 加载本脚本。
 // 此时只需加载引擎脚本，其末尾的 `isPthread && Rapfi()` 会自动接管线程，
@@ -1996,7 +1996,10 @@ var AI_STYLES = {
   //   - 没有真实三/四进攻机会（或真实封堵价值）时按引擎最高胜率落子，不为风格硬走亏棋。
   // 两者都保留战术底线：能立即成五必走；对手下一手能成五必堵。
   ultra_conservative: { weight: 0, tolerance: 0, label: '超保守', mode: 'ultra_defense', minCandidates: 6, lossBudget: 0.10, styleMin: 200 },
-  ultra_aggressive:   { weight: 0, tolerance: 0, label: '超激进', mode: 'ultra_attack',  minCandidates: 6, lossBudget: 0.12, styleMin: 2500 }
+  // v329 超激进「进攻大师」：不再数到四就冲。候选仍取引擎同深度 multiPV，
+  // 选点改看「这一手能不能引出真正的杀」：活四/双四、四三、双活三、活三、
+  // 看似平淡但引擎主变下一手就是必胜威胁的静手做杀（暗藏杀招），并惩罚没有后续的废冲四。
+  ultra_aggressive:   { weight: 0, tolerance: 0, label: '超激进', mode: 'ultra_attack',  minCandidates: 6, lossBudget: 0.08 }
 };
 var AI_DIRS = [[1, 0], [0, 1], [1, 1], [1, -1]];
 var AI_N = 15;
@@ -2068,6 +2071,133 @@ function aiThreatScore(b, x, y, c) {
   }
   aiPut(b, x, y, 0);
   return total;
+}
+// ===== v329 超激进「进攻大师」：真实威胁分级 + 引擎主变验证 + 奇兵识别 =====
+// aiFiveThreat(b,x,y,c)：假设 c 已在 (x,y)，枚举穿过它的全部五连窗口。窗口被对手或边界挡住即作废，
+//   所以“死四/死三”不会得分。返回 five（已成五）与 winCount（下一手能直接成五的不同空点数：
+//   ≥2 = 活四/双四，人人皆知无法全堵；1 = 冲四，对手必须堵；0 = 没有四）。
+function aiFiveThreat(b, x, y, c) {
+  var opp = 3 - c, res = { five: false, winCount: 0, winMap: Object.create(null) };
+  for (var d = 0; d < AI_DIRS.length; d++) {
+    var dx = AI_DIRS[d][0], dy = AI_DIRS[d][1];
+    for (var s = -4; s <= 0; s++) {
+      var stones = 0, empties = 0, ex = 0, ey = 0, blocked = false;
+      for (var k = 0; k < 5; k++) {
+        var px = x + dx * (s + k), py = y + dy * (s + k);
+        var v = aiAt(b, px, py);
+        if (v === -1 || v === opp) { blocked = true; break; }
+        if (v === c) stones++;
+        else { empties++; ex = px; ey = py; }
+      }
+      if (blocked) continue;
+      if (stones >= 5) { res.five = true; return res; }
+      if (stones === 4 && empties === 1) {
+        var key = ex + ',' + ey;
+        if (!res.winMap[key]) { res.winMap[key] = 1; res.winCount++; }
+      }
+    }
+  }
+  return res;
+}
+// aiMoveThreat(b,x,y,c)：把 c 落在 (x,y) 后，沿四条线找“下一手能做成活四/冲四”的点：
+//   openThreeDirs：能做成活四（下一手两个成五点）的方向数——≥2 双活三，1 活三；
+//   latentDirs   ：能做成单四（下一手一个成五点）的方向数——≥1 眠三伏笔，≥2 双眠三做杀雏形。
+function aiMoveThreat(b, x, y, c) {
+  aiPut(b, x, y, c);
+  var ft = aiFiveThreat(b, x, y, c);
+  var out = { five: ft.five, winCount: ft.winCount, openFour: ft.winCount >= 2, four: ft.winCount === 1 && !ft.five,
+    openThreeDirs: 0, latentDirs: 0 };
+  if (!ft.five) {
+    var d, k, dd, qx, qy, w2;
+    var dirOpen = [0, 0, 0, 0], dirLat = [0, 0, 0, 0];
+    for (d = 0; d < AI_DIRS.length; d++) {
+      var dx = AI_DIRS[d][0], dy = AI_DIRS[d][1];
+      for (k = -4; k <= 4; k++) {
+        if (!k) continue;
+        qx = x + dx * k; qy = y + dy * k;
+        if (aiAt(b, qx, qy) !== 0) continue;
+        aiPut(b, qx, qy, c);
+        w2 = aiFiveThreat(b, qx, qy, c);
+        aiPut(b, qx, qy, 0);
+        if (w2.five) continue;
+        if (w2.winCount >= 2) dirOpen[d] = 1;
+        else if (w2.winCount === 1) dirLat[d] = 1;
+      }
+    }
+    for (dd = 0; dd < 4; dd++) { out.openThreeDirs += dirOpen[dd]; out.latentDirs += dirLat[dd]; }
+  }
+  aiPut(b, x, y, 0);
+  return out;
+}
+// aiPvChain：在棋盘副本上按引擎给出的主变(PV)推演——我方落子后，对手最强应手、我方下一手……
+// 统计 PV 里我方后续有几手是“真实先手威胁”（成五/活四/四三/双三/活三/四/眠三），
+// 以及 PV 是否演成必胜；PV[2] 就是必胜级威胁时记为 nextKiller（静手做杀 / 暗藏杀招）。
+function aiPvChain(board, x, y, aiColor, pvMoves) {
+  var sim = board.slice();
+  aiPut(sim, x, y, aiColor);
+  var opp = 3 - aiColor, atkMoves = 0, mate = false, nextKiller = false, sawOpp = false;
+  for (var i = 1; i < pvMoves.length && i < 15; i++) {
+    var p = pvMoves[i];
+    if (!p || p.x < 0 || p.y < 0 || p.x >= AI_N || p.y >= AI_N) break;
+    if (aiAt(sim, p.x, p.y) !== 0) break;
+    var col = (i % 2 === 1) ? opp : aiColor;
+    if (col === aiColor) {
+      var th = aiMoveThreat(sim, p.x, p.y, aiColor);
+      var strong = th.five || th.openFour || (th.four && th.openThreeDirs >= 1) || th.openThreeDirs >= 2;
+      var forcing = strong || th.four || th.openThreeDirs >= 1;
+      if (i === 2 && strong) nextKiller = true;
+      if (th.five) { mate = true; aiPut(sim, p.x, p.y, col); break; }
+      if (forcing) atkMoves++;
+    } else sawOpp = true;
+    aiPut(sim, p.x, p.y, col);
+  }
+  return { atkMoves: atkMoves, mate: mate, nextKiller: nextKiller, sawOpp: sawOpp };
+}
+// aiMainCluster：找棋盘上棋子最密集的 5×5 区域中心作为「主战场」中心。
+function aiMainCluster(board) {
+  var best = -1, bx = 7, by = 7;
+  for (var y = 0; y < AI_N; y++) for (var x = 0; x < AI_N; x++) {
+    var n = 0;
+    for (var dy = -2; dy <= 2; dy++) for (var dx = -2; dx <= 2; dx++) if (aiAt(board, x + dx, y + dy) > 0) n++;
+    if (n > best) { best = n; bx = x; by = y; }
+  }
+  return { x: bx, y: by, density: best };
+}
+// aiAttackProfile：把一手棋的进攻价值分级打分（越大越像人类顶尖进攻高手的杀招）：
+//   成五 100000 > 活四/双四 9400+ > 四三 8800 > 双活三 8600 > 静手做杀（主变下一手即必胜威胁）6200
+//   > 活三 5200 > 后续攻势（静手主变里还有两手以上先手）4600 > 双眠三 3400 > 眠三伏笔 900 > 单冲四 800（仅有主变证明能连成杀时才抬升，
+//   无后续的“白送先手冲四”反而扣分）。
+//   引擎主变里我方每多一手真实先手 +500，主变演成必胜 +3000；脱离主战场（离最密集区 ≥3 格）
+//   且确有威胁结构的奇兵 +400。
+function aiAttackProfile(board, x, y, c, pvMoves, mateHint) {
+  var th = aiMoveThreat(board, x, y, c);
+  var chain = aiPvChain(board, x, y, c, pvMoves || []);
+  var main = aiMainCluster(board);
+  var remote = Math.max(Math.abs(x - main.x), Math.abs(y - main.y)) >= 3;
+  var score = 0, tags = [];
+  if (th.five) { score = 100000; tags.push('成五'); }
+  else {
+    if (th.openFour) { score = 9000 + Math.min(4, th.winCount) * 200; tags.push('活四'); }
+    else if (th.four && th.openThreeDirs >= 1) { score = 8800; tags.push('四三'); }
+    else if (th.openThreeDirs >= 2) { score = 8600; tags.push('双活三'); }
+    else if (th.four) { score = 800; tags.push('冲四'); }
+    else if (th.openThreeDirs === 1) { score = 5200; tags.push('活三'); }
+    else if (chain.nextKiller) { score = 6200; tags.push('静手做杀'); }
+    else if (chain.atkMoves >= 2) { score = 4600; tags.push('后续攻势'); }
+    else if (th.latentDirs >= 2) { score = 3400; tags.push('双眠三'); }
+    else if (th.latentDirs === 1) { score = 900; tags.push('眠三伏笔'); }
+    else { score = 0; tags.push('平淡'); }
+    score += Math.min(4, chain.atkMoves) * 500;
+    if (th.four && !th.openFour && th.openThreeDirs === 0 && !th.five) {
+      if (chain.mate) score += 6000;
+      else if (chain.atkMoves >= 2) score += 1800;
+      else if (chain.atkMoves === 1) score += 500;
+      else { score -= 600; tags.push('废冲四'); }
+    }
+    if ((chain.mate || mateHint > 0) && !th.five) { score += 3000; tags.push('主变必胜'); }
+    if (remote && score >= 900) { score += 400; tags.push('奇兵'); }
+  }
+  return { score: score, tags: tags, remote: remote, chain: chain, threat: th };
 }
 function aiNearCount(b, x, y) {
   var n = 0;
@@ -2159,7 +2289,7 @@ function aiSearch(moves, budgetMs, opts, watchdogMs) {
 // 于是出现「最佳点 H7、PV 却从 I7 起、胜率对不上」。
 // 新实现：按「轮次」分组，只取最后一个完整轮次；每个候选自带
 // win/eval/score/mate/depth/seldepth/nodes/nps/pv，全部同源。
-function parseMultiPV() {
+function parseMultiPVGroups() {
   var groups = [], group = [], cur = null;
   function closeCandidate() {
     if (cur && cur.win !== null && cur.best) group.push(cur);
@@ -2201,11 +2331,42 @@ function parseMultiPV() {
     else if (l.indexOf('INFO SPEED ') === 0) cur.nps = parseInt(l.slice(11), 10) || 0;
   }
   closeGroup();
+  return groups;
+}
+// v329：超激进专用候选补全——时间截止常把最后一轮迭代打断（只剩 1 个 PV），
+// 只剩一个候选就无从谈风格。这里在「深度不低于最深轮次-1」的轮次里挑候选最全的一轮，
+// 以最深轮次为基准去重合并（仅超激进 aiMove 使用；洞察/复盘仍走 parseMultiPV 的最深轮次口径）。
+function aiStyleCandidates(wantN) {
+  try {
+    var groups = parseMultiPVGroups();
+    if (!groups || !groups.length) return [];
+    var deepest = -1, gi, gj, gd, gdep;
+    for (gi = 0; gi < groups.length; gi++) {
+      gd = 0;
+      for (gj = 0; gj < groups[gi].length; gj++) { gdep = groups[gi][gj].depth || 0; if (gdep > gd) gd = gdep; }
+      groups[gi].__d = gd;
+      if (gd > deepest) deepest = gd;
+    }
+    var base = groups[groups.length - 1], bestFull = null, bestFullN = 0;
+    for (gi = 0; gi < groups.length; gi++) {
+      if (groups[gi].__d === deepest) base = groups[gi];
+      if (groups[gi].__d >= deepest - 1 && groups[gi].length > bestFullN) { bestFull = groups[gi]; bestFullN = groups[gi].length; }
+    }
+    var seen = Object.create(null), out = [];
+    function pushC(c) { if (!c || !c.best) return; var k = c.best.x + ',' + c.best.y; if (seen[k]) return; seen[k] = 1; out.push(c); }
+    for (gi = 0; gi < base.length; gi++) pushC(base[gi]);
+    if (bestFull && bestFull !== base) for (gi = 0; gi < bestFull.length && out.length < (wantN || 6); gi++) pushC(bestFull[gi]);
+    out.sort(function (a, b) { return a.idx - b.idx; });
+    return out.length ? out : (base || []);
+  } catch (e) { return []; }
+}
+// v319：按「最深迭代」选组，同深度取更晚的一组。
+// 旧实现按候选数最多选组：STOP 打断最后一轮时（只剩 3~5 个候选），会把前面
+// 浅层 8 候选整组当成最终结果，与独立 best/下一局面搜索冲突（候选 59% vs 落子后 44%，
+// 于是 0 损失却被评良、一选被标成转折）。候选数会随深度因剪枝变少，不能当质量指标。
+function parseMultiPV() {
+  var groups = parseMultiPVGroups();
   if (!groups.length) return [];
-  // v319：按「最深迭代」选组，同深度取更晚的一组。
-  // 旧实现按候选数最多选组：STOP 打断最后一轮时（只剩 3~5 个候选），会把前面
-  // 浅层 8 候选整组当成最终结果，与独立 best/下一局面搜索冲突（候选 59% vs 落子后 44%，
-  // 于是 0 损失却被评良、一选被标成转折）。候选数会随深度因剪枝变少，不能当质量指标。
   var final = null, bestGroupDepth = -1;
   for (var gi = 0; gi < groups.length; gi++) {
     var grp = groups[gi], gd = 0;
@@ -2440,7 +2601,9 @@ async function aiMove(token, moves, budgetMs, ruleId, rawOptions, styleKey, aiCo
   if (token !== scanToken) return;
   if (!multi.best) { sendFallback('引擎未返回着法，已应急落子'); return; }
 
-  var usable = multi.cands.filter(legal);
+  // v329：超激进取「合并后的同深度候选」（避免时间截止只剩 1 个 PV 时无从做风格取舍）
+  var styleCands = ultra ? aiStyleCandidates(multiN) : null;
+  var usable = ((styleCands && styleCands.length > multi.cands.length) ? styleCands : multi.cands).filter(legal);
   var results = usable.map(function (c, i) {
     var x = c.best.x, y = c.best.y;
     var tmp = board.slice();
@@ -2450,11 +2613,15 @@ async function aiMove(token, moves, budgetMs, ruleId, rawOptions, styleKey, aiCo
     var defRaw = isFive ? 0 : aiThreatScore(board, x, y, 3 - aiColor);
     var pair = { attack: Math.min(1, attRaw / 20000), defense: Math.min(1, defRaw / 20000) };
     var bias = style.weight * (pair.attack - pair.defense);
+    // v329：超激进候选额外做「进攻大师」评估（真实威胁分级 + 引擎主变验证 + 是否远离主战场）
+    var prof = ultra ? aiAttackProfile(board, x, y, aiColor, c.pv || [], c.mate || 0) : null;
     return {
       x: x, y: y, win: +c.win.toFixed(4),
       attack: +pair.attack.toFixed(3), defense: +pair.defense.toFixed(3),
       attackRaw: attRaw, defenseRaw: defRaw,
       five: isFive ? 1 : 0,
+      styleScore: prof ? prof.score : 0, tags: prof ? prof.tags : null,
+      pv: (c.pv || []).slice(0, 10),
       score: +(c.win + bias).toFixed(4), primary: i === 0 || (multi.best && x === multi.best.x && y === multi.best.y)
     };
   });
@@ -2466,10 +2633,13 @@ async function aiMove(token, moves, budgetMs, ruleId, rawOptions, styleKey, aiCo
   if (ultra) {
     var byWinAll = results.slice().sort(function (a, b) { return b.win - a.win; });
     var topWin = byWinAll.length ? byWinAll[0].win : 0;
-    // v322：损失预算随局面自适应收紧，绝不允许为了风格把胜率打到崩盘。
-    var baseBudget = style.lossBudget || 0.12;
-    var lossBudget = Math.min(baseBudget, Math.max(0.04, topWin * 0.25));
-    var floorWin = Math.max(0.30, topWin * 0.72);
+    var isAttack = style.mode === 'ultra_attack';
+    // v329：损失预算随局面自适应收紧，绝不允许为了风格把胜率打到崩盘。
+    // 超激进：≤8%（且 ≤ 最优胜率×18%，最低 3%），候选绝对胜率 ≥ max(30%, 最优×78%)。
+    // 超保守沿用 v322：≤10%（且 ≤ 最优胜率×25%，最低 4%），候选绝对胜率 ≥ max(30%, 最优×72%)。
+    var baseBudget = style.lossBudget || (isAttack ? 0.08 : 0.10);
+    var lossBudget = Math.min(baseBudget, Math.max(isAttack ? 0.03 : 0.04, topWin * (isAttack ? 0.18 : 0.25)));
+    var floorWin = Math.max(0.30, topWin * (isAttack ? 0.78 : 0.72));
     var pool = results.filter(function (r) { return topWin - r.win <= lossBudget && r.win >= floorWin; });
     if (!pool.length) pool = byWinAll.slice(0, 1);
     // 战术底线①：能立即成五，任何风格都直接赢。
@@ -2489,27 +2659,39 @@ async function aiMove(token, moves, budgetMs, ruleId, rawOptions, styleKey, aiCo
         var blocks = results.filter(function (r) { return !!threats[r.x + ',' + r.y]; });
         if (blocks.length) pool = blocks;
       }
-      var isAttack = style.mode === 'ultra_attack';
-      var minStyle = style.styleMin || (isAttack ? 2500 : 200);
-      var styleBest = pool.slice().sort(function (a, b) {
-        var sa = isAttack ? a.attackRaw : a.defenseRaw;
-        var sb = isAttack ? b.attackRaw : b.defenseRaw;
-        if (sb !== sa) return sb - sa;
-        return b.win - a.win;
-      })[0];
-      var styleBestVal = styleBest ? (isAttack ? styleBest.attackRaw : styleBest.defenseRaw) : 0;
-      // 有真实三/四威胁（攻击）或真实封堵价值（防守）才按风格优先；否则按引擎胜率优先，
-      // 避免在没有任何攻防收益的位置为了“风格”走亏棋。
-      if (styleBest && styleBestVal >= minStyle) {
-        ultraChosen = styleBest;
-      } else {
-        var byWinPool = pool.slice().sort(function (a, b) {
-          if (b.win !== a.win) return b.win - a.win;
-          var ra = isAttack ? a.attackRaw : a.defenseRaw;
-          var rb = isAttack ? b.attackRaw : b.defenseRaw;
-          return rb - ra;
+      if (isAttack) {
+        // v329 超激进「进攻大师」：
+        //   ① 预算池内按 styleScore（真实杀招分级 + 引擎主变验证 + 奇兵加权）选点；
+        //   ② 只有进攻质量分 ≥1800 且比“胜率最高候选”高出 800 分以上才改走，
+        //      否则服从引擎最高胜率——没有真实杀招/先手就绝不乱冲；
+        //   ③ 无后续的废冲四（styleScore ≤ 200）永远压不过引擎一选。
+        var poolByWin = pool.slice().sort(function (a, b) { return b.win - a.win; });
+        var topPool = poolByWin[0];
+        var atkPool = pool.slice().sort(function (a, b) {
+          if ((b.styleScore || 0) !== (a.styleScore || 0)) return (b.styleScore || 0) - (a.styleScore || 0);
+          return b.win - a.win;
         });
-        ultraChosen = byWinPool[0] || byWinAll[0];
+        var atkBest = atkPool[0];
+        if (atkBest && atkBest === topPool) ultraChosen = topPool;
+        else if (atkBest && (atkBest.styleScore || 0) >= 1800 && (atkBest.styleScore || 0) - (topPool.styleScore || 0) >= 800) ultraChosen = atkBest;
+        else ultraChosen = topPool;
+      } else {
+        // 超保守沿用 v322：有真实封堵价值（defenseRaw ≥ styleMin）就优先补厚防守，否则按胜率优先。
+        var minStyle = style.styleMin || 200;
+        var styleBest = pool.slice().sort(function (a, b) {
+          if (b.defenseRaw !== a.defenseRaw) return b.defenseRaw - a.defenseRaw;
+          return b.win - a.win;
+        })[0];
+        var styleBestVal = styleBest ? styleBest.defenseRaw : 0;
+        if (styleBest && styleBestVal >= minStyle) {
+          ultraChosen = styleBest;
+        } else {
+          var byWinPool = pool.slice().sort(function (a, b) {
+            if (b.win !== a.win) return b.win - a.win;
+            return b.defenseRaw - a.defenseRaw;
+          });
+          ultraChosen = byWinPool[0] || byWinAll[0];
+        }
       }
     }
   }
