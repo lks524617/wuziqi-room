@@ -48,7 +48,7 @@ check('index.html wantBuild=20261227-1150', /QJ_BUILD = '20261227-1150'/.test(ht
 check('index.html app.js?v=319', /app\.js\?v=321/.test(html));
 check('index.html QJ_APP_VERSION=321', /QJ_APP_VERSION = '321'/.test(html));
 check('index.html 提前注册 sw.js?v=10', /serviceWorker\.register\('\.\/sw\.js\?v=10'/.test(html));
-check('sw.js SW_VERSION 为新缓存名', /SW_VERSION = 'wzq-cache-20261227-1150'/.test(sw));
+check('sw.js SW_VERSION 为新缓存名', /SW_VERSION = 'wzq-cache-20261227-1150b'/.test(sw));
 check('sw.js PRECACHE app.js?v=319 与 worker?v=102', /app\.js\?v=321/.test(sw) && /insight-worker\.js\?v=102/.test(sw));
 check('app.js 使用 insight-worker.js?v=102', (app.match(/insight-worker\.js\?v=102/g) || []).length >= 2);
 check('app.js 注册 sw.js?v=10 并禁用 HTTP 缓存', /serviceWorker\.register\('\.\/sw\.js\?v=10', \{ updateViaCache: 'none' \}\)/.test(app));
