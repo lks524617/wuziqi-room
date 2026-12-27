@@ -10,7 +10,7 @@
  *   上游开源项目 Rapfi（作者 dhbloo，GPLv3）：https://github.com/dhbloo/rapfi
  */
 
-var QJ_WORKER_VERSION = 103; // v322: 超保守/超激进改为真实五连窗口威胁棋形 + 自适应小损失预算（≤12%/10% 且绝对胜率不低于 30% 或最优 72%），杜绝死形/2% 崩盘手；精确 044 内核/评估/规则/坐标不动
+var QJ_WORKER_VERSION = 104; // v326: 解题陪练/提示引擎规则修复——puzzleReply 不再硬编码 Rapfi 规则 1(Swap2)，改用题目 ruleId(连珠有禁手 4 / 无禁手 0)并 setRuleForce 强制重发；思考预算 1.2s→按调用方(陪练 1.7s / 提示 2.0s)，线程/哈希沿用当前配置
 
 // Emscripten pthread 子工作线程会以 name="em-pthread" 加载本脚本。
 // 此时只需加载引擎脚本，其末尾的 `isPthread && Rapfi()` 会自动接管线程，
@@ -2298,9 +2298,12 @@ async function aiProbe(moves, probeMs, aiColor, n) {
 
 /* 解题专用对手/提示：不走洞察式 probe→multiPV→风格微调长流水线。
  * 那套流程在解题页会出现「收到 ai 请求、只有 ai-progress、永远没有 ai-done」，
- * 用户表现就是引擎不应手。这里改为固定 1.2 秒搜索 + 2.2 秒看门狗，
- * 超时或未返回坐标立刻用棋形候选兜底落子，保证每一手都有回应。 */
-function puzzleReply(token, moves, aiColor, banned) {
+ * 用户表现就是引擎不应手。这里改为固定时间搜索 + 看门狗，
+ * 超时或未返回坐标立刻用棋形候选兜底落子，保证每一手都有回应。
+ * v326 修复：规则必须用调用方给的 ruleId（连珠有禁手=4 / 无禁手=0），
+ * 旧版硬编码 applySetup(1, ...) 是 Rapfi 规则 1（Swap2 长连不胜）——
+ * 黑无禁手、长连不算胜，连珠题面的评估整体反了，白棋明明能胜却当成必败乱下。 */
+function puzzleReply(token, moves, aiColor, banned, ruleId, budgetMs) {
   if (!booted) {
     self.postMessage({ evt: 'ai-fail', token: token, message: '引擎尚未就绪' });
     return;
@@ -2309,17 +2312,24 @@ function puzzleReply(token, moves, aiColor, banned) {
   var board = aiBoardFromMoves(moves);
   var ban = Object.create(null);
   for (var bi = 0; bi < (banned || []).length; bi++) ban[banned[bi].x + ',' + banned[bi].y] = 1;
+  var rule = (ruleId === undefined || ruleId === null || ruleId === '') ? 4 : Number(ruleId);
+  if (isNaN(rule)) rule = 4;
+  var budget = clampInt(budgetMs, 500, 8000, 1700);
   var opts = {
-    cutoff: 'movetime', nodesCap: 0, movetimeMs: 1200, ttClear: 'game',
-    strength: 100, threads: 2, hashMb: 128, watchdogMs: 2200
+    cutoff: 'movetime', nodesCap: 0, movetimeMs: budget, ttClear: 'game', strength: 100,
+    // 线程/哈希沿用当前配置：不把拆棋页设好的线程数改小、也不重复重分配哈希表
+    threads: currentThreads || clampInt(Number(navigator.hardwareConcurrency) || 4, 1, 16, 4),
+    hashMb: currentHashMb || 256, watchdogMs: budget + 1200
   };
-  applySetup(1, opts, false);
+  // setRuleForce 强制重发 INFO RULE（与拆棋分析同一套防失步口径：规则值变化时引擎自己清 TT）
+  setRuleForce(rule);
+  applySetup(rule, opts, false);
   clearLines();
   var boardCmd = buildYxboard(moves);
   cmd('YXBLOCKRESET');
   cmd(boardCmd);
   cmd('YXNBEST 1');
-  return waitForMove(2600, false, 2200).then(function (best) {
+  return waitForMove(budget + 2600, false, budget + 1200).then(function (best) {
     if (!best || best.x < 0 || best.y < 0 || best.x >= AI_N || best.y >= AI_N ||
         aiAt(board, best.x, best.y) !== 0 || ban[best.x + ',' + best.y]) {
       var alt = aiCandidates(board, moves, aiColor, null, banned || [], 1);
@@ -2332,7 +2342,7 @@ function puzzleReply(token, moves, aiColor, banned) {
     self.postMessage({
       evt: 'ai-done', token: token, move: best, win: 0.5, score: 0.5,
       style: 'balanced', primary: best, complexity: 'puzzle',
-      budgetMs: 1200, candidates: [{ x: best.x, y: best.y, win: 0.5, primary: true }],
+      budgetMs: budget, candidates: [{ x: best.x, y: best.y, win: 0.5, primary: true }],
       eval: '', nodes: 0, depth: 0, seldepth: 0, nps: 0, watchdog: false, elapsed: 0
     });
   });
@@ -2986,7 +2996,7 @@ function handleMessage(msg) {
   if (msg.cmd === 'ai' && (msg.purpose === 'puzzle-opponent' || msg.purpose === 'puzzle-hint')) {
     runBusinessWhenIdle(function () {
       bizInflight++;
-      Promise.resolve(puzzleReply(msg.token, msg.moves || [], msg.aiColor, msg.banned || []))
+      Promise.resolve(puzzleReply(msg.token, msg.moves || [], msg.aiColor, msg.banned || [], msg.ruleId, msg.budgetMs))
         .catch(function (err) { reportFault('puzzlefault', msg.token, err); })
         .then(function () { bizInflight = Math.max(0, bizInflight - 1); });
     });

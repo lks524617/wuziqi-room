@@ -1,7 +1,7 @@
 {
-  "build": "20261227-1640",
+  "build": "20261227-1745",
   "resources": {
-    "app.js": "324",
+    "app.js": "325",
     "peer-cloud.js": "1",
     "peerjs.min.js": "1",
     "local-cloud.js": "1",
@@ -9,7 +9,7 @@
     "gomoku.js": "31",
     "renju-forbidden.js": "1",
     "puzzles-data.js": "2",
-    "insight-worker.js": "103",
+    "insight-worker.js": "104",
     "styles.css": "103",
     "mobile.css": "68",
     "lizzie-assets.js": "4",
@@ -17,7 +17,7 @@
     "renju-search.js": "3",
     "renju-search-worker.js": "5",
     "renju-main-fallback.js": "3",
-    "note": "v325 (20261227-1640)：解题训练 2.0 全面重构——① 题库彻底改为「内嵌轻量清单 + 按题集懒加载 puzzle-data/*.json（48 套 13,441 题，Cache Storage 缓存、失败自动回退 CDN）」，不再启动时拉 1.9MB puzzles-data.js 单文件，修复「题库加载半天 / 题库脚本加载失败」；② 参考 renju.pages.dev 与半步五子棋补齐：继续做题、每日一题、随机一题、错题本、我的收藏、题集分类/搜索/难度筛选、搜索、进度条与已解统计、连胜、计时、重做、悔棋、提示、看解答、上一题/下一题、随机出题、移动端适配；③ VCF 改为真正的「连续冲四」规则：答案线校验 + 守方唯一防点自动应手 + 本地 VCF 搜索提示，非法手自动撤回并记错题；④ 选点/选择题对照 options 即时判题，支持多选、错点标红、漏点提示；三手胜/VCT/残局由 Rapfi 引擎按需陪练（首次落子才启动引擎，不阻塞题库浏览），提示走引擎一选、兼容代理行动；⑤ 解题棋盘补齐落子音效（与对局同一套 playStone / 成功和弦）与鼠标悬停前瞻（半透明预落子 + 十字准线，选点题为虚线圈），悬停走轻量重绘不触发面板与计时刷新。app v324 / styles v103 / mobile v68 / sw wzq-cache-20261227-1640a",
+    "note": "v326 (20261227-1745)：修复解题陪练/提示引擎规则错乱导致的「明明能赢却乱下必败点」——解谜引擎的 worker 路径旧版把 Rapfi 规则硬编码为 1（Swap2 长连不胜：黑无禁手、长连不算胜），连珠（有禁手）题面在错误规则下评估整体反转，白棋本可 +M25 强制取胜却选成 -M6 的必败点；现改为按题目 ruleId 设规则（连珠有禁手=4 / 无禁手=0）并强制重发 INFO RULE，陪练思考 1.7s（提示 2.0s）、线程与哈希沿用当前配置；同时同步 worker v104 内嵌源。app v325 / worker v104 / styles v103 / mobile v68 / sw wzq-cache-20261227-1745a",
     "library-worker.js": "1",
     "renju-lib-loader.js": "1"
   },
