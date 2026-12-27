@@ -2659,3 +2659,13 @@ select.an-native-select{
   #ai-levels button{padding:6px 0;font-size:10px}
   #ai-levels button em{font-size:8px}
 }
+
+/* v321: 五档风格均分一行 */
+#ai-styles{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+#ai-styles button{padding:7px 1px;font-size:10.5px}
+#ai-styles button em{font-size:8.5px;margin-top:2px}
+@media (max-width: 520px){
+  #ai-styles{gap:3px}
+  #ai-styles button{padding:6px 0;font-size:10px}
+  #ai-styles button em{font-size:8px}
+}

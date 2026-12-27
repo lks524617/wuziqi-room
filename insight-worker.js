@@ -10,7 +10,7 @@
  *   上游开源项目 Rapfi（作者 dhbloo，GPLv3）：https://github.com/dhbloo/rapfi
  */
 
-var QJ_WORKER_VERSION = 101; // v319: 修复复盘后盘自动 150ms 降档、MultiPV 取旧轮次、节点统计误取单候选、STOP 残留污染；精确 044 内核/评估/规则/坐标不动
+var QJ_WORKER_VERSION = 102; // v321: 人机新增超保守/超激进：在真实 multiPV 候选内按攻/守棋形分最大化风格（允许牺牲部分胜率），并守必杀/必防底线；精确 044 内核/评估/规则/坐标不动
 
 // Emscripten pthread 子工作线程会以 name="em-pthread" 加载本脚本。
 // 此时只需加载引擎脚本，其末尾的 `isPthread && Rapfi()` 会自动接管线程，
@@ -1988,7 +1988,14 @@ function colorOfPly(ply) { return (ply % 2 === 1) ? 1 : 2; } // 第1手黑、第
 var AI_STYLES = {
   defensive:  { weight: -0.02, tolerance: 0.020, label: '保守' },
   balanced:   { weight: 0,      tolerance: 0,     label: '均衡' },
-  aggressive: { weight: 0.02,   tolerance: 0.030, label: '激进' }
+  aggressive: { weight: 0.02,   tolerance: 0.030, label: '激进' },
+  // v321 超保守/超激进：不再只做 2%~3% 容差内微调，而是把「封堵稳健 / 进攻压迫」放在首位。
+  // 在引擎真实同深度 multiPV 候选里，允许胜率损失 ≤ lossBudget 的候选参与风格竞争：
+  //   ultra_defense：优先取 defense（封堵对手最强棋形）最高的一手，即使胜率更低；
+  //   ultra_attack ：优先取 attack（自造活三/冲四/活四）最高的一手，即使胜率更低。
+  // 两者都保留战术底线：能立即成五必走；对手下一手能成五必堵。
+  ultra_conservative: { weight: 0, tolerance: 0, label: '超保守', mode: 'ultra_defense', minCandidates: 10, lossBudget: 0.42 },
+  ultra_aggressive:   { weight: 0, tolerance: 0, label: '超激进', mode: 'ultra_attack',  minCandidates: 10, lossBudget: 0.42 }
 };
 var AI_DIRS = [[1, 0], [0, 1], [1, 1], [1, -1]];
 var AI_N = 15;
@@ -2364,7 +2371,7 @@ async function aiMove(token, moves, budgetMs, ruleId, rawOptions, styleKey, aiCo
   // 旧版用 320ms 短搜索去推翻 4500ms 主搜索，等于把引擎削成弱手，已废弃。
   // 唯一例外：带 slipRate 的人机降档（2500 / 2800）走下面的 multiPV 分支——
   // 引擎本身仍是满强度，只是在「候选胜率损失 ≤ slipLoss」的范围内按 slipRate 概率改走次优。
-  if (!style.weight && !(opts.slipRate > 0)) {
+  if (!style.weight && !style.mode && !(opts.slipRate > 0)) {
     self.postMessage({ evt: 'ai-progress', token: token, stage: 'primary', message: '引擎正在推演…' });
     var primary = await aiSearch(moves, formalBudget, opts, watchdogMs);
     if (token !== scanToken) return;
@@ -2390,8 +2397,10 @@ async function aiMove(token, moves, budgetMs, ruleId, rawOptions, styleKey, aiCo
   // 【保守 / 激进】用引擎原生 multiPV 给出的一组同等深度候选，
   // 只在这组真实候选里、且胜率差落在极小容差内时按棋形偏好微调；
   // 引擎候选不可用时直接退回引擎最佳手，绝不自己造候选、绝不短搜索重评。
-  self.postMessage({ evt: 'ai-progress', token: token, stage: 'primary', message: '引擎正在推演多候选…' });
-  var multi = await aiSearchMulti(moves, formalBudget, candCount || 5, opts, watchdogMs);
+  self.postMessage({ evt: 'ai-progress', token: token, stage: 'primary', message: style.mode ? '引擎正在按风格推演多候选…' : '引擎正在推演多候选…' });
+  var ultra = style.mode === 'ultra_attack' || style.mode === 'ultra_defense';
+  var multiN = Math.max(candCount || 5, style.minCandidates || 0);
+  var multi = await aiSearchMulti(moves, formalBudget, multiN, opts, watchdogMs);
   if (token !== scanToken) return;
   if (!multi.best) { sendFallback('引擎未返回着法，已应急落子'); return; }
 
@@ -2400,7 +2409,8 @@ async function aiMove(token, moves, budgetMs, ruleId, rawOptions, styleKey, aiCo
     var x = c.best.x, y = c.best.y;
     var tmp = board.slice();
     aiPut(tmp, x, y, aiColor);
-    var pair = aiFive(tmp, x, y, aiColor)
+    var isFive = aiFive(tmp, x, y, aiColor);
+    var pair = isFive
       ? { attack: 1, defense: 0 }
       : {
           attack: Math.min(1, aiPatternScore(board, x, y, aiColor) / 20000),
@@ -2410,12 +2420,49 @@ async function aiMove(token, moves, budgetMs, ruleId, rawOptions, styleKey, aiCo
     return {
       x: x, y: y, win: +c.win.toFixed(4),
       attack: +pair.attack.toFixed(3), defense: +pair.defense.toFixed(3),
+      five: isFive ? 1 : 0,
       score: +(c.win + bias).toFixed(4), primary: i === 0 || (multi.best && x === multi.best.x && y === multi.best.y)
     };
   });
   if (!results.length) {
     var fb = multi.best;
     results = [{ x: fb.x, y: fb.y, win: 0.5, score: 0.5, attack: 0, defense: 0, primary: true }];
+  }
+  var ultraChosen = null;
+  if (ultra) {
+    var byWinAll = results.slice().sort(function (a, b) { return b.win - a.win; });
+    var topWin = byWinAll.length ? byWinAll[0].win : 0;
+    var lossBudget = style.lossBudget || 0.42;
+    // 只从与最优胜率相差不超过 lossBudget 的真实候选里挑；超保守连优势局也愿意放弃部分胜率换稳。
+    var pool = results.filter(function (r) { return topWin - r.win <= lossBudget; });
+    if (!pool.length) pool = byWinAll.slice(0, 1);
+    // 战术底线①：能立即成五，任何风格都直接赢。
+    var fiveNow = results.filter(function (r) { return r.five; });
+    if (fiveNow.length) {
+      fiveNow.sort(function (a, b) { return b.win - a.win; });
+      ultraChosen = fiveNow[0];
+    } else {
+      // 战术底线②：对手下一手能成五，先堵住，绝不为风格把棋直接送输。
+      var threats = Object.create(null), threatCount = 0;
+      for (var ty = 0; ty < AI_N; ty++) for (var tx = 0; tx < AI_N; tx++) {
+        if (aiAt(board, tx, ty) !== 0) continue;
+        var tb = board.slice(); aiPut(tb, tx, ty, 3 - aiColor);
+        if (aiFive(tb, tx, ty, 3 - aiColor)) { threats[tx + ',' + ty] = 1; threatCount++; }
+      }
+      if (threatCount) {
+        var blocks = results.filter(function (r) { return !!threats[r.x + ',' + r.y]; });
+        if (blocks.length) pool = blocks;
+      }
+      // 风格最大化：超激进按 attack（自造活三/冲四/活四）降序，超保守按 defense（封堵对手棋形）降序；
+      // 棋形分相同才比胜率，确保风格特征压过微小胜率差。
+      pool.sort(function (a, b) {
+        var sa = style.mode === 'ultra_attack' ? a.attack : a.defense;
+        var sb = style.mode === 'ultra_attack' ? b.attack : b.defense;
+        if (Math.abs(sb - sa) > 1e-6) return sb - sa;
+        return b.win - a.win;
+      });
+      ultraChosen = pool[0];
+    }
   }
   var maxWin = -1;
   for (var r0 = 0; r0 < results.length; r0++) maxWin = Math.max(maxWin, results[r0].win);
@@ -2426,12 +2473,12 @@ async function aiMove(token, moves, budgetMs, ruleId, rawOptions, styleKey, aiCo
     if (b.win !== a.win) return b.win - a.win;
     return b.score - a.score;
   });
-  var chosen = eligible[0];
+  var chosen = ultraChosen;
+  if (!chosen) chosen = eligible[0];
   // 【人机降档 2500 / 2800】引擎仍是满强度 Rapfi，只在 multiPV 真实候选里做「有限损失」取舍：
   // 以 slipRate 概率改走胜率损失 ≤ slipLoss 的次优候选；损失超过 slipLoss 的候选一律不选。
-  // 这样基本防守/定式/简单杀与 3000+ 同源（不会变弱智），差距只落在本来就有多个可下点、
-  // 或唯一解只有微弱差距（≤ slipLoss）的复杂局面上。风格（保守/激进）先选完，再叠加 slip。
-  if (opts.slipRate > 0 && Math.random() < opts.slipRate) {
+  // 超保守/超激进档位本身已是完整风格取舍，不再叠加 slip 随机，避免把风格特色冲掉。
+  if (!ultra && opts.slipRate > 0 && Math.random() < opts.slipRate) {
     var byWin = results.slice().sort(function (a, b) { return b.win - a.win; });
     var bestRes = byWin[0];
     var slipAlts = byWin.slice(1).filter(function (r) { return bestRes.win - r.win <= opts.slipLoss; });
