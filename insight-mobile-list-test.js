@@ -95,7 +95,7 @@ ok(/BUILD = '20261227-1230'/.test(html), 'index.html 构建号保持 v322');
 const sw = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8');
 ok(/SW_VERSION = 'wzq-cache-20261227-1430m'/.test(sw), 'SW 缓存版本已升级，强制替换旧 SW');
 ok(/mobile\.css\?v=67/.test(sw), 'SW 预缓存同步 mobile.css?v=67');
-ok(/5ffe721c7691917c800c84490dc9a7d0c3016a86/.test(sw), 'SW 镜像指向包含新布局的提交');
+ok(/02b32ac112a781c8f8a4feef21e14feaae1c7533/.test(sw), 'SW 镜像指向包含新布局的提交');
 ok(/function patchedHtmlText/.test(sw) && /MOBILE_INSIGHT_PATCH/.test(sw), 'SW 具备 HTML 动态补丁能力');
 ok(/u\.searchParams\.set\('_sw', SW_VERSION\)/.test(sw), 'SW 激活后自动重载已打开页面且防循环');
 
