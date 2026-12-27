@@ -1,4 +1,4 @@
-/* QJ_CSS_BUILD=20261227-2128 */
+/* QJ_CSS_BUILD=20261227-2224 */
 /* =====================================================================
    棋间 · 手机端独立设计系统  (mobile.css)
    ---------------------------------------------------------------------
@@ -97,7 +97,7 @@ html.is-mobile .footer-dot{color:var(--m-line)}
 
 /* ---------- 底部标签栏（核心：桌面没有） ---------- */
 html.is-mobile .mobile-nav{
-  display:grid;grid-template-columns:repeat(7,minmax(0,1fr));
+  display:grid;grid-template-columns:repeat(8,minmax(0,1fr));
   position:fixed;left:0;right:0;bottom:var(--chrome-b);z-index:60;
   height:var(--m-nav-h);
   padding:2px 4px env(safe-area-inset-bottom,0px);
@@ -575,7 +575,7 @@ html.is-mobile .toast{
 /* ---------- 横屏：棋盘与侧栏左右分栏（不同于竖屏） ---------- */
 @media(max-width:900px) and (orientation:landscape) and (max-height:520px){
   html.is-mobile .site-header{height:calc(44px + env(safe-area-inset-top,0px))}
-  html.is-mobile .mobile-nav{height:calc(46px + env(safe-area-inset-bottom,0px));grid-template-columns:repeat(7,minmax(0,1fr));padding:2px 3px env(safe-area-inset-bottom,0px)}
+  html.is-mobile .mobile-nav{height:calc(46px + env(safe-area-inset-bottom,0px));grid-template-columns:repeat(8,minmax(0,1fr));padding:2px 3px env(safe-area-inset-bottom,0px)}
   html.is-mobile .mobile-nav a{min-height:40px;flex-direction:row;gap:4px;font-size:10px}
   html.is-mobile .mobile-nav a svg{width:15px;height:15px}
   html.is-mobile .view{padding:8px 12px 12px}
@@ -1622,3 +1622,74 @@ html:not(.is-mobile) .ilt-more{display:none}
 html.is-mobile .insight-col-report{order:3}
 html.is-mobile .insight-col-report .insight-assess{display:flex;flex-direction:column;gap:12px}
 html.is-mobile .insight-col-report .ins-card{width:100%;flex:none}
+
+/* ============================================================
+   v330 · 学习中心（手机端深色主题覆盖；颜色继承 mobile.css 变量）
+   ============================================================ */
+html.is-mobile #view-learn{max-width:none;padding:0 12px}
+html.is-mobile #view-learn .page-head{padding:20px 0 14px;flex-direction:column;align-items:flex-start;gap:10px}
+html.is-mobile #view-learn .page-head h1{font-size:24px;margin:5px 0 4px}
+html.is-mobile #view-learn .page-head p{font-size:12px;line-height:1.65}
+html.is-mobile .learn-head-actions{display:flex;gap:8px;flex-wrap:wrap}
+html.is-mobile .learn-head-actions .ghost-btn{min-height:38px;padding:8px 13px;font-size:12.5px;background:var(--m-surface);color:var(--m-ink-2);border-color:var(--m-line)}
+html.is-mobile #learn-grid{display:flex;flex-direction:column;gap:12px;padding:14px 0 34px}
+html.is-mobile .learn-card{padding:14px 13px 15px;border-radius:16px;background:var(--card);border-color:var(--line);box-shadow:none}
+html.is-mobile .learn-card-head{gap:10px;margin-bottom:12px}
+html.is-mobile .learn-card-ttl h2{font-size:16px}
+html.is-mobile .learn-card-ttl p{font-size:11.5px}
+html.is-mobile .learn-step{width:28px;height:28px;border-radius:9px}
+html.is-mobile .learn-daily-top{gap:12px}
+html.is-mobile .learn-daily-date{width:70px;height:76px;border-radius:14px}
+html.is-mobile .learn-daily-date b{font-size:28px}
+html.is-mobile .learn-daily-info{min-width:150px}
+html.is-mobile .learn-daily-info h3{font-size:15px}
+html.is-mobile .learn-daily-stats{gap:12px 18px;margin:14px 0 2px}
+html.is-mobile .learn-stat b{font-size:20px}
+html.is-mobile .learn-week{gap:5px;margin:12px 0 2px}
+html.is-mobile .learn-week-day{font-size:10px}
+html.is-mobile .learn-week-dot{width:25px;height:25px}
+html.is-mobile .learn-actions{gap:8px;margin-top:14px}
+html.is-mobile .learn-actions .btn,html.is-mobile .learn-actions .ghost-btn{flex:1 1 auto;min-height:44px;padding:10px 12px;font-size:13px}
+html.is-mobile .learn-actions .btn{flex-basis:100%}
+html.is-mobile .learn-book-top b{font-size:34px}
+html.is-mobile .learn-book-recent li{font-size:12px}
+html.is-mobile .learn-chip{font-size:11px;background:var(--m-surface);border-color:var(--m-line);color:var(--m-ink-2)}
+html.is-mobile .learn-empty{background:var(--m-surface);border-color:var(--m-line);color:var(--m-muted);font-size:12px;padding:13px 13px 12px}
+html.is-mobile .learn-empty b{color:var(--m-ink)}
+html.is-mobile .learn-empty .btn{width:100%;min-height:42px;margin-top:8px}
+html.is-mobile .learn-coach-meta{gap:6px;margin-bottom:10px}
+html.is-mobile .learn-meta-tag{font-size:11px;padding:3px 9px;background:var(--m-surface);border-color:var(--m-line);color:var(--m-ink-2)}
+html.is-mobile .learn-meta-tag b{color:var(--m-gold)}
+html.is-mobile .learn-coach-cols,html.is-mobile .learn-curve-cols{grid-template-columns:minmax(0,1fr);gap:12px}
+html.is-mobile .learn-mistake{padding:10px 11px;border-radius:11px;background:var(--m-surface)}
+html.is-mobile .lm-head{font-size:11.5px;gap:6px}
+html.is-mobile .lm-loss{margin-left:0;flex-basis:100%;font-size:11px}
+html.is-mobile .lm-line{font-size:12px}
+html.is-mobile .lm-line b{background:var(--amber-soft);color:var(--m-ink)}
+html.is-mobile .lm-tip{font-size:11.5px}
+html.is-mobile .learn-coach-box{background:var(--m-surface);border-color:var(--m-line);padding:11px 12px}
+html.is-mobile .learn-coach-box p,html.is-mobile .learn-coach-box ul{font-size:12px}
+html.is-mobile .learn-rec-item{min-height:52px;padding:10px 12px;border-color:rgba(227,178,106,.42);background:var(--amber-soft)}
+html.is-mobile .learn-rec-item b{font-size:13px;color:var(--m-ink)}
+html.is-mobile .learn-rec-item span{font-size:11.5px}
+html.is-mobile .learn-rec-item em{color:var(--m-gold)}
+html.is-mobile .learn-topics{grid-template-columns:minmax(0,1fr);gap:9px}
+html.is-mobile .learn-topic{padding:12px 12px 11px;background:var(--m-surface)}
+html.is-mobile .learn-topic p{min-height:0;font-size:11.5px}
+html.is-mobile .learn-topic-ico{background:var(--m-surface-2);border-color:var(--m-line);color:var(--m-gold)}
+html.is-mobile .learn-topic-go{min-height:40px;padding:7px 14px;background:var(--m-surface-2);border-color:rgba(227,178,106,.42);color:var(--m-gold)}
+html.is-mobile .learn-topic-go:active{background:var(--amber);color:#101418}
+html.is-mobile .learn-train-note{font-size:11px}
+html.is-mobile .learn-view-toggle{background:var(--m-surface);border-color:var(--m-line)}
+html.is-mobile .learn-view-toggle button{padding:8px 13px;min-height:36px;color:var(--m-muted)}
+html.is-mobile .learn-view-toggle button.on{background:var(--amber);color:#101418}
+html.is-mobile .learn-chart-wrap{background:var(--m-surface);border-color:var(--m-line);padding:6px 4px 4px}
+html.is-mobile .lc-tick{font-size:10px}
+html.is-mobile .lc-val{font-size:12px}
+html.is-mobile .learn-chart-legend{font-size:10.5px;gap:8px;padding:4px 6px 3px}
+html.is-mobile .lc-key{margin-left:0;flex-basis:100%;white-space:normal}
+html.is-mobile .learn-curve-stats{gap:6px}
+html.is-mobile .learn-curve-stats .learn-stat{padding:7px 8px;background:var(--m-surface);border-color:var(--m-line)}
+html.is-mobile .learn-curve-stats .learn-stat b{font-size:17px}
+html.is-mobile .learn-curve-list li{background:var(--m-surface);border-color:var(--m-line);padding:7px 9px}
+html.is-mobile .learn-curve-note{font-size:11px}
