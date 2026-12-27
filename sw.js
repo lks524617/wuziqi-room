@@ -12,11 +12,11 @@
  */
 'use strict';
 
-var SW_VERSION = 'wzq-cache-20261227-1230b';
+var SW_VERSION = 'wzq-cache-20261227-1430m';
 var CACHE = 'wzq-static-' + SW_VERSION;
 // 固定不可变 commit 镜像：jsDelivr @branch 有 12h 缓存且忽略 ?v=，会把旧 worker/app 写进新缓存键。
 // 固定 40 位 commit sha 内容永不变，再叠加正文版本标记二次校验，彻底杜绝新旧混装。
-var MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@f8c3a98069f3a0e03687598f8820026fe49d172b/';
+var MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@5ffe721c7691917c800c84490dc9a7d0c3016a86/';
 var EXPECT_WORKER_TAG = 'QJ_WORKER_VERSION = 103';
 var EXPECT_APP_TAG = "QJ_BUILD = '20261227-1230'";
 
@@ -27,7 +27,7 @@ var PRECACHE = [
   './',
   './index.html',
   './styles.css?v=102',
-  './mobile.css?v=65',
+  './mobile.css?v=67',
   './dep-bundle.js?v=320',
   './app.js?v=322',
   './library-worker.js?v=1',
@@ -87,6 +87,95 @@ function isHtmlAsset(urlOrPath) {
   } catch (e) { return false; }
 }
 
+// 手机端洞察布局热补丁（SW 注入，防旧缓存 HTML 与豆包整份覆盖 index.html 把布局打回原形）：
+// 局面评估/胜率轨迹搬到棋盘正下方，棋盘满宽，逐手一览默认折叠只显示最新 6 手。
+// 若 HTML 已带 index.html 内的原生补丁（insight-list-toggle），不重复注入。
+var MOBILE_INSIGHT_PATCH = `<style id="qj-mobile-insight-patch">
+@media(max-width:900px){
+html.is-mobile .insight-col-board{display:flex;flex-direction:column;width:100%}
+html.is-mobile .insight-board-col{width:100%;max-width:none;padding:10px}
+html.is-mobile .insight-board-frame{display:block;width:100%;max-width:none;margin:0 auto;padding:clamp(6px,2vw,12px);aspect-ratio:1}
+html.is-mobile .insight-board-frame canvas{width:100%;height:100%}
+html.is-mobile .ins-list-toggle{display:inline-flex;align-items:center;gap:6px;background:none;border:0;padding:0;font:inherit;font-size:13px;font-weight:700;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+html.is-mobile .ins-list-toggle .ilt-caret{display:inline-block;font-size:11px;color:var(--m-gold);transform:rotate(90deg);transition:transform .18s}
+html.is-mobile .list-card.is-collapsed .ins-list-toggle .ilt-caret{transform:rotate(0deg)}
+html.is-mobile .list-card.is-collapsed .insight-move-list .im-row:not(:nth-last-child(-n+6)){display:none}
+html.is-mobile .list-card.is-collapsed .ins-card-title>span{display:none}
+html.is-mobile .list-card.is-collapsed .ins-card-title::after{content:"最新 6 手 · 点标题展开";font-size:10px;color:var(--m-muted);font-weight:400}
+html.is-mobile .ilt-more{display:block;width:100%;margin-top:8px;padding:9px 10px;border:1px dashed var(--m-line);border-radius:10px;background:var(--m-surface-2);color:var(--m-gold);font-size:11px;font-weight:600;text-align:center;cursor:pointer;-webkit-tap-highlight-color:transparent}
+html.is-mobile .list-card:not(.is-collapsed) .ilt-more{display:none}
+}
+html:not(.is-mobile) .ins-list-toggle{background:none;border:0;padding:0;font:inherit;color:inherit;cursor:default}
+html:not(.is-mobile) .ins-list-toggle .ilt-caret,html:not(.is-mobile) .ilt-more{display:none}
+</style>
+<script>
+(function(){
+  if(window.__QJ_MOBILE_INSIGHT_PATCHED) return;
+  window.__QJ_MOBILE_INSIGHT_PATCHED=1;
+  var SHOW=6,layout=document.querySelector('.insight-layout'),boardCol=document.querySelector('.insight-board-col'),
+      side=document.querySelector('.insight-side'),evalCard=document.querySelector('.eval-card'),
+      curveCard=document.querySelector('.curve-card'),listCard=document.querySelector('.list-card');
+  if(!layout||!boardCol||!side||!evalCard||!curveCard||!listCard) return;
+  var narrow=null,collapsed=true,btn=null,more=null,list=document.getElementById('insight-move-list');
+  function place(){
+    var want=document.documentElement.classList.contains('is-mobile')&&matchMedia('(max-width:900px)').matches;
+    if(want===narrow) return;
+    narrow=want;
+    if(want){
+      boardCol.parentNode.insertBefore(evalCard,boardCol.nextSibling);
+      boardCol.parentNode.insertBefore(curveCard,evalCard.nextSibling);
+    }else{
+      side.insertBefore(evalCard,side.firstChild);
+      side.insertBefore(curveCard,evalCard.nextSibling);
+    }
+  }
+  place();
+  addEventListener('resize',place);
+  listCard.id='insight-list-card';
+  var title=listCard.querySelector('.ins-card-title');
+  if(title){
+    var old=title.innerHTML;
+    btn=document.createElement('button');btn.type='button';btn.className='ins-list-toggle';btn.id='insight-list-toggle';
+    btn.setAttribute('aria-expanded','false');btn.setAttribute('aria-controls','insight-move-list');
+    btn.innerHTML='<span class="ilt-caret" aria-hidden="true">▸</span>逐手一览';
+    title.innerHTML='';title.appendChild(btn);
+    var sub=document.createElement('span');sub.innerHTML=old.replace(/^\\s*逐手一览\\s*/,'');title.appendChild(sub);
+  }
+  more=document.createElement('button');more.type='button';more.className='ilt-more';more.id='insight-list-more';
+  listCard.appendChild(more);
+  function sync(){
+    listCard.classList.toggle('is-collapsed',collapsed);
+    var n=list?list.querySelectorAll('.im-row').length:0;
+    if(btn) btn.setAttribute('aria-expanded',collapsed?'false':'true');
+    more.textContent=collapsed?('展开全部 '+n+' 手 ▾（当前仅显示最新 '+Math.min(SHOW,n)+' 手）'):'收起逐手一览 ▴';
+    more.style.display=(!collapsed||n<=SHOW)?'none':'';
+  }
+  function flip(){collapsed=!collapsed;sync();}
+  if(btn) btn.addEventListener('click',flip);
+  more.addEventListener('click',flip);
+  if(list&&MutationObserver) new MutationObserver(sync).observe(list,{childList:true});
+  sync();
+})();
+<\/script>`;
+
+function patchedHtmlText(txt) {
+  if (!txt || txt.indexOf('insight-list-toggle') >= 0 || txt.indexOf('insight-layout') < 0) return txt;
+  var at = txt.lastIndexOf('</body>');
+  if (at < 0) return txt;
+  return txt.slice(0, at) + MOBILE_INSIGHT_PATCH + txt.slice(at);
+}
+
+function patchedHtmlResponse(res) {
+  if (!res || !res.text) return Promise.resolve(res);
+  return res.text().then(function (txt) {
+    var h = new Headers(res.headers);
+    h.set('Content-Type', 'text/html; charset=utf-8');
+    h.delete('Content-Length');
+    h.delete('Content-Encoding');
+    return new Response(patchedHtmlText(txt), { status: res.status, statusText: res.statusText, headers: h });
+  }).catch(function () { return res; });
+}
+
 function withIsolation(res, isNav) {
   if (!res) return res;
   var h = new Headers(res.headers);
@@ -97,6 +186,9 @@ function withIsolation(res, isNav) {
     h.set('Content-Type', 'text/html; charset=utf-8');
     h.delete('Content-Length');
     h.delete('Content-Encoding');
+    return res.text().then(function (txt) {
+      return new Response(patchedHtmlText(txt), { status: res.status, statusText: res.statusText, headers: h });
+    }).catch(function () { return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h }); });
   }
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
 }
@@ -285,11 +377,16 @@ self.addEventListener('activate', function (e) {
           })).then(function () { return poisoned; });
         });
       }).then(function (poisoned) {
-        if (!poisoned) return;
+        // 新 SW 接管后自动重载一次已打开页面，让旧缓存 HTML 立刻换成带手机端布局补丁的版本；
+        // URL 带 _sw=<SW_VERSION> 标记，避免重复刷新循环。
         return self.clients.matchAll({ type: 'window' }).then(function (list) {
           list.forEach(function (c) {
             try {
-              if (c.url && c.url.indexOf(self.registration.scope) === 0) c.navigate(c.url).catch(function () {});
+              if (!c.url || c.url.indexOf(self.registration.scope) !== 0) return;
+              if (!poisoned && c.url.indexOf('_sw=' + SW_VERSION) >= 0) return;
+              var u = new URL(c.url);
+              u.searchParams.set('_sw', SW_VERSION);
+              c.navigate(u.href).catch(function () {});
             } catch (err) {}
           });
         });
@@ -300,9 +397,10 @@ self.addEventListener('activate', function (e) {
 
 function cacheIndexResponse(res) {
   if (!res || !res.ok) return Promise.resolve(false);
-  var copy = htmlResponse(res.clone());
-  return caches.open(CACHE).then(function (c) {
-    return c.put('./index.html', copy);
+  return patchedHtmlResponse(res.clone()).then(function (copy) {
+    return caches.open(CACHE).then(function (c) {
+      return c.put('./index.html', copy);
+    });
   }).then(function () { return true; }).catch(function () { return false; });
 }
 
@@ -361,7 +459,7 @@ self.addEventListener('fetch', function (e) {
         return fetch(req, { cache: 'no-store', signal: ctl ? ctl.signal : undefined }).then(function (r) {
           clearTimeout(timer);
           if (!r || !r.ok) throw new Error('HTTP');
-          caches.open(CACHE).then(function (c) { c.put('./index.html', htmlResponse(r.clone())); }).catch(function () {});
+          cacheIndexResponse(r);
           return withIsolation(r, true);
         }).catch(function () {
           clearTimeout(timer);
