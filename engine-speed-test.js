@@ -14,11 +14,12 @@ function check(name, cond, extra) {
   else { fail++; console.log('FAIL ' + name + (extra ? ' :: ' + extra : '')); }
 }
 
-const app = fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8');
-const worker = fs.readFileSync(path.join(__dirname, 'insight-worker.js'), 'utf8');
+// Windows 检出会将 LF 转成 CRLF，统一归一化后再做逐字节/片段断言，避免误报
+const app = fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8').replace(/\r\n/g, '\n');
+const worker = fs.readFileSync(path.join(__dirname, 'insight-worker.js'), 'utf8').replace(/\r\n/g, '\n');
 const ver = JSON.parse(fs.readFileSync(path.join(__dirname, 'version.json'), 'utf8'));
-const sw = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8');
-const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+const sw = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8').replace(/\r\n/g, '\n');
+const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8').replace(/\r\n/g, '\n');
 
 console.log('=== 线程上限 8（实测最强且与官方 Meter 网页版一致）+ 旧 1 线程迁移 ===');
 check('拆棋 UI 读取已保存线程或 caps.threadCap（v315 迁移旧默认 8）', /let wantT = Number\.isFinite\(saved\) && saved >= 1 \? saved : caps\.threadCap;/.test(app));
@@ -150,7 +151,9 @@ check('去 knots 补丁真实 .data 测试（ArrayBuffer 类型、总长与后�
   const mFn = worker.match(/function patchDataConfigNoKnots\(srcBuf\) \{[\s\S]*?\n\}/);
   if (!mFn) return false;
   const fn = eval('(' + mFn[0] + ')');
-  const rawNode = fs.readFileSync(path.join(__dirname, 'engine/rapfi-044.data'));
+  // v309 起权重拆成 3 段 <20MB 分片（无合并后的 rapfi-044.data），按序拼接后做内存补丁校验
+  const rawNode = Buffer.concat(['.p1', '.p2', '.p3'].map(s =>
+    fs.readFileSync(path.join(__dirname, 'engine/rapfi-044.data' + s))));
   const rawAb = rawNode.buffer.slice(rawNode.byteOffset, rawNode.byteOffset + rawNode.byteLength);
   const out = fn(rawAb);
   if (!(out instanceof ArrayBuffer)) return false;
