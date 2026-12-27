@@ -326,7 +326,7 @@ function precacheOne(cache, url, ms) {
   }).catch(function () {});
 }
 
-var CORE_PRECACHE = ['./', './index.html', './styles.css?v=102', './mobile.css?v=65', './dep-bundle.js?v=320', './app.js?v=322', './insight-worker.js?v=103', './engine/rapfi-multi-044-simd128.js', './engine/rapfi-single-044-simd128.js'];
+var CORE_PRECACHE = ['./', './index.html', './styles.css?v=102', './mobile.css?v=67', './dep-bundle.js?v=320', './app.js?v=322', './insight-worker.js?v=103', './engine/rapfi-multi-044-simd128.js', './engine/rapfi-single-044-simd128.js'];
 
 // 安装必须毫秒级完成：绝不阻塞等待国内慢速 GitHub Pages 网络预缓存，
 // 立即 skipWaiting，让 sw.js 一旦下载完立刻进入 activate 接管当前页面（拿到 COOP/COEP）。
