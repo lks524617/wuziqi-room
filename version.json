@@ -1,7 +1,7 @@
 {
-  "build": "20261228-1410",
+  "build": "20261228-1500",
   "resources": {
-    "app.js": "331",
+    "app.js": "332",
     "peer-cloud.js": "1",
     "peerjs.min.js": "1",
     "local-cloud.js": "1",
@@ -9,7 +9,7 @@
     "gomoku.js": "31",
     "renju-forbidden.js": "1",
     "puzzles-data.js": "2",
-    "insight-worker.js": "105",
+    "insight-worker.js": "106",
     "styles.css": "110",
     "mobile.css": "75",
     "lizzie-assets.js": "4",
@@ -17,7 +17,7 @@
     "renju-search.js": "3",
     "renju-search-worker.js": "5",
     "renju-main-fallback.js": "3",
-    "note": "v332 (20261228-1410)：① AI 教练新增「逐手棋理讲解」：从第 1 手到终局每一手都给出评级、胜率变化、引擎推荐与棋理讲解，可按「全部 / 仅问题手 / 好手与要点」筛选，失误精讲页也内嵌对应棋理讲解；② 棋局洞察复盘完成后可一键「保存到学习板块」，学习中心 AI 教练卡新增「已保存的复盘」多局收藏（本地最多 12 局，可反复打开逐手棋理 / 失误精讲 / 移除；重新分析已保存对局时自动刷新收藏）。app v331 / worker v105（未改）/ styles v110 / mobile v75 / sw wzq-cache-20261228-1410a",
+    "note": "v333 (20261228-1500)：修复人机对弈等入口偶发「引擎加载失败：引擎资产下载失败：WASM 文件校验失败」——① IndexedDB 命中 wasm 缓存时也做 WebAssembly.validate，坏缓存自动删除并重下（不再每次启动都拿坏字节）；② SHA-256 校验在 crypto.subtle 不可用/失败时改用内置纯 JS SHA-256 兜底，空哈希不再静默放行；③ 下载后的 wasm 必须同时通过 SHA-256 与 WebAssembly.validate 才写入缓存（哈希字段固定写官方值）；④ 镜像源两轮校验失败后自动清缓存改走同源 ./engine/ 原站兜底（放宽慢流超时）；worker v106 / app v332 / sw wzq-cache-20261228-1500a",
     "library-worker.js": "1",
     "renju-lib-loader.js": "1"
   },

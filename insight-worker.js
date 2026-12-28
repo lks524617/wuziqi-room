@@ -10,7 +10,7 @@
  *   上游开源项目 Rapfi（作者 dhbloo，GPLv3）：https://github.com/dhbloo/rapfi
  */
 
-var QJ_WORKER_VERSION = 105; // v329: 超激进改为「进攻大师」——真实威胁分级(活四/四三/双三/活三/静手做杀) + 引擎主变(PV)验证 + 惩罚无后续废冲四 + 远离主战场奇兵加权，预算内仍服从引擎胜率；v326: 解题陪练/提示引擎规则修复——puzzleReply 不再硬编码 Rapfi 规则 1(Swap2)，改用题目 ruleId(连珠有禁手 4 / 无禁手 0)并 setRuleForce 强制重发；思考预算 1.2s→按调用方(陪练 1.7s / 提示 2.0s)，线程/哈希沿用当前配置
+var QJ_WORKER_VERSION = 106; // v333: 引擎资产校验加固——加载缓存的 wasm 也要 WebAssembly.validate（坏缓存自动删除重下）；SHA-256 在 crypto.subtle 不可用时用纯 JS 兜底，空哈希不再放行；下载后额外要求 wasm 可校验才写入缓存；镜像两轮失败后强制同源 ./engine/ 兜底重试（彻底修复「WASM 文件校验失败」）。v329: 超激进改为「进攻大师」——真实威胁分级(活四/四三/双三/活三/静手做杀) + 引擎主变(PV)验证 + 惩罚无后续废冲四 + 远离主战场奇兵加权，预算内仍服从引擎胜率；v326: 解题陪练/提示引擎规则修复——puzzleReply 不再硬编码 Rapfi 规则 1(Swap2)，改用题目 ruleId(连珠有禁手 4 / 无禁手 0)并 setRuleForce 强制重发；思考预算 1.2s→按调用方(陪练 1.7s / 提示 2.0s)，线程/哈希沿用当前配置
 
 // Emscripten pthread 子工作线程会以 name="em-pthread" 加载本脚本。
 // 此时只需加载引擎脚本，其末尾的 `isPthread && Rapfi()` 会自动接管线程，
@@ -232,21 +232,79 @@ function dbClear(store) {
   });
 }
 
-function sha256(buffer) {
-  if (!self.crypto || !self.crypto.subtle) return Promise.resolve('');
-  return self.crypto.subtle.digest('SHA-256', buffer).then(function (d) {
-    var v = new Uint8Array(d), s = '';
-    for (var i = 0; i < v.length; i++) s += ('0' + v[i].toString(16)).slice(-2);
-    return s;
-  }).catch(function () { return ''; });
+// 纯 JS SHA-256：某些内嵌浏览器/WebView 的 Worker 里 crypto.subtle 不可用或 digest 失败，
+// 过去直接返回空串会让校验被「静默跳过」，坏字节被写进缓存后永久报「WASM 文件校验失败」。
+function sha256Js(buffer) {
+  try {
+    var K = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+      0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+      0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+      0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+      0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+      0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+      0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+      0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+    var H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+    var u = (buffer instanceof Uint8Array) ? buffer : new Uint8Array(buffer);
+    var ml = u.length, total = ((ml + 9 + 63) >> 6) << 6;
+    var p = new Uint8Array(total); p.set(u); p[ml] = 0x80;
+    var dv = new DataView(p.buffer);
+    dv.setUint32(total - 8, Math.floor(ml / 0x20000000) >>> 0);
+    dv.setUint32(total - 4, (ml << 3) >>> 0);
+    var W = new Int32Array(64);
+    for (var off = 0; off < total; off += 64) {
+      for (var i = 0; i < 16; i++) W[i] = dv.getUint32(off + i * 4);
+      for (var j = 16; j < 64; j++) {
+        var x = W[j - 15], y = W[j - 2];
+        var s0 = ((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3);
+        var s1 = ((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10);
+        W[j] = (W[j - 16] + s0 + W[j - 7] + s1) | 0;
+      }
+      var a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+      for (var t = 0; t < 64; t++) {
+        var S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+        var ch = (e & f) ^ (~e & g);
+        var t1 = (h + S1 + ch + K[t] + W[t]) | 0;
+        var S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+        var maj = (a & b) ^ (a & c) ^ (b & c);
+        var t2 = (S0 + maj) | 0;
+        h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
+      }
+      H[0] = (H[0] + a) | 0; H[1] = (H[1] + b) | 0; H[2] = (H[2] + c) | 0; H[3] = (H[3] + d) | 0;
+      H[4] = (H[4] + e) | 0; H[5] = (H[5] + f) | 0; H[6] = (H[6] + g) | 0; H[7] = (H[7] + h) | 0;
+    }
+    var hex = '';
+    for (var k = 0; k < 8; k++) hex += ('00000000' + (H[k] >>> 0).toString(16)).slice(-8);
+    return hex;
+  } catch (e) { return ''; }
 }
 
-// 从 files store 读取已完成资产；版本/大小/哈希三者全对才算命中。
+function sha256(buffer) {
+  if (self.crypto && self.crypto.subtle) {
+    return self.crypto.subtle.digest('SHA-256', buffer).then(function (d) {
+      var v = new Uint8Array(d), s = '';
+      for (var i = 0; i < v.length; i++) s += ('0' + v[i].toString(16)).slice(-2);
+      return s;
+    }).catch(function () { return sha256Js(buffer); });
+  }
+  return Promise.resolve(sha256Js(buffer));
+}
+
+// 从 files store 读取已完成资产；版本/大小/哈希三者全对才算命中，wasm 还要能通过 WebAssembly.validate。
+// 历史坏缓存（空 hash 时被写入）必须在这里识别并删除，否则每次启动都会直接拿坏字节 → 「WASM 文件校验失败」。
 function loadCachedAsset(key) {
   var meta = ASSETS[key];
   return dbGet('files', meta.file).then(function (rec) {
     if (!rec || rec.version !== ASSET_VERSION || !rec.buffer || rec.buffer.byteLength !== meta.size) return null;
     if (rec.sha256 && rec.sha256 !== meta.sha256) return null;
+    if (key === 'wasm') {
+      var okWasm = false;
+      try { okWasm = WebAssembly.validate(rec.buffer); } catch (e) { okWasm = false; }
+      if (!okWasm) {
+        dbDelete('files', meta.file).catch(function () {});
+        return null;
+      }
+    }
     return rec.buffer;
   }).catch(function () { return null; });
 }
@@ -262,7 +320,7 @@ function getChunk(key, idx) { return dbGet('chunks', chunkKey(key, idx)); }
 // 到达后本地切成 2MB 块写 IndexedDB；下次只补缺失块，仍然支持断点续传。
 // v313 竞速下载：完整读入正文才返回；8.5s 无字节立即中止；10s 宽限期后每 5s 窗口不足 450KB 判为降速流淘汰。
 // 单流异常断连/大小不符/SHA-256 错误均 reject，交给外层多源竞速自动重开新连接。
-function fetchStreamBuffer(url, expectBytes, ctl, onBytes, hardMs) {
+function fetchStreamBuffer(url, expectBytes, ctl, onBytes, hardMs, slowOk) {
   return new Promise(function (resolve, reject) {
     var done = false, hardTimer = 0, idleTimer = 0, winTimer = 0, winBytes = 0;
     var tStart = Date.now(), got = 0;
@@ -274,7 +332,7 @@ function fetchStreamBuffer(url, expectBytes, ctl, onBytes, hardMs) {
     }
     function armIdle() {
       clearTimeout(idleTimer);
-      idleTimer = setTimeout(function () { fail('8.5s 无数据'); }, 8500);
+      idleTimer = setTimeout(function () { fail(slowOk ? '30s 无数据' : '8.5s 无数据'); }, slowOk ? 30000 : 8500);
     }
     armIdle();
     hardTimer = setTimeout(function () { fail('超过硬时限 ' + hardMs + 'ms'); }, hardMs || 50000);
@@ -296,7 +354,7 @@ function fetchStreamBuffer(url, expectBytes, ctl, onBytes, hardMs) {
       winTimer = setInterval(function () {
         if (done) return;
         var now = Date.now();
-        if (now - tStart > 10000 && got - winBytes < 450 * 1024) {
+        if (!slowOk && now - tStart > 10000 && got - winBytes < 450 * 1024) {
           try { reader.cancel(); } catch (e) {}
           fail('流降速淘汰 (' + (got - winBytes) + 'B/5s)');
         }
@@ -325,8 +383,10 @@ function fetchStreamBuffer(url, expectBytes, ctl, onBytes, hardMs) {
   });
 }
 
-function fetchPartRaced(file, expectBytes, onGot) {
-  var sources = partRaceSources(file);
+function fetchPartRaced(file, expectBytes, onGot, forceOrigin) {
+  // forceOrigin：镜像两轮都校验失败后，强制走同源 ./engine/ 兜底（不经固定 commit 镜像）。
+  var sources = forceOrigin ? [{ u: assetUrl(file), d: 0 }] : partRaceSources(file);
+  var maxRounds = forceOrigin ? 2 : 4;
   function runRound(roundNo) {
     return new Promise(function (resolve, reject) {
       var settled = false, finishedFails = 0, ctrls = [], timers = [];
@@ -344,11 +404,11 @@ function fetchPartRaced(file, expectBytes, onGot) {
         if (settled) return;
         if (++finishedFails >= sources.length) {
           settled = true; abortAll();
-          if (roundNo < 4) {
+          if (roundNo < maxRounds) {
             onGot(0);
             setTimeout(function () { runRound(roundNo + 1).then(resolve, reject); }, 600);
           } else {
-            reject(new Error('所有下载源均失败：' + file + '（已重试4轮）'));
+            reject(new Error('所有下载源均失败：' + file + '（已重试' + maxRounds + '轮）'));
           }
         }
       }
@@ -359,7 +419,8 @@ function fetchPartRaced(file, expectBytes, onGot) {
           if (roundNo > 1) u += (u.indexOf('?') >= 0 ? '&' : '?') + '_r=' + roundNo + '_' + Date.now() + '_' + i;
           var ctl = (typeof AbortController === 'function') ? new AbortController() : null;
           if (ctl) ctrls.push(ctl);
-          fetchStreamBuffer(u, expectBytes, ctl, function (bytes) { candGot[i] = bytes; report(); }, roundNo === 1 ? 45000 : 40000)
+          var hardMs = forceOrigin ? 180000 : (roundNo === 1 ? 45000 : 40000);
+          fetchStreamBuffer(u, expectBytes, ctl, function (bytes) { candGot[i] = bytes; report(); }, hardMs, !!forceOrigin)
             .then(function (buf) {
               if (settled) return;
               settled = true; abortAll();
@@ -388,7 +449,20 @@ function partRaceSources(file) {
   return [{ u: primary, d: 0 }];
 }
 
-function downloadAssetParts(key) {
+// 资产完整性校验：SHA-256 必须真实算出来且与官方值一致（空哈希一律不信任）；
+// wasm 额外要求 WebAssembly.validate 通过，确保坏字节永远不会被写入缓存。
+function verifyAssetBuffer(key, buffer, meta) {
+  if (key === 'wasm') {
+    var okW = false;
+    try { okW = WebAssembly.validate(buffer); } catch (e) { okW = false; }
+    if (!okW) return Promise.resolve(false);
+  }
+  return sha256(buffer).then(function (hash) {
+    return !!hash && hash === meta.sha256;
+  });
+}
+
+function downloadAssetParts(key, forceOrigin) {
   var meta = ASSETS[key], parts = meta.parts, total = meta.size;
   var gotByPart = parts.map(function () { return 0; });
   function sumGot() {
@@ -401,7 +475,7 @@ function downloadAssetParts(key) {
     return fetchPartRaced(part.file, part.size, function (g) {
       gotByPart[idx] = g;
       self.postMessage({ evt: 'asset-download', name: key, loaded: sumGot(), total: total, resumed: 0 });
-    }).then(function (buf) {
+    }, forceOrigin).then(function (buf) {
       if (!buf || buf.byteLength !== part.size) throw new Error(part.file + ' 下载后大小不符');
       return buf;
     });
@@ -411,18 +485,18 @@ function downloadAssetParts(key) {
     if (off !== total) throw new Error(meta.file + ' 分段总大小不符（' + off + '/' + total + '）');
     var buffer = out.buffer;
     self.postMessage({ evt: 'asset-verify', name: key });
-    return sha256(buffer).then(function (hash) {
-      if (hash && hash !== meta.sha256) throw new Error(meta.file + ' 校验失败，已丢弃损坏副本');
+    return verifyAssetBuffer(key, buffer, meta).then(function (ok) {
+      if (!ok) return dbClear('chunks').then(function () { throw new Error(meta.file + ' 校验失败，已丢弃损坏副本'); });
       return dbPut('files', meta.file, {
-        version: ASSET_VERSION, buffer: buffer, sha256: hash || meta.sha256, savedAt: Date.now()
+        version: ASSET_VERSION, buffer: buffer, sha256: meta.sha256, savedAt: Date.now()
       }).catch(function () {}).then(function () { return buffer; });
     });
   });
 }
 
-function downloadAsset(key) {
+function downloadAsset(key, forceOrigin) {
   var meta = ASSETS[key];
-  if (meta.parts && meta.parts.length) return downloadAssetParts(key);
+  if (meta.parts && meta.parts.length) return downloadAssetParts(key, forceOrigin);
   var total = meta.size;
   var nchunks = Math.ceil(total / CHUNK_BYTES);
   var buffers = new Array(nchunks);
@@ -435,7 +509,7 @@ function downloadAsset(key) {
     if (fullFile) return Promise.resolve(fullFile);
     return fetchPartRaced(meta.file, total, function (shown) {
       self.postMessage({ evt: 'asset-download', name: key, loaded: Math.max(resumedBytes, shown), total: total, resumed: resumed });
-    }).then(function (buf) {
+    }, forceOrigin).then(function (buf) {
       fullFile = buf;
       self.postMessage({ evt: 'asset-download', name: key, loaded: total, total: total, resumed: resumed });
       return buf;
@@ -486,15 +560,15 @@ function downloadAsset(key) {
     });
   }).then(function (buffer) {
     self.postMessage({ evt: 'asset-verify', name: key });
-    return sha256(buffer).then(function (hash) {
-      if (hash && hash !== meta.sha256) {
-        // 副本与官方哈希不符：清掉所有块，下次从头重下。
+    return verifyAssetBuffer(key, buffer, meta).then(function (ok) {
+      if (!ok) {
+        // 副本与官方哈希不符或 wasm 无法校验：清掉所有块，下次从头重下。
         return dbClear('chunks').then(function () {
           throw new Error(meta.file + ' 校验失败，已丢弃损坏副本');
         });
       }
       return dbPut('files', meta.file, {
-        version: ASSET_VERSION, buffer: buffer, sha256: hash || meta.sha256, savedAt: Date.now()
+        version: ASSET_VERSION, buffer: buffer, sha256: meta.sha256, savedAt: Date.now()
       }).catch(function () {}).then(function () {
         return dbClear('chunks').catch(function () {}).then(function () { return buffer; });
       });
@@ -502,7 +576,7 @@ function downloadAsset(key) {
   });
 }
 
-// 同一资产最多尝试两次；缓存命中直接返回。
+// 缓存命中直接返回；镜像下载失败重试一次；仍失败则强制走同源 ./engine/ 兜底再试一次。
 function ensureAsset(key) {
   return loadCachedAsset(key).then(function (buf) {
     if (buf) { self.postMessage({ evt: 'asset-cached', name: key }); return buf; }
@@ -512,6 +586,14 @@ function ensureAsset(key) {
       return dbClear('chunks').catch(function () {}).then(function () {
         self.postMessage({ evt: 'asset-retry', name: key, message: (e1 && e1.message) || '下载失败，正在重试' });
         return downloadAsset(key);
+      });
+    }).catch(function (e2) {
+      // 镜像源两轮都校验失败（CDN 返回坏内容/旧版本/被劫持）：清掉缓存与分块，改走同源原站再试一次。
+      return dbClear('chunks').catch(function () {}).then(function () {
+        return dbDelete('files', ASSETS[key].file).catch(function () {});
+      }).then(function () {
+        self.postMessage({ evt: 'asset-retry', name: key, message: '镜像校验失败，改用原站重试' });
+        return downloadAsset(key, true);
       });
     }).then(function (buf) {
       self.postMessage({ evt: 'asset-saved', name: key });
