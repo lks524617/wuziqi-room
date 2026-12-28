@@ -123,7 +123,7 @@ ok(typeof sb2.__verify === 'function', '可提取 verifyAssetBuffer');
 
   // ---------- 3. 版本链一致性 ----------
   const qjBuild = (app.match(/const QJ_BUILD = '([^']+)'/) || [])[1];
-  ok(qjBuild === '20261228-1500', 'app.js QJ_BUILD 已升级');
+  ok(qjBuild === '20261228-1455', 'app.js QJ_BUILD 已升级');
   ok(app.includes("window.QJ_APP_VERSION = '332'") || html.includes("window.QJ_APP_VERSION = '332'"), 'index.html QJ_APP_VERSION=332');
   ok(new RegExp("wantBuild = \"QJ_BUILD = '" + qjBuild + "'\"").test(html), 'index.html wantBuild 与 app.js 一致');
   ok(html.includes("var BUILD = '" + qjBuild + "'"), 'index.html BUILD 与 app.js 一致');
@@ -132,7 +132,7 @@ ok(typeof sb2.__verify === 'function', '可提取 verifyAssetBuffer');
   ok(ver.resources['app.js'] === '332', 'version.json app.js=332');
   ok(ver.resources['insight-worker.js'] === '106', 'version.json insight-worker=106');
   ok(ver.resources['app.js'] === '332' && html.includes("QJ_APP_VERSION = '332'"), 'index QJ_APP_VERSION 与 version.json app.js 一致');
-  ok(/SW_VERSION = 'wzq-cache-20261228-1500a'/.test(sw), 'sw.js SW_VERSION 已升级');
+  ok(/SW_VERSION = 'wzq-cache-20261228-1455a'/.test(sw), 'sw.js SW_VERSION 已升级');
   ok(new RegExp('EXPECT_APP_TAG = "QJ_BUILD = \'' + qjBuild + '\'"').test(sw), 'SW EXPECT_APP_TAG 与新构建号一致');
   ok(new RegExp('EXPECT_HTML_TAG = "var BUILD = \'' + qjBuild + '\'"').test(sw), 'SW EXPECT_HTML_TAG 与新构建号一致');
   ok(sw.includes("'./app.js?v=332'") && sw.includes("'./insight-worker.js?v=106'"), 'SW 预缓存指向 app v332 / worker v106');

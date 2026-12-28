@@ -1,4 +1,4 @@
-/* QJ_CSS_BUILD=20261228-1410 */
+/* QJ_CSS_BUILD=20261228-1455 */
 /* =====================================================================
    棋间 · 手机端独立设计系统  (mobile.css)
    ---------------------------------------------------------------------
@@ -1777,3 +1777,35 @@ html.is-mobile .coach-save-row .btn,html.is-mobile .coach-save-row .ghost-btn{wi
 html.is-mobile .coach-foot{gap:6px}
 html.is-mobile .coach-foot .ghost-btn,html.is-mobile .coach-foot .btn{padding:8px 11px;font-size:12px}
 html.is-mobile .lsi-acts button{padding:5px 11px;font-size:11.5px}
+
+/* ===== v333 棋谱库移动端 ===== */
+html.is-mobile #view-library{padding-left:14px;padding-right:14px}
+html.is-mobile .lib-layout{display:flex;flex-direction:column;gap:12px;margin-top:10px}
+html.is-mobile .lib-board-col{position:static;width:100%;max-width:none;margin:0}
+html.is-mobile .lib-board-card{background:var(--m-surface);border-color:var(--m-line);border-radius:16px;padding:11px;box-shadow:var(--m-shadow)}
+html.is-mobile .lib-board-title b{color:var(--m-ink);font-size:13px}
+html.is-mobile .lib-board-title span{color:var(--m-muted);font-size:11px}
+html.is-mobile .lib-board-tools .ghost-btn{background:var(--m-surface-2);border-color:var(--m-line);color:var(--m-ink-2);min-height:34px;padding:6px 12px}
+html.is-mobile .lib-board-status{color:var(--m-muted);font-size:11.5px;margin:9px 1px 5px}
+html.is-mobile .lib-board-legend{color:var(--m-muted);font-size:10.5px}
+html.is-mobile .lib-board-legend .lg-sym,html.is-mobile #lib-board-hover{color:var(--m-gold)}
+html.is-mobile .lib-filters.lib-filters-v333{grid-template-columns:1fr 1fr;gap:9px;padding:11px;background:var(--m-surface);border-color:var(--m-line);border-radius:14px;margin-bottom:10px}
+html.is-mobile .lib-filters-v333 label{grid-column:auto;color:var(--m-muted);font-size:11px;gap:4px}
+html.is-mobile .lib-filters-v333 label:nth-child(3){grid-column:1/-1}
+html.is-mobile .lib-filters-v333 input{background:var(--m-surface-2);border-color:var(--m-line);color:var(--m-ink);min-height:40px;font-size:13px;height:40px}
+html.is-mobile .lib-filters-v333 input::placeholder{color:var(--m-muted)}
+html.is-mobile .lib-filters-v333 .an-select{width:100%}
+html.is-mobile .lib-filters-v333 .an-select-trigger{height:40px;min-height:40px;border-radius:10px;font-size:12.5px;background:var(--m-surface-2);border-color:var(--m-line);color:var(--m-ink)}
+html.is-mobile .lib-filter-btns{grid-column:1/-1;display:flex;gap:8px}
+html.is-mobile .lib-filter-btns .btn,html.is-mobile .lib-filter-btns .ghost-btn{flex:1;min-height:42px;margin:0;padding:9px 12px;font-size:13px}
+html.is-mobile .lib-stat{color:var(--m-muted);font-size:11px;margin:2px 2px 10px}
+html.is-mobile .lib-cc{background:var(--m-surface-2);border-color:var(--m-line);color:var(--m-muted);font-size:10px}
+html.is-mobile .lib-row{background:var(--m-surface);border-color:var(--m-line);padding:12px 13px}
+html.is-mobile .lib-vs b{color:var(--m-ink)}
+html.is-mobile .lib-vs .lib-x,html.is-mobile .lib-vs .lib-color{color:var(--m-muted)}
+html.is-mobile .lib-vs .lib-cn{color:var(--m-gold)}
+html.is-mobile .lib-meta{color:var(--m-ink-2)}
+html.is-mobile .lib-sub{color:var(--m-muted)}
+html.is-mobile .lib-view{background:var(--m-gold-soft);border-color:var(--m-gold-deep);color:var(--m-gold);min-height:38px}
+html.is-mobile #lib-more{width:100%;min-height:42px}
+html.is-mobile .lib-view.lib-view-disabled{background:var(--m-surface-2);border-color:var(--m-line);color:var(--m-muted);box-shadow:none}

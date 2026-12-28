@@ -15,7 +15,7 @@ window.__QJ_ENGINE_SRCS__ = {
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261228-1500';
+  const QJ_BUILD = '20261228-1455';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -179,8 +179,10 @@ window.__QJ_ENGINE_SRCS__ = {
   let pollHandle = null, pollGen = 0, lastPlayedKey = '', knownGameStart = 0;
   let authUser = null, lastRecordKey = '', recordPendingKey = '', recordRetries = {};
   let recordsTab = 'online', localRecords = [], localRecordKey = '', renderedRecords = [], replayState = null;
-  let renjuLib = null, renjuLibFiltered = [], renjuLibLimit = 40;
+  let renjuLib = null, renjuLibFiltered = [], renjuLibLimit = 40, libFilterBase = [];
   let libLoaderWorker = null, libLoadPromise = null;
+  // v333 棋谱库：国家/地区映射、开局棋盘检索（8 种旋转/镜像对称归并）、逐点续着统计
+  let libCountriesPromise = null, libTfCache = null, libBoardMoves = [], libBoardCounts = {}, libBoardTotal = 0, libBoardCands = null, libBoardHover = null, libBoardRaf = 0;
   let pendingCandidates = [], hover = null, timerHandle = null, toastTimer = null;
   let localTimerConfig = null; // 本地对战计时设置，独立于房间配置，保存在本设备
   let soundOn = localStorage.getItem('qj_sound') !== '0';
@@ -757,6 +759,7 @@ window.__QJ_ENGINE_SRCS__ = {
       requestAnimationFrame(insightDrawCurve);
     }
     if (!$('#view-puzzle').classList.contains('hidden')) puzzleRender();
+    if (!$('#view-library').classList.contains('hidden')) { try { libBoardDraw(); } catch (e) {} }
     // 手数/坐标/皮肤是全局设置：拆棋页与战绩复盘弹窗也必须跟着刷新，
     // 否则在这些页面切换设置后棋盘不更新，看起来「开关没用」。
     if (!$('#view-analysis').classList.contains('hidden') && typeof anDraw === 'function') anDraw();
@@ -4094,7 +4097,7 @@ window.__QJ_ENGINE_SRCS__ = {
     if (type === 'vcf') return '连续冲四（VCF）取胜：每一手都必须制造冲四或活四，守方会走唯一防点；注意对手反击四必须先挡。';
     if (type === 'san') return '三手胜：综合活三、四三与连续冲四，在有限手数内找出取胜路线。';
     if (type === 'vct') return 'VCT 连续进攻：活用活三、冲四、做杀组合，打破守方防线。';
-    if (type === 'point') return '在棋盘上选出全部要点后点击「提交答案」；选择题点击对应选项即可判定。';
+    if (type === 'point') return '按从好到差的顺序依次点击棋盘空点落子，中途不判对错，选好后点击「提交答案」统一判断；开局选择题点击对应选项即可判定。';
     if (type === 'free') return '残局演算：你执题面待走方，先连成五子即算解出。';
     return '实战演算：走出正解后继续进攻，直到成五；引擎会实时应对。';
   }
@@ -4405,13 +4408,13 @@ window.__QJ_ENGINE_SRCS__ = {
     var ms = $('#puzzle-my-side'); if (ms) ms.textContent = side;
     var tip = $('#puzzle-tip-extra');
     if (tip) {
-      if (it._type === 'point') tip.textContent = ' · 在棋盘上选点后提交';
+      if (it._type === 'point') tip.textContent = pzPointIsSingleChoice(it) ? ' · 点击选项立即判定' : ' · 按顺序落点后自己提交判题';
       else if (it._type === 'vcf') tip.textContent = ' · 每手必须冲四/活四，守方自动应手';
       else tip.textContent = ' · Rapfi 引擎陪练按需启动';
     }
     if (rsEl) {
       rsEl.className = 'puzzle-result';
-      if (it._type === 'point') rsEl.textContent = (it._modeCode === 193 ? '点击棋盘上标有选项的点，立即判定。' : '选出你认为的全部要点（可多选），再点「提交答案」。');
+      if (it._type === 'point') rsEl.textContent = (pzPointIsSingleChoice(it) ? '点击棋盘上标有选项的点，立即判定。' : '按从好到差的顺序依次点击棋盘空点，落子过程中不判对错；选完自己点「提交答案」统一判断。');
       else if (it._type === 'vcf') rsEl.textContent = '从当前局面开始连续冲四，守方会走唯一防点；先成五即解出。';
       else if (it._type === 'free') rsEl.textContent = '轮到你落子 · 先连成五子获胜';
       else rsEl.textContent = '轮到你落子 · 引擎陪练会在首次落子时自动加载';
@@ -4419,13 +4422,13 @@ window.__QJ_ENGINE_SRCS__ = {
     if (alEl) alEl.textContent = '';
     if (stEl) {
       stEl.className = 'puzzle-status';
-      if (it._type === 'point') stEl.textContent = '第 ' + (puzzleIdx + 1) + ' 题 · 选出要点后提交答案' + (puzzleBadSeeds ? '（题面有 ' + puzzleBadSeeds + ' 颗非法子已忽略）' : '');
+      if (it._type === 'point') stEl.textContent = pzPointIsSingleChoice(it) ? ('第 ' + (puzzleIdx + 1) + ' 题 · 点击标有选项的点，立即判定' + (puzzleBadSeeds ? '（题面有 ' + puzzleBadSeeds + ' 颗非法子已忽略）' : '')) : ('第 ' + (puzzleIdx + 1) + ' 题 · 按顺序落点后提交答案' + (puzzleBadSeeds ? '（题面有 ' + puzzleBadSeeds + ' 颗非法子已忽略）' : ''));
       else if (it._type === 'vcf') stEl.textContent = '第 ' + (puzzleIdx + 1) + ' 题 · 你执' + side + ' · 连续冲四取胜' + (it._line && it._line.length ? ' · 带正解校验' : '') + ' · 请落子';
       else stEl.textContent = '第 ' + (puzzleIdx + 1) + ' 题 · 你执' + side + ' · ' + pzTypeLabel(it) + ' · 请落子';
     }
     var sub = $('#puzzle-submit'), clr = $('#puzzle-clear');
-    if (sub) sub.style.display = it._type === 'point' && it._modeCode !== 193 ? '' : 'none';
-    if (clr) clr.style.display = it._type === 'point' ? '' : 'none';
+    if (sub) sub.style.display = it._type === 'point' && !pzPointIsSingleChoice(it) ? '' : 'none';
+    if (clr) clr.style.display = it._type === 'point' && !pzPointIsSingleChoice(it) ? '' : 'none';
     var solBtn = $('#puzzle-solution'); if (solBtn) solBtn.style.display = '';
     var hintBtn = $('#puzzle-hint'); if (hintBtn) hintBtn.textContent = it._type === 'point' ? '提示一点' : '提示一步';
     var undoBtn = $('#puzzle-undo'); if (undoBtn) undoBtn.disabled = false;
@@ -4506,11 +4509,19 @@ window.__QJ_ENGINE_SRCS__ = {
         ctx.fillText(lb.text, rx + tw / 2, cy + 0.5);
       });
       puzzleSelected.forEach(function (p) {
-        ring(p.x, p.y, '#c98a42', Math.max(2, cell * 0.075), 'rgba(201,138,66,.24)');
-        if (it._modeCode !== 193) {
-          ctx.fillStyle = '#8a4b12'; ctx.font = '700 ' + Math.max(9, R * 0.68) + 'px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        var sx = px(p.x), sy = py(p.y), sr = R * 0.88;
+        ctx.save();
+        ctx.shadowColor = 'rgba(70,42,12,.38)'; ctx.shadowBlur = cell * 0.16; ctx.shadowOffsetY = cell * 0.05;
+        var sg = ctx.createRadialGradient(sx - sr * .34, sy - sr * .38, sr * .08, sx, sy, sr * 1.08);
+        sg.addColorStop(0, '#e8b86a'); sg.addColorStop(.55, '#cb8b3e'); sg.addColorStop(1, '#a76925');
+        ctx.beginPath(); ctx.arc(sx, sy, sr, 0, Math.PI * 2); ctx.fillStyle = sg; ctx.fill();
+        ctx.restore();
+        ctx.beginPath(); ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(255,250,240,.95)'; ctx.lineWidth = Math.max(1.6, cell * 0.055); ctx.stroke();
+        if (!pzPointIsSingleChoice(it)) {
+          ctx.fillStyle = '#fff'; ctx.font = '700 ' + Math.max(11, R * 0.86) + 'px "PingFang SC","Microsoft YaHei",system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
           var n = 0; puzzleSelected.forEach(function (q, i) { if (q.x === p.x && q.y === p.y) n = i + 1; });
-          ctx.fillText(String(n), px(p.x), py(p.y));
+          ctx.fillText(String(n), sx, sy + 0.5);
         }
       });
       if (puzzleReveal) {
@@ -4626,7 +4637,9 @@ window.__QJ_ENGINE_SRCS__ = {
     if (puzzleItem._type === 'point') {
       if (!puzzleSelected.length) { toast('还没有选点'); return; }
       puzzleSelected.pop(); puzzleReveal = null; pzRender();
-      var rs = $('#puzzle-result'); if (rs) rs.textContent = '已撤销一个选点，当前选中 ' + puzzleSelected.length + ' 个点';
+      puzzleBadPoint = null;
+      var stU = $('#puzzle-status'); if (stU) { stU.className = 'puzzle-status'; stU.textContent = '已撤回最后一个落点，当前已落 ' + puzzleSelected.length + ' 个点'; }
+      var rs = $('#puzzle-result'); if (rs) { rs.className = 'puzzle-result'; rs.textContent = puzzleSelected.length ? '继续按从好到差的顺序点空点落子，选完点「提交答案」统一判断。' : '已没有落点，按顺序重新点击棋盘空点即可。'; }
       return;
     }
     if (!puzzleUndoStack.length) { toast('还没有可悔的棋步'); return; }
@@ -5040,7 +5053,7 @@ window.__QJ_ENGINE_SRCS__ = {
     var stEl = $('#puzzle-status'), rs = $('#puzzle-result'), al = $('#puzzle-answer-line');
     if (puzzleItem._type === 'point') {
       puzzleReveal = { correct: puzzleItem._options.map(function (p) { return { x: p[0], y: p[1] }; }), picked: puzzleSelected.slice() };
-      if (rs) { rs.className = 'puzzle-result'; rs.textContent = '已显示答案：绿色圈为正确要点，红叉为多选/错选。'; }
+      if (rs) { rs.className = 'puzzle-result'; rs.textContent = '已显示答案：绿色圈为正确要点，红叉为错选点。'; }
       if (stEl) { stEl.className = 'puzzle-status'; stEl.textContent = '已显示解答 · 点「重做」再试一次'; }
       if (al) al.textContent = '正确要点：' + (puzzleItem._options || []).map(function (p) { return pzCoord(p[0], p[1]); }).join('、');
       pzRender(); return;
@@ -5072,26 +5085,48 @@ window.__QJ_ENGINE_SRCS__ = {
 
   function pzIsDone() { return puzzleDone || !!puzzleSolvedThis; }
 
-  /* ---------------- 玩家落子：选点题 ---------------- */
+  /* ---------------- 玩家落子：选点题（v333：顺序落点，自行提交判题） ---------------- */
+  function pzPointIsSingleChoice(it) { return !!(it && it._modeCode === 193 && (it._labels || []).length); }
   function pzPointToggle(x, y) {
     if (pzIsDone()) { toast('本题已结束，点「重做」或「下一题」'); return; }
     if (pzAt(x, y) !== 0) { toast('这里已有棋子，请选择空点'); return; }
-    if (puzzleReveal) { puzzleReveal = null; }
-    var idx = puzzleSelected.findIndex(function (p) { return p.x === x && p.y === y; });
-    if (puzzleItem._modeCode === 193) {
-      // 选择题：只能点带标签的选项（若 labels 存在）
-      if ((puzzleItem._labels || []).length && !puzzleItem._labels.some(function (l) { return l.x === x && l.y === y; })) {
+    if (pzPointIsSingleChoice(puzzleItem)) {
+      // 开局名称选择题：只能点带标签的选项，点选即判定
+      if (!(puzzleItem._labels || []).some(function (l) { return l.x === x && l.y === y; })) {
         toast('请点击棋盘上标有选项的点'); return;
       }
       puzzleSelected = [{ x: x, y: y }];
+      try { playStone(puzzleMyColor); } catch (e) {}
       pzRender();
       pzSubmitPoints();
       return;
     }
-    if (idx >= 0) puzzleSelected.splice(idx, 1); else puzzleSelected.push({ x: x, y: y });
-    try { playTap(); } catch (e) {}
-    var st = $('#puzzle-status');
-    if (st) { st.className = 'puzzle-status'; st.textContent = '已选 ' + puzzleSelected.length + ' 个点 · 选完后点「提交答案」'; }
+    // 多解选点题：点击就按先后顺序落子（带序号），中途不判对错、不弹提醒；
+    // 点已落下的点＝撤回该点；顺序可随意调整，最后自己点「提交答案」统一判断。
+    puzzleReveal = null; puzzleBadPoint = null;
+    var idx = -1;
+    for (var i = 0; i < puzzleSelected.length; i++) { if (puzzleSelected[i].x === x && puzzleSelected[i].y === y) { idx = i; break; } }
+    if (idx >= 0) {
+      puzzleSelected.splice(idx, 1);
+      try { playTap(); } catch (e) {}
+    } else {
+      puzzleSelected.push({ x: x, y: y });
+      try { playStone(puzzleSelected.length % 2 ? B : W); } catch (e2) { try { playTap(); } catch (e3) {} }
+    }
+    var st = $('#puzzle-status'), rs = $('#puzzle-result'), al = $('#puzzle-answer-line');
+    if (st) {
+      st.className = 'puzzle-status';
+      st.textContent = puzzleSelected.length
+        ? ('已按顺序落 ' + puzzleSelected.length + ' 个点：' + puzzleSelected.map(function (p) { return pzCoord(p.x, p.y); }).join(' → '))
+        : '已清空落点 · 按从好到差的顺序点击棋盘空点';
+    }
+    if (rs) {
+      rs.className = 'puzzle-result';
+      rs.textContent = puzzleSelected.length
+        ? '落子途中不判对错；可继续落点或点击已落点撤回，选好后自己点「提交答案」统一判断。'
+        : '按从好到差的顺序依次落子，中途不判对错，最后自己提交；多选有错也可以继续调整。';
+    }
+    if (al) al.textContent = '';
     pzRender();
   }
   function pzSamePoints(a, b) {
@@ -5102,7 +5137,7 @@ window.__QJ_ENGINE_SRCS__ = {
   function pzSubmitPoints() {
     if (!puzzleItem || puzzleItem._type !== 'point') return;
     if (pzIsDone()) { toast('本题已判定'); return; }
-    if (!puzzleSelected.length) { toast('请先在棋盘上选点'); return; }
+    if (!puzzleSelected.length) { toast('请先在棋盘上依次落点'); return; }
     var correct = puzzleItem._options.map(function (p) { return { x: p[0], y: p[1] }; });
     if (pzSamePoints(puzzleSelected, correct)) {
       puzzleReveal = { correct: correct, picked: puzzleSelected.slice() };
@@ -5114,21 +5149,21 @@ window.__QJ_ENGINE_SRCS__ = {
     var missing = correct.filter(function (p) { return !picked.some(function (q) { return q.x === p.x && q.y === p.y; }); });
     pzAddWrongOnce();
     puzzleAttempts++;
-    if (puzzleAttempts >= 2) {
-      puzzleReveal = { correct: correct, picked: picked };
-      puzzleDone = true; puzzleBusy = false; pzStopTimer();
-      var st = $('#puzzle-status'), rs = $('#puzzle-result'), al = $('#puzzle-answer-line');
-      if (st) { st.className = 'puzzle-status bad'; st.textContent = '❌ 仍未选全：漏选 ' + missing.length + ' 个，错选 ' + wrongPicked.length + ' 个'; }
-      if (rs) { rs.className = 'puzzle-result bad'; rs.textContent = '两次提交未全对，已显示答案：绿色为应选点，红叉为错选点；点「重做」再练一次。'; }
-      if (al) al.textContent = '正确要点：' + correct.map(function (p) { return pzCoord(p.x, p.y); }).join('、');
-      pzRender(); return;
-    }
-    // 第一次错：只标红错选点，提示漏选数量，允许修改再交
+    // 提交后给出对错反馈并保留落点，可反复调整、不限提交次数；只有点「看解答」才揭示答案。
     puzzleReveal = { correct: [], picked: wrongPicked };
-    var st2 = $('#puzzle-status'), rs2 = $('#puzzle-result');
-    if (st2) { st2.className = 'puzzle-status bad'; st2.textContent = '❌ 选点不对：错选 ' + wrongPicked.length + ' 个' + (missing.length ? '，还漏了 ' + missing.length + ' 个' : '') + '（已收入错题本，可继续调整）'; }
-    if (rs2) { rs2.className = 'puzzle-result bad'; rs2.textContent = '红叉为多选/错选的点，已保留你的选择；去掉错点或补选后再提交一次。'; }
-    var al2 = $('#puzzle-answer-line'); if (al2) al2.textContent = '最多可提交两次；第二次仍错会自动显示答案。';
+    var st = $('#puzzle-status'), rs = $('#puzzle-result'), al = $('#puzzle-answer-line');
+    var singleChoice = pzPointIsSingleChoice(puzzleItem);
+    if (st) st.className = 'puzzle-status bad';
+    if (st) st.textContent = singleChoice
+      ? '❌ 回答不对：这个选项不是正确答案（可以点其他选项继续）'
+      : ('❌ 提交的落点不对：错选 ' + wrongPicked.length + ' 个' + (missing.length ? '，还漏了 ' + missing.length + ' 个' : '') + '（不限次数，可调整后再提交）');
+    if (rs) {
+      rs.className = 'puzzle-result bad';
+      rs.textContent = singleChoice
+        ? '红叉标出刚才选错的选项；请重新选择正确的开局名称。'
+        : '红叉为本次提交中的错选点，已保留你的落点；去掉错点或补上漏点后，再点「提交答案」统一判断。';
+    }
+    if (al) al.textContent = singleChoice ? '' : '中途落子不判对错；想直接看答案可点「看解答」。';
     pzRender();
   }
 
@@ -5347,7 +5382,7 @@ window.__QJ_ENGINE_SRCS__ = {
     bind('#puzzle-fav', pzToggleFav);
     bind('#puzzle-unwrong', pzRemoveWrong);
     bind('#puzzle-submit', pzSubmitPoints);
-    bind('#puzzle-clear', function () { puzzleSelected = []; puzzleReveal = null; pzRender(); var st = $('#puzzle-status'); if (st) { st.className = 'puzzle-status'; st.textContent = '已清空选点，重新选择题面要点'; } });
+    bind('#puzzle-clear', function () { puzzleSelected = []; puzzleReveal = null; puzzleBadPoint = null; pzRender(); var st = $('#puzzle-status'); if (st) { st.className = 'puzzle-status'; st.textContent = '已清空落点，按顺序重新落子后提交答案'; } var rs = $('#puzzle-result'); if (rs) { rs.className = 'puzzle-result'; rs.textContent = '按从好到差的顺序依次点击空点，选完自己点「提交答案」统一判断。'; } var al = $('#puzzle-answer-line'); if (al) al.textContent = ''; });
     bind('#puzzle-next', pzNext);
     bind('#puzzle-prev', pzPrev);
     bind('#puzzle-pick-set', function () {
@@ -5360,7 +5395,7 @@ window.__QJ_ENGINE_SRCS__ = {
     var setSel = $('#puzzle-set-select'); if (setSel) setSel.onchange = function (e) { var v = e.target.value; if (v) pzStartSet(v, { scroll: true }); };
     var rand = $('#puzzle-random'); if (rand) rand.checked = false;
     var note = $('#puzzle-note');
-    if (note) note.textContent = '题库按题集懒加载并缓存：首次打开某套题只拉取这一套 JSON，之后秒开。VCF 与选点题即时判题；三手胜 / VCT 由 Rapfi 引擎按需陪练。';
+    if (note) note.textContent = '题库按题集懒加载并缓存：首次打开某套题只拉取这一套 JSON，之后秒开。选点题按顺序落点、自己提交判题；VCF 即时判题；三手胜 / VCT 由 Rapfi 引擎按需陪练。';
     try { qjEnhanceSelects($('#view-puzzle')); } catch (e) {}
     puzzleReady = true;
   }
@@ -6444,9 +6479,44 @@ window.__QJ_ENGINE_SRCS__ = {
     return LIB_CN_ALIAS[name] || '';
   }
   function libCnNameHtml(name, g) { const cn = libCnName(name, g); return cn ? '<span class="lib-cn">' + esc(cn) + '</span>' : ''; }
+  function libEnsureCountries() {
+    if (window.QJ_LIB_COUNTRIES && window.QJ_LIB_COUNTRIES.players) return Promise.resolve(window.QJ_LIB_COUNTRIES);
+    if (libCountriesPromise) return libCountriesPromise;
+    libCountriesPromise = new Promise(function (resolve) {
+      var fin = function () {
+        var m = window.QJ_LIB_COUNTRIES;
+        resolve(m && m.players ? m : { players: {}, labels: {} });
+      };
+      try {
+        var sc = document.createElement('script');
+        sc.src = 'library-countries.js?v=1';
+        sc.async = true;
+        sc.onload = fin;
+        sc.onerror = function () { libCountriesPromise = null; resolve({ players: {}, labels: {} }); };
+        document.head.appendChild(sc);
+      } catch (e) { libCountriesPromise = null; resolve({ players: {}, labels: {} }); }
+    });
+    return libCountriesPromise;
+  }
+  function libCountryCodeOf(g, side) {
+    var m = window.QJ_LIB_COUNTRIES;
+    if (!m || !m.players || !g) return '';
+    var id = side === 'b' ? g.blackId : (side === 'w' ? g.whiteId : '');
+    return id ? (m.players[String(id)] || '') : '';
+  }
+  function libCountryName(code) {
+    if (!code) return '';
+    var m = window.QJ_LIB_COUNTRIES;
+    return (m && m.labels && m.labels[code]) || code;
+  }
+  function libCountryHtml(g, side) {
+    var c = libCountryCodeOf(g, side);
+    return c ? '<span class="lib-cc" title="国家 / 地区">' + esc(libCountryName(c)) + '</span>' : '';
+  }
   function libSideHtml(name, color, g) {
     const cn = libCnName(name, g);
-    return '<span class="lib-side"><i class="lib-stone ' + color + '"></i><span class="lib-color">' + (color === 'b' ? '黑' : '白') + '</span><b>' + esc(name || '—') + '</b>' + (cn ? '<span class="lib-cn">' + esc(cn) + '</span>' : '') + '</span>';
+    const sideKey = color === 'b' ? 'b' : 'w';
+    return '<span class="lib-side"><i class="lib-stone ' + color + '"></i><span class="lib-color">' + (color === 'b' ? '黑' : '白') + '</span><b>' + esc(name || '—') + '</b>' + (cn ? '<span class="lib-cn">' + esc(cn) + '</span>' : '') + (g ? libCountryHtml(g, sideKey) : '') + '</span>';
   }
   function setReplayPlayers(html) {
     const el = $('#replay-players');
@@ -6459,11 +6529,13 @@ window.__QJ_ENGINE_SRCS__ = {
     const el = $('#replay-info');
     if (!el) return;
     if (!g) { el.innerHTML = ''; el.classList.add('hidden'); return; }
-    const cell = (label, value) => '<div class="ri-cell"><span class="ri-label">' + label + '</span><span class="ri-val">' + esc(value || '—') + '</span></div>';
+    const cell = (label, value) => '<div class="ri-cell"><span class="ri-label">' + label + '</span><span class="ri-val" title="' + esc(value || '—') + '">' + esc(value || '—') + '</span></div>';
     const player = (name, side, rating) => {
       const cn = libCnName(name, g);
+      var cc = side === 'b' ? libCountryCodeOf(g, 'b') : libCountryCodeOf(g, 'w');
       return '<span class="ri-player"><i class="rp-stone ' + side + '"></i><b>' + esc(name || '—') + '</b>' +
         (cn ? '<span class="rp-cn">' + esc(cn) + '</span>' : '') +
+        (cc ? '<span class="lib-cc">' + esc(libCountryName(cc)) + '</span>' : '') +
         (rating ? '<span class="ri-rating">等级分 ' + esc(rating) + '</span>' : '') + '</span>';
     };
     el.innerHTML =
@@ -6482,9 +6554,10 @@ window.__QJ_ENGINE_SRCS__ = {
   }
   function replayPlayersHtml(blackName, whiteName, g) {
     const bc = libCnName(blackName, g), wc = libCnName(whiteName, g);
-    return '<span class="rp-side"><i class="rp-stone b"></i><b>黑</b>' + esc(blackName || '—') + (bc ? '<span class="rp-cn">' + esc(bc) + '</span>' : '') + libSideRatingHtml(g, 'b') + '</span>' +
+    const bcc = g ? libCountryCodeOf(g, 'b') : '', wcc = g ? libCountryCodeOf(g, 'w') : '';
+    return '<span class="rp-side"><i class="rp-stone b"></i><b>黑</b>' + esc(blackName || '—') + (bc ? '<span class="rp-cn">' + esc(bc) + '</span>' : '') + (bcc ? '<span class="lib-cc">' + esc(libCountryName(bcc)) + '</span>' : '') + libSideRatingHtml(g, 'b') + '</span>' +
       '<span class="rp-vs">对</span>' +
-      '<span class="rp-side"><i class="rp-stone w"></i><b>白</b>' + esc(whiteName || '—') + (wc ? '<span class="rp-cn">' + esc(wc) + '</span>' : '') + libSideRatingHtml(g, 'w') + '</span>';
+      '<span class="rp-side"><i class="rp-stone w"></i><b>白</b>' + esc(whiteName || '—') + (wc ? '<span class="rp-cn">' + esc(wc) + '</span>' : '') + (wcc ? '<span class="lib-cc">' + esc(libCountryName(wcc)) + '</span>' : '') + libSideRatingHtml(g, 'w') + '</span>';
   }
   function libS2T(s) { return String(s || '').replace(/[\u4e00-\u9fff]/g, ch => LIB_T2S[ch] || ch); }
   function libNameHit(name, q, g) {
@@ -6507,10 +6580,15 @@ window.__QJ_ENGINE_SRCS__ = {
   }
   function finishLibraryLoad(lib) {
     if (!lib || !Array.isArray(lib.games) || !lib.games.length) throw new Error('棋谱库数据格式异常');
-    renjuLib = lib;
+    renjuLib = lib; libFilterBase = lib.games;
     libLoadPromise = null;
     setLibStatusText('RenjuNet 公开棋谱 · ' + renjuLib.games.length.toLocaleString() + ' 局 · 更新于 ' + String(renjuLib.fetchedAt || '').slice(0, 10));
-    fillLibraryFilters(); bindLibraryEvents(); applyLibraryFilter();
+    libEnsureCountries().then(function () {
+      try {
+        fillLibraryFilters(); bindLibraryEvents(); applyLibraryFilter();
+        if (!$('#view-library').classList.contains('hidden')) requestAnimationFrame(libBoardDraw);
+      } catch (e) { console.warn('[library]', e); }
+    });
   }
   function failLibraryLoad(msg) {
     stopLibWorker();
@@ -6606,89 +6684,333 @@ window.__QJ_ENGINE_SRCS__ = {
     return libLoadPromise;
   }
   function fillLibraryFilters() {
-    const ruleSel = $('#lib-rule');
+    var ruleSel = $('#lib-rule');
     if (ruleSel && !ruleSel.dataset.filled) {
-      const rules = {};
-      renjuLib.games.forEach(g => { if (g.rule) rules[g.rule] = 1; });
-      ruleSel.insertAdjacentHTML('beforeend', Object.keys(rules).sort().map(k => '<option value="' + k + '">' + esc(libRuleName(k)) + '</option>').join(''));
+      var rules = {};
+      renjuLib.games.forEach(function (g) { if (g.rule) rules[g.rule] = (rules[g.rule] || 0) + 1; });
+      var rkeys = Object.keys(rules).sort(function (a2, b2) { return rules[b2] - rules[a2]; });
+      ruleSel.insertAdjacentHTML('beforeend', rkeys.map(function (k) { return '<option value="' + esc(k) + '">' + esc(libRuleName(k)) + '（' + rules[k] + '）</option>'; }).join(''));
       ruleSel.dataset.filled = '1';
     }
-    const yearSel = $('#lib-year');
-    if (yearSel && !yearSel.dataset.filled) {
-      const years = {};
-      renjuLib.games.forEach(g => { if (g.date) years[g.date.slice(0, 4)] = 1; });
-      yearSel.insertAdjacentHTML('beforeend', Object.keys(years).sort().reverse().map(y => '<option value="' + y + '">' + y + '</option>').join(''));
-      yearSel.dataset.filled = '1';
+    var countrySel = $('#lib-country');
+    if (countrySel && !countrySel.dataset.filled) {
+      var cc = {};
+      renjuLib.games.forEach(function (g) {
+        var b = libCountryCodeOf(g, 'b'), w = libCountryCodeOf(g, 'w');
+        if (b) cc[b] = (cc[b] || 0) + 1;
+        if (w && w !== b) cc[w] = (cc[w] || 0) + 1;
+      });
+      var ckeys = Object.keys(cc).sort(function (a2, b2) { return cc[b2] - cc[a2]; });
+      if (ckeys.length) {
+        countrySel.insertAdjacentHTML('beforeend', ckeys.map(function (k) { return '<option value="' + esc(k) + '">' + esc(libCountryName(k)) + '（' + cc[k] + '）</option>'; }).join(''));
+      } else {
+        countrySel.insertAdjacentHTML('beforeend', '<option value="__none" disabled>暂无国家数据</option>');
+      }
+      countrySel.dataset.filled = '1';
     }
     try { qjEnhanceSelects($('.lib-filters')); } catch (e) {}
   }
+  function libScheduleBoardDraw() {
+    if (libBoardRaf) return;
+    libBoardRaf = (window.requestAnimationFrame || function (fn) { return setTimeout(fn, 16); })(function () { libBoardRaf = 0; try { libBoardDraw(); } catch (e) {} });
+  }
+  function libBoardSetHover(p) {
+    var next = null;
+    if (p && p.x >= 0 && p.y >= 0 && p.x < N && p.y < N) {
+      var occ = libBoardMoves.some(function (m) { return m.x === p.x && m.y === p.y; });
+      next = { x: p.x, y: p.y, occ: occ };
+    }
+    var same = (next && libBoardHover && next.x === libBoardHover.x && next.y === libBoardHover.y) || (!next && !libBoardHover);
+    if (!same) { libBoardHover = next; libScheduleBoardDraw(); }
+    var hl = $('#lib-board-hover');
+    if (hl) {
+      if (!next) hl.textContent = '';
+      else if (next.occ) hl.textContent = pzCoord(next.x, next.y) + ' 已有棋子';
+      else if (libBoardMoves.length < 3) hl.textContent = pzCoord(next.x, next.y) + '：落满 3 手后显示该点局数';
+      else {
+        var cnt = libBoardCounts[next.x * 15 + next.y] || 0;
+        hl.textContent = pzCoord(next.x, next.y) + '：' + (cnt ? cnt.toLocaleString() + ' 局' : '无实战对局');
+      }
+    }
+  }
+  function libBindBoardEvents() {
+    var canvas = $('#lib-board');
+    if (canvas && !canvas._libBound) {
+      canvas._libBound = true;
+      var locate = function (e) {
+        var rect = canvas.getBoundingClientRect(), S = Math.min(rect.width, rect.height), pad = S * 0.055, cell = (S - pad * 2) / (N - 1);
+        var cx = e.clientX - rect.left, cy = e.clientY - rect.top;
+        var x = Math.round((cx - pad) / cell), y = Math.round((cy - pad) / cell);
+        return x >= 0 && y >= 0 && x < N && y < N && Math.abs(cx - (pad + x * cell)) < cell * 0.62 && Math.abs(cy - (pad + y * cell)) < cell * 0.62 ? { x: x, y: y } : null;
+      };
+      canvas.addEventListener('click', function (e) { var p = locate(e); if (p) libBoardClick(p.x, p.y); });
+      canvas.addEventListener('mousemove', function (e) { libBoardSetHover(locate(e)); });
+      canvas.addEventListener('mouseleave', function () { libBoardSetHover(null); });
+      canvas.addEventListener('blur', function () { libBoardSetHover(null); });
+      try { canvas.style.cursor = 'pointer'; } catch (e) {}
+    }
+    var undo = $('#lib-board-undo');
+    if (undo && !undo.dataset.bound) { undo.dataset.bound = '1'; undo.onclick = libBoardUndo; }
+    var reset = $('#lib-board-reset');
+    if (reset && !reset.dataset.bound) { reset.dataset.bound = '1'; reset.onclick = libBoardReset; }
+  }
   function bindLibraryEvents() {
-    const wrap = $('.lib-filters');
+    var wrap = $('.lib-filters');
     if (wrap && !wrap.dataset.bound) {
       wrap.dataset.bound = '1';
       $('#lib-search').onclick = applyLibraryFilter;
-      $('#lib-reset').onclick = () => {
-        ['lib-q', 'lib-tournament'].forEach(id => { const el = $('#' + id); if (el) el.value = ''; });
-        ['lib-rule', 'lib-rating', 'lib-year'].forEach(id => { const el = $('#' + id); if (el) el.value = ''; });
+      $('#lib-reset').onclick = function () {
+        ['lib-black', 'lib-white', 'lib-event'].forEach(function (id) { var el = $('#' + id); if (el) el.value = ''; });
+        ['lib-rule', 'lib-rating', 'lib-country'].forEach(function (id) { var el = $('#' + id); if (el) el.value = ''; });
         applyLibraryFilter();
       };
-      ['lib-q', 'lib-tournament'].forEach(id => {
-        const el = $('#' + id);
-        if (el) el.addEventListener('keydown', e => { if (e.key === 'Enter') applyLibraryFilter(); });
+      var liveTimer = 0;
+      ['lib-black', 'lib-white', 'lib-event'].forEach(function (id) {
+        var el = $('#' + id);
+        if (!el) return;
+        el.addEventListener('input', function () {
+          clearTimeout(liveTimer);
+          liveTimer = setTimeout(function () { if (renjuLib) applyLibraryFilter(); }, 320);
+        });
+        el.addEventListener('keydown', function (e) { if (e.key === 'Enter') { clearTimeout(liveTimer); applyLibraryFilter(); } });
+      });
+      ['lib-rule', 'lib-rating', 'lib-country'].forEach(function (id) {
+        var el = $('#' + id);
+        if (el) el.addEventListener('change', function () { if (renjuLib) applyLibraryFilter(); });
       });
     }
-    const more = $('#lib-more');
+    var more = $('#lib-more');
     if (more && !more.dataset.bound) {
       more.dataset.bound = '1';
-      more.onclick = () => { renjuLibLimit += 40; renderLibrary(); };
+      more.onclick = function () { renjuLibLimit += 40; renderLibrary(); };
     }
-    const list = $('#lib-list');
+    var list = $('#lib-list');
     if (list && !list.dataset.bound) {
       list.dataset.bound = '1';
-      list.addEventListener('click', e => {
-        const btn = e.target.closest('[data-lib-id]');
+      list.addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-lib-id]');
         if (btn) openLibraryGame(btn.dataset.libId);
       });
     }
+    libBindBoardEvents();
+  }
+  /* 对称变换：8 种旋转 / 镜像（D4 群）。TF[t][x*15+y] = 变换后的点索引 */
+  function libGetTf() {
+    if (libTfCache) return libTfCache;
+    var arr = [];
+    for (var t = 0; t < 8; t++) {
+      var a = new Uint8Array(225);
+      for (var x = 0; x < 15; x++) for (var y = 0; y < 15; y++) {
+        var qx, qy;
+        if (t === 0) { qx = x; qy = y; }
+        else if (t === 1) { qx = y; qy = 14 - x; }
+        else if (t === 2) { qx = 14 - x; qy = 14 - y; }
+        else if (t === 3) { qx = 14 - y; qy = x; }
+        else if (t === 4) { qx = 14 - x; qy = y; }
+        else if (t === 5) { qx = x; qy = 14 - y; }
+        else if (t === 6) { qx = y; qy = x; }
+        else { qx = 14 - y; qy = 14 - x; }
+        a[x * 15 + y] = qx * 15 + qy;
+      }
+      arr.push(a);
+    }
+    libTfCache = arr; return arr;
+  }
+  function libParseMoves(code) {
+    var s = String(code || ''), out = [], i = 0, L = s.length;
+    while (i < L) {
+      var ch = s.charCodeAt(i++);
+      if (ch >= 65 && ch <= 79) ch += 32;
+      if (ch < 97 || ch > 111) continue;
+      var n = 0, d = 0;
+      while (i < L) { var c = s.charCodeAt(i); if (c < 48 || c > 57) break; n = n * 10 + (c - 48); i++; d++; }
+      if (d >= 1 && n >= 1 && n <= 15) out.push((ch - 97) * 15 + (n - 1));
+    }
+    return new Uint8Array(out);
+  }
+  function libGameMoves(g) {
+    if (g._mvs) return g._mvs;
+    var a = libParseMoves(g.code);
+    g._mvs = a; return a;
+  }
+  function libBoardState() {
+    var board = new Array(N * N); for (var i = 0; i < board.length; i++) board[i] = G.E;
+    var moves = libBoardMoves.map(function (m, i) { board[m.y * N + m.x] = m.color; return { x: m.x, y: m.y, color: m.color, n: i + 1 }; });
+    return { board: board, moves: moves, lastMove: moves.length ? moves[moves.length - 1] : null, turn: libBoardMoves.length % 2 === 0 ? B : W, status: 'idle', winLine: [] };
+  }
+  function libFmtCount(c) { return c >= 10000 ? (Math.round(c / 1000) + 'k') : String(c); }
+  /* 棋盘检索核心：按当前筛选后的全部对局 + 8 种对称变换匹配已摆前缀；
+     每个空点统计「下一手落在该点」的实战对局数；同一局通过多个对称变换映射到同一点只计一次，
+     不同对称点分别累计（对称局面下各点数值相同，点任意一个都能检索到同一批对称对局）。 */
+  function libBoardRecompute() {
+    var base = (renjuLib && libFilterBase && libFilterBase.length !== undefined) ? libFilterBase : (renjuLib ? renjuLib.games : []);
+    if (!renjuLib || !libBoardMoves.length) {
+      libBoardCands = null; libBoardCounts = {}; libBoardTotal = 0; renjuLibFiltered = base; return;
+    }
+    var q = libBoardMoves.map(function (m) { return m.x * 15 + m.y; });
+    var depth = q.length, needCounts = depth >= 3;
+    var tfList = libGetTf(), cands = [], counts = {};
+    for (var gi = 0; gi < base.length; gi++) {
+      var g = base[gi], gm = libGameMoves(g);
+      if (gm.length < depth) continue;
+      var mask = 0;
+      for (var t = 0; t < 8; t++) {
+        var tf = tfList[t], ok = true;
+        for (var k = 0; k < depth; k++) { if (tf[gm[k]] !== q[k]) { ok = false; break; } }
+        if (ok) mask |= (1 << t);
+      }
+      if (!mask) continue;
+      cands.push(g);
+      if (needCounts && gm.length > depth) {
+        var adds = [];
+        for (var t2 = 0; t2 < 8; t2++) {
+          if (mask & (1 << t2)) {
+            var np = tfList[t2][gm[depth]];
+            if (adds.indexOf(np) < 0) adds.push(np);
+          }
+        }
+        for (var ai = 0; ai < adds.length; ai++) counts[adds[ai]] = (counts[adds[ai]] || 0) + 1;
+      }
+    }
+    libBoardCands = cands; libBoardCounts = counts; libBoardTotal = cands.length;
+    renjuLibFiltered = cands;
+  }
+  function libBoardUpdateStatus() {
+    var st = $('#lib-board-status'); if (!st) return;
+    var path = libBoardMoves.slice(0, 5).map(function (m) { return pzCoord(m.x, m.y); }).join(' → ') + (libBoardMoves.length > 5 ? ' → …' : '');
+    if (!libBoardMoves.length) {
+      st.textContent = '在棋盘上依次摆子开始检索；落满 3 手后，每个空点会显示下在这里的实战对局数。';
+      return;
+    }
+    if (libBoardMoves.length < 3) {
+      st.textContent = '已摆 ' + libBoardMoves.length + ' 手（' + path + '）· 再摆 ' + (3 - libBoardMoves.length) + ' 手后，每个空点会显示该点的实战对局数。';
+      return;
+    }
+    if (!libBoardTotal) {
+      st.textContent = '已摆 ' + libBoardMoves.length + ' 手（' + path + '）· 当前筛选条件下没有匹配的实战对局；可悔棋或清空重摆。';
+      return;
+    }
+    var pts = 0; for (var k in libBoardCounts) { if (libBoardCounts[k] > 0) pts++; }
+    st.textContent = '已摆 ' + libBoardMoves.length + ' 手（' + path + '）· 匹配 ' + libBoardTotal.toLocaleString() + ' 局 · 下一手分布在 ' + pts + ' 个空点（点上的数字＝该点续着对局数，已按对称归并）';
+  }
+  function libBoardRecomputeAndRender() {
+    libBoardRecompute(); renjuLibLimit = 40;
+    renderLibrary(); libBoardUpdateStatus(); libBoardDraw();
+    var hl = $('#lib-board-hover'); if (hl) {
+      if (!libBoardHover || libBoardHover.occ) hl.textContent = '';
+      else if (libBoardMoves.length < 3) hl.textContent = pzCoord(libBoardHover.x, libBoardHover.y) + '：落满 3 手后显示该点局数';
+      else { var cnt = libBoardCounts[libBoardHover.x * 15 + libBoardHover.y] || 0; hl.textContent = pzCoord(libBoardHover.x, libBoardHover.y) + '：' + (cnt ? cnt.toLocaleString() + ' 局' : '无实战对局'); }
+    }
+  }
+  function libBoardClick(x, y) {
+    if (!renjuLib) { toast('棋谱库还在加载中，请稍候'); return; }
+    if (libBoardMoves.some(function (m) { return m.x === x && m.y === y; })) { toast('这里已有棋子，点「悔棋」可以撤回上一手'); return; }
+    if (libBoardMoves.length >= 24) { toast('开局棋盘检索最多摆 24 手，点「清空」重新开始'); return; }
+    var color = libBoardMoves.length % 2 === 0 ? B : W;
+    libBoardMoves.push({ x: x, y: y, color: color });
+    try { playStone(color); } catch (e) {}
+    libBoardHover = null;
+    libBoardRecomputeAndRender();
+    var hl = $('#lib-board-hover'); if (hl) hl.textContent = '';
+  }
+  function libBoardUndo() {
+    if (!libBoardMoves.length) { toast('棋盘已经是空的'); return; }
+    libBoardMoves.pop(); libBoardHover = null;
+    try { playTap(); } catch (e) {}
+    libBoardRecomputeAndRender();
+    var hl = $('#lib-board-hover'); if (hl) hl.textContent = '';
+  }
+  function libBoardReset() {
+    if (!libBoardMoves.length) { toast('棋盘已经是空的'); return; }
+    libBoardMoves = []; libBoardHover = null;
+    try { playTap(); } catch (e) {}
+    libBoardRecomputeAndRender();
+    var hl = $('#lib-board-hover'); if (hl) hl.textContent = '';
+  }
+  function libBoardDraw() {
+    var canvas = $('#lib-board'); if (!canvas || !canvas.offsetParent) return;
+    var st = libBoardState();
+    try { drawBoard(canvas, st, { numbers: true, hover: null }); } catch (e) { try { console.warn('[lib-board-draw]', e); } catch (e2) {} return; }
+    var rect = canvas.getBoundingClientRect(); if (!rect.width || !rect.height) return;
+    var S = Math.min(rect.width, rect.height), pad = S * 0.055, cell = (S - pad * 2) / (N - 1);
+    var dpr = canvas.width ? canvas.width / rect.width : 1;
+    var ctx = canvas.getContext('2d'); if (!ctx) return;
+    var px = function (x) { return pad + x * cell; }, py = function (y) { return pad + y * cell; }, R = cell * 0.455;
+    ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (libBoardMoves.length >= 3 && libBoardCounts) {
+      var keys = Object.keys(libBoardCounts).filter(function (k) { return libBoardCounts[k] > 0; });
+      var maxC = 1; keys.forEach(function (k) { if (libBoardCounts[k] > maxC) maxC = libBoardCounts[k]; });
+      keys.sort(function (a, b) { return libBoardCounts[a] - libBoardCounts[b]; }); // 小数字先画，大数字压在上层
+      keys.forEach(function (k) {
+        var p = +k, x = (p / 15) | 0, y = p % 15;
+        if (libBoardMoves.some(function (m) { return m.x === x && m.y === y; })) return;
+        var c = libBoardCounts[k], ratio = Math.sqrt(c / maxC), r = R * (0.56 + 0.30 * ratio);
+        ctx.beginPath(); ctx.arc(px(x), py(y), r, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(201,138,66,' + (0.72 + 0.22 * ratio).toFixed(2) + ')'; ctx.fill();
+        ctx.strokeStyle = 'rgba(112,64,15,.92)'; ctx.lineWidth = Math.max(1, cell * 0.032); ctx.stroke();
+        var txt = libFmtCount(c);
+        var fs = Math.max(7.5, Math.min(R * 0.74, (r * 1.55) / Math.max(2.2, txt.length * 0.62)));
+        ctx.font = '700 ' + fs.toFixed(1) + 'px "PingFang SC","Microsoft YaHei",system-ui,sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#fff'; ctx.fillText(txt, px(x), py(y) + 0.5);
+      });
+    }
+    if (libBoardHover && !libBoardHover.occ) {
+      var hx = px(libBoardHover.x), hy = py(libBoardHover.y);
+      ctx.beginPath(); ctx.arc(hx, hy, R * 1.02, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(47,122,84,.95)'; ctx.lineWidth = Math.max(2, cell * 0.07); ctx.stroke();
+    }
+    ctx.restore();
   }
   function applyLibraryFilter() {
     if (!renjuLib) return;
-    const q = libS2T(($('#lib-q').value || '').trim()).toLowerCase();
-    const rule = $('#lib-rule').value;
-    const rating = parseInt($('#lib-rating').value, 10) || 0;
-    const year = $('#lib-year').value;
-    const tour = ($('#lib-tournament').value || '').trim().toLowerCase();
-    renjuLibFiltered = renjuLib.games.filter(g => {
-      if (q && !(libNameHit(g.black, q, g) || libNameHit(g.white, q, g))) return false;
+    var qb = libS2T((($('#lib-black') || {}).value || '').trim()).toLowerCase();
+    var qw = libS2T((($('#lib-white') || {}).value || '').trim()).toLowerCase();
+    var rule = ($('#lib-rule') || {}).value || '';
+    var rating = parseInt(($('#lib-rating') || {}).value, 10) || 0;
+    var country = ($('#lib-country') || {}).value || '';
+    var ev = String((($('#lib-event') || {}).value || '')).trim().toLowerCase();
+    libFilterBase = renjuLib.games.filter(function (g) {
+      if (qb && !libNameHit(g.black, qb, g)) return false;
+      if (qw && !libNameHit(g.white, qw, g)) return false;
       if (rule && g.rule !== rule) return false;
       if (rating && (g.blackRating || 0) < rating && (g.whiteRating || 0) < rating) return false;
-      if (year && !(g.date || '').startsWith(year)) return false;
-      if (tour && !String(g.tournamentId || '').includes(tour) && !(g.url || '').toLowerCase().includes(tour)) return false;
+      if (country && libCountryCodeOf(g, 'b') !== country && libCountryCodeOf(g, 'w') !== country) return false;
+      if (ev && String(g.tournamentName || ('#' + (g.tournamentId || ''))).toLowerCase().indexOf(ev) < 0) return false;
       return true;
     });
     renjuLibLimit = 40;
-    renderLibrary();
+    libBoardRecompute();
+    renderLibrary(); libBoardUpdateStatus(); libScheduleBoardDraw();
   }
   function renderLibrary() {
-    const stat = $('#lib-stat'), list = $('#lib-list'), moreWrap = $('#lib-more-wrap');
+    var stat = $('#lib-stat'), list = $('#lib-list'), moreWrap = $('#lib-more-wrap');
     if (!renjuLib) return;
-    if (stat) stat.textContent = '找到 ' + renjuLibFiltered.length + ' 局' + (renjuLibFiltered.length > renjuLibLimit ? '（显示前 ' + Math.min(renjuLibLimit, renjuLibFiltered.length) + ' 局）' : '');
-    const shown = renjuLibFiltered.slice(0, renjuLibLimit);
+    var baseN = (libFilterBase || renjuLib.games || []).length;
+    var listN = renjuLibFiltered.length;
+    if (stat) {
+      var stxt = '筛选结果 ' + baseN.toLocaleString() + ' 局';
+      if (libBoardMoves.length) stxt += ' · 棋盘局面匹配 ' + listN.toLocaleString() + ' 局';
+      if (listN > renjuLibLimit) stxt += '（显示前 ' + Math.min(renjuLibLimit, listN) + ' 局）';
+      stat.textContent = stxt;
+    }
+    var shown = renjuLibFiltered.slice(0, renjuLibLimit);
     if (!shown.length) {
-      if (list) list.innerHTML = '<div class="record-empty">没有符合条件的棋谱，换个筛选试试</div>';
+      if (list) list.innerHTML = '<div class="record-empty">' + (libBoardMoves.length ? '当前棋盘局面在筛选条件下没有匹配对局，试试悔棋或调整筛选' : '没有符合条件的棋谱，换个筛选试试') + '</div>';
       if (moreWrap) moreWrap.classList.add('hidden');
       return;
     }
-    if (list) list.innerHTML = shown.map(g => {
-      const rate = libRating(g);
-      return '<div class="lib-row">' +
+    if (list) list.innerHTML = shown.map(function (g) {
+      var rate = libRating(g);
+      var tour = g.tournamentName ? g.tournamentName : (g.tournamentId ? ('赛事 #' + g.tournamentId) : '');
+      return '<div class="lib-row" data-lib-row="' + esc(g.id) + '">' +
         '<div class="lib-vs">' + libSideHtml(g.black, 'b', g) + '<span class="lib-x">vs</span>' + libSideHtml(g.white, 'w', g) + '</div>' +
         '<div class="lib-meta">' + esc(libRuleName(g.rule)) + ' · ' + esc(libResultText(g)) + ' · ' + libMoveCount(g.code) + ' 手' + (g.opening ? ' · 开局 ' + esc(String(g.opening).toUpperCase()) : '') + '</div>' +
-        '<div class="lib-sub">' + (rate ? esc(rate) + ' · ' : '') + (g.date ? esc(g.date) : '') + (g.tournamentName ? ' · ' + esc(g.tournamentName) : (g.tournamentId ? ' · 赛事 #' + esc(g.tournamentId) : '')) + '</div>' +
-        '<button class="lib-view" data-lib-id="' + esc(g.id) + '">复盘分析</button>' +
+        '<div class="lib-sub">' + (rate ? esc(rate) + ' · ' : '') + (g.date ? esc(g.date) : '') + (tour ? ' · ' + esc(tour) : '') + '</div>' +
+        (String(g.code || '').trim() ? '<button class="lib-view" data-lib-id="' + esc(g.id) + '">复盘分析</button>' : '<span class="lib-view lib-view-disabled" title="该对局暂无棋谱记录">暂无棋谱</span>') +
         '</div>';
     }).join('');
-    if (moreWrap) moreWrap.classList.toggle('hidden', renjuLibFiltered.length <= renjuLibLimit);
+    if (moreWrap) moreWrap.classList.toggle('hidden', listN <= renjuLibLimit);
   }
   function openLibraryGame(id) {
     if (!renjuLib) return;
@@ -15569,6 +15891,41 @@ window.__QJ_ENGINE_SRCS__ = {
     });
   })();
   try { window.__qjLearn = { openCoach: learnCoachOpen, confirm: learnConfirmGame, ignore: learnIgnoreGame, capture: learnCaptureInsight, rankOf: learnRankOf, saveToLibrary: learnSaveRepToLibrary, deleteSaved: learnDeleteSaved, savedList: learnLoadSaved }; } catch (e) {}
+  try {
+    window.__qjLib = {
+      snapshot: function () {
+        var c = {};
+        for (var k in libBoardCounts) if (Object.prototype.hasOwnProperty.call(libBoardCounts, k)) c[k] = libBoardCounts[k];
+        return {
+          base: libFilterBase.length,
+          filtered: (typeof renjuLibFiltered !== 'undefined' && renjuLibFiltered) ? renjuLibFiltered.length : 0,
+          moves: libBoardMoves.slice(),
+          total: libBoardTotal,
+          cands: libBoardCands ? libBoardCands.length : 0,
+          counts: c,
+          countries: !!(window.QJ_LIB_COUNTRIES && window.QJ_LIB_COUNTRIES.players)
+        };
+      },
+      getTf: function () { return libGetTf(); }
+    };
+    window.__qjPuzzle = {
+      snapshot: function () {
+        var wrong = {};
+        try { wrong = JSON.parse(localStorage.getItem(PUZZLE_WRONG_KEY) || '{}') || {}; } catch (e) {}
+        return {
+          hasItem: !!puzzleItem,
+          mode: puzzleMode,
+          modeCode: puzzleItem ? puzzleItem._modeCode : 0,
+          selected: puzzleSelected.map(function (p) { return [p.x, p.y]; }),
+          options: (puzzleItem && puzzleItem._options || []).map(function (p) { return [p[0], p[1]]; }),
+          done: !!puzzleDone,
+          solved: !!puzzleSolvedThis,
+          attempts: puzzleAttempts,
+          wrongCount: wrong && typeof wrong === 'object' ? Object.keys(wrong).length : 0
+        };
+      }
+    };
+  } catch (e) {}
 
   /* ---------------- 事件绑定 ---------------- */
   function bind() {
