@@ -16,7 +16,7 @@ var SW_VERSION = 'wzq-cache-20261228-1500a';
 var CACHE = 'wzq-static-' + SW_VERSION;
 // 固定不可变 commit 镜像：jsDelivr @branch 有 12h 缓存且忽略 ?v=，会把旧 worker/app 写进新缓存键。
 // 固定 40 位 commit sha 内容永不变，再叠加正文版本标记二次校验，彻底杜绝新旧混装。
-var MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@b133e27718a47481b013c59876687a2b3b92fc3f/';
+var MIRROR_BASE = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@b3c5ca6b7e0bb001132aab3ebfe84573fc265394/';
 var EXPECT_WORKER_TAG = 'QJ_WORKER_VERSION = 106';
 var EXPECT_APP_TAG = "QJ_BUILD = '20261228-1500'";
 var EXPECT_HTML_TAG = "var BUILD = '20261228-1500'";
