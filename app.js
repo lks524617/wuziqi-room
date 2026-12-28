@@ -15,7 +15,7 @@ window.__QJ_ENGINE_SRCS__ = {
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261228-1455';
+  const QJ_BUILD = '20261228-1912';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -4024,7 +4024,7 @@ window.__QJ_ENGINE_SRCS__ = {
     var rec = {
       k: key, setId: puzzleItem._setId || (puzzleSet && puzzleSet.id) || '',
       setName: puzzleItem._setName || (puzzleSet && puzzleSet.name) || '',
-      mode: puzzleItem._type, item: snap, ts: Date.now(),
+      mode: puzzleItem._type, item: snap, ts: Date.now(), v: 334,
       n: (book[key] && Number(book[key].n)) || 0
     };
     if (kind === 'wrong') rec.n += 1;
@@ -4139,17 +4139,16 @@ window.__QJ_ENGINE_SRCS__ = {
     }
     // renju.pages.dev 结构
     var side = raw.side === 2 ? 2 : 1;
-    var firstColor = side === 2 ? W : B;
-    var b = [], w = [], myColor = firstColor;
+    var sideColor = side === 2 ? W : B; // 题面待走方（side 才是玩家执子颜色）
+    var b = [], w = [], myColor = sideColor;
     if (typeof raw.st === 'string' && raw.st) {
       var pts = pzCoordsFromString(raw.st).filter(function (p) { return p[0] >= 0 && p[0] < N && p[1] >= 0 && p[1] < N; });
-      var norm = pzNormStonesArr(pts, firstColor);
+      // 初始子序列 st 永远按黑先交替着色（与来源棋盘一致）；不能按 side 反推首子颜色
+      var norm = pzNormStonesArr(pts, B);
       b = norm.b; w = norm.w;
-      myColor = (pts.length % 2 === 0) ? firstColor : pzOther(firstColor);
     } else {
       b = pzCoordsFromString(raw.bs || '');
       w = pzCoordsFromString(raw.ws || '');
-      myColor = firstColor;
     }
     // 去掉重复/冲突（异常题面兜底）
     var seen = {};
@@ -4157,9 +4156,7 @@ window.__QJ_ENGINE_SRCS__ = {
     b = clean(b, B); w = clean(w, W);
     item._b = b; item._w = w; item._myColor = myColor;
     item._rule = raw.rule === 0 ? 'free' : 'forbidden';
-    if (typeof raw.st === 'string' && raw.st) item._firstColor = firstColor;
-    else if (raw.bs || raw.ws) item._firstColor = side === 2 ? W : B;
-    else item._firstColor = firstColor;
+    item._firstColor = sideColor;
     var m = raw.m === undefined ? 32 : raw.m;
     item._modeCode = m;
     item._modeName = PUZZLE_MODE_SHORT[m] || ('模式' + m);
@@ -4289,7 +4286,53 @@ window.__QJ_ENGINE_SRCS__ = {
     pzSyncSetSelect(''); pzSetActiveCard('');
     pzLoadCurrent();
     pzRefreshBookUI();
+    pzUpgradeLegacyBooks();
   }
+
+  // v334：旧版把「白先」题面的初始棋子也按白先交替，导致黑白颠倒；错题本/收藏里保存的旧快照需要按新规则重建
+  function pzUpgradeLegacyBooks() {
+    if (pzBookMigrateBusy) return;
+    var tasks = [];
+    ['wrong', 'fav'].forEach(function (kind) {
+      var book = pzBookLoad(kind), bySet = {};
+      Object.keys(book).forEach(function (k) {
+        var r = book[k]; if (!r || Number(r.v) >= 334) return;
+        var raw = r.item || {}, idx = raw._idx, set = r.setId ? pzFindSet(r.setId) : null;
+        if (!set || !Number.isInteger(idx)) return;
+        (bySet[set.id] = bySet[set.id] || { set: set, entries: [] }).entries.push({ k: k, idx: idx });
+      });
+      Object.keys(bySet).forEach(function (sid) { tasks.push({ kind: kind, set: bySet[sid].set, entries: bySet[sid].entries }); });
+    });
+    if (!tasks.length) return;
+    pzBookMigrateBusy = true;
+    var left = tasks.length;
+    function done() { if (--left <= 0) pzBookMigrateBusy = false; }
+    tasks.forEach(function (t) {
+      pzLoadSetData(t.set, 'book-migrate').then(function (items) {
+        var book = pzBookLoad(t.kind), changed = false;
+        t.entries.forEach(function (e) {
+          var fresh = items && items[e.idx], rec = book[e.k];
+          if (!fresh || !rec) return;
+          rec.item = Object.assign({}, fresh);
+          rec.v = 334; changed = true;
+          // 若错题本/收藏正打开着，同步刷新内存里的题面，避免看到旧的颠倒颜色
+          if (puzzleBookMode === t.kind && puzzleSet && puzzleSet.id === 'book-' + t.kind) {
+            var repl = function (it) { return it && it._key === e.k ? Object.assign({}, fresh, { _key: e.k, _wrongCount: it._wrongCount || 0 }) : it; };
+            puzzleSource = puzzleSource.map(repl); puzzleItems = puzzleItems.map(repl);
+            if (puzzleItem && puzzleItem._key === e.k) {
+              var old = puzzleItem;
+              puzzleItem = Object.assign({}, fresh, { _key: e.k, _wrongCount: old._wrongCount || 0 });
+              if (!puzzleDone && !puzzleBusy && puzzlePlayerMoves === 0 && (!puzzleSelected || !puzzleSelected.length)) {
+                try { pzLoadCurrent(); } catch (err) {}
+              }
+            }
+          }
+        });
+        if (changed) pzBookSave(t.kind, book);
+      }).catch(function () {}).then(done);
+    });
+  }
+  var pzBookMigrateBusy = false;
 
   function pzApplyFilter(reset, keepIdx) {
     if (!puzzleSet) return;
@@ -5398,6 +5441,7 @@ window.__QJ_ENGINE_SRCS__ = {
     if (note) note.textContent = '题库按题集懒加载并缓存：首次打开某套题只拉取这一套 JSON，之后秒开。选点题按顺序落点、自己提交判题；VCF 即时判题；三手胜 / VCT 由 Rapfi 引擎按需陪练。';
     try { qjEnhanceSelects($('#view-puzzle')); } catch (e) {}
     puzzleReady = true;
+    try { pzUpgradeLegacyBooks(); } catch (e) {}
   }
 
   function puzzleEnter() {
