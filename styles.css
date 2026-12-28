@@ -1,4 +1,4 @@
-/* QJ_CSS_BUILD=20261227-2224 */
+/* QJ_CSS_BUILD=20261228-0805 */
 :root{
   /* --muted 原来 #8c8b84 在 --paper 上只有 3.11:1，小字达不到 WCAG AA 4.5:1；
      #6a6963 在 #f7f4ed / #f1eee7 / #fff 上分别是 5.01 / 4.75 / 5.51。 */
@@ -2891,3 +2891,286 @@ select.an-native-select{
   #learn-card-daily,#learn-card-book{grid-column:span 12}
   .learn-coach-cols,.learn-curve-cols{grid-template-columns:minmax(0,1fr)}
 }
+
+
+/* ============================================================
+   v331 · 学习中心升级（AI 教练模式 / 错题本列表 / 专项训练营 / 段位 / 棋风雷达）
+        + 洞察页成长确认条 + 拆棋多标签页与断点续跑条 + 房间观战样式
+   ============================================================ */
+
+/* ---------- 学习中心布局（v331：曲线 7 + 雷达 5） ---------- */
+#learn-card-daily{grid-column:span 7}
+#learn-card-book{grid-column:span 5}
+#learn-card-coach,#learn-card-train{grid-column:span 12}
+#learn-card-curve{grid-column:span 7}
+#learn-card-radar{grid-column:span 5}
+.learn-pill.muted{background:var(--paper-2);color:var(--muted);border-color:var(--line)}
+
+/* 待确认计入成长的队列 */
+.learn-pending{margin:20px 0 0;padding:16px 18px 12px;border-radius:16px;background:linear-gradient(180deg,rgba(201,138,66,.12),rgba(201,138,66,.05));border:1px solid rgba(201,138,66,.38)}
+.learn-pending-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin-bottom:8px}
+.learn-pending-head b{font-size:14.5px;color:var(--ink)}
+.learn-pending-head span{font-size:12px;color:var(--muted);line-height:1.6}
+.learn-pending-item{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:9px 0;border-top:1px dashed rgba(201,138,66,.32)}
+.learn-pending-item .lp-info{min-width:0;flex:1}
+.learn-pending-item .lp-info b{display:block;font-size:13px;color:var(--ink);line-height:1.5}
+.learn-pending-item .lp-info span{display:block;font-size:11.5px;color:var(--muted);margin-top:2px;line-height:1.55}
+.learn-pending-item .lp-actions{display:flex;gap:8px;flex:none}
+.learn-pending-item .lp-actions .btn,.learn-pending-item .lp-actions .ghost-btn{padding:7px 14px;font-size:12.5px}
+
+/* ---------- 错题本列表 ---------- */
+.learn-book-list{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:5px;max-height:245px;overflow:auto}
+.learn-book-row{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink-2);line-height:1.5;min-width:0;padding:5px 7px;border-radius:8px;background:var(--paper-2);border:1px solid transparent}
+.learn-book-row:hover{border-color:var(--line)}
+.learn-book-row .lbr-mode{flex:none;font-style:normal;font-size:10.5px;padding:1px 7px;border-radius:6px;background:var(--amber-soft);color:var(--amber-dark);font-weight:700;white-space:nowrap}
+.learn-book-row .lbr-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.learn-book-row .lbr-title em{font-style:normal;color:#c0392b;font-weight:700;font-size:11px;margin-left:4px}
+.learn-book-row .lbr-date{flex:none;font-style:normal;color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+.learn-book-row .lbr-remove{flex:none;border:1px solid var(--line);background:transparent;color:var(--muted);font-size:11px;border-radius:7px;padding:2px 8px;cursor:pointer;font-family:inherit}
+.learn-book-row .lbr-remove:hover{color:#c0392b;border-color:rgba(192,57,43,.45);background:rgba(192,57,43,.06)}
+.learn-book-more{font-size:11.5px;color:var(--muted);line-height:1.6;padding:4px 2px 0}
+
+/* ---------- 复盘计入确认（学习中心内联 / 洞察页顶部条） ---------- */
+.learn-inline-confirm{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px;padding:10px 14px;border-radius:12px;background:var(--amber-soft);border:1px solid rgba(201,138,66,.4);font-size:13px;color:var(--ink)}
+.learn-inline-confirm span{flex:1;min-width:140px;font-weight:600}
+.learn-inline-confirm .btn,.learn-inline-confirm .ghost-btn{padding:6px 13px;font-size:12.5px}
+.insight-learn-confirm{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 14px;padding:12px 16px;border-radius:14px;background:linear-gradient(180deg,rgba(201,138,66,.14),rgba(201,138,66,.06));border:1px solid rgba(201,138,66,.42);box-shadow:0 8px 22px -22px rgba(120,80,30,.6)}
+.insight-learn-confirm[hidden]{display:none!important}
+.insight-learn-confirm .ilc-ico{flex:none;width:32px;height:32px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:var(--amber);color:#fff;font-weight:800;font-size:16px}
+.insight-learn-confirm .ilc-ico.ok{background:var(--green)}
+.insight-learn-confirm .ilc-txt{flex:1;min-width:200px;line-height:1.55}
+.insight-learn-confirm .ilc-txt b{display:block;font-size:14px;color:var(--ink)}
+.insight-learn-confirm .ilc-txt span{display:block;font-size:12px;color:var(--muted);margin-top:2px}
+.insight-learn-confirm .ilc-actions{display:flex;gap:8px;flex-wrap:wrap;flex:none;align-items:center}
+.insight-learn-confirm .ilc-actions .btn,.insight-learn-confirm .ilc-actions .ghost-btn{padding:8px 15px;font-size:12.5px;text-decoration:none}
+
+/* ---------- AI 教练复盘卡：按钮 & 推荐训练 ---------- */
+.learn-mistake .lm-demo{flex:none;margin-left:auto;border:1px solid rgba(201,138,66,.5);background:var(--amber-soft);color:var(--amber-dark);font-weight:700;font-size:11.5px;padding:3px 10px;border-radius:999px;cursor:pointer;font-family:inherit}
+.learn-mistake .lm-demo:hover{background:var(--amber);color:#fff;border-color:var(--amber)}
+.learn-more-note{font-size:11.5px;color:var(--muted);line-height:1.65;padding:2px 2px 0}
+.learn-rec{display:flex;flex-direction:column;gap:8px}
+.learn-rec-item{display:flex;flex-direction:column;gap:2px;align-items:flex-start;text-align:left;width:100%;padding:10px 12px;border-radius:11px;border:1px solid var(--line);background:var(--paper-2);cursor:pointer;font-family:inherit;transition:border-color .15s,transform .15s}
+.learn-rec-item:hover{border-color:var(--amber);transform:translateY(-1px)}
+.learn-rec-item b{font-size:12.5px;color:var(--ink);line-height:1.45}
+.learn-rec-item span{font-size:11.5px;color:var(--muted);line-height:1.55}
+.learn-rec-item em{font-style:normal;font-size:11.5px;color:var(--amber-dark);font-weight:700;margin-top:2px}
+.coach-cta{display:flex;flex-direction:column;gap:6px;margin-bottom:12px;padding:12px;border-radius:12px;background:linear-gradient(135deg,rgba(201,138,66,.14),rgba(201,138,66,.04));border:1px solid rgba(201,138,66,.36)}
+.coach-cta-btn{width:100%;padding:11px 16px;font-size:14px;font-weight:700}
+.coach-cta span{font-size:11.5px;color:var(--muted);line-height:1.6}
+
+/* ---------- 专项训练营 ---------- */
+.learn-topics{display:grid;grid-template-columns:repeat(auto-fit,minmax(255px,1fr));gap:12px}
+.learn-topic{border:1px solid var(--line);border-radius:13px;padding:13px 14px 12px;background:var(--paper-2);display:flex;flex-direction:column;gap:8px;min-width:0;position:relative}
+.learn-camp.rec{border-color:rgba(201,138,66,.52);box-shadow:0 0 0 1px rgba(201,138,66,.2) inset;background:linear-gradient(180deg,rgba(201,138,66,.09),var(--paper-2) 60%)}
+.learn-camp.is-done{background:linear-gradient(180deg,rgba(79,138,112,.1),var(--paper-2) 60%)}
+.learn-topic-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.learn-topic-ico{flex:none;width:26px;height:26px;border-radius:9px;background:var(--amber-soft);color:var(--amber-dark);display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:12.5px;border:1px solid rgba(201,138,66,.3)}
+.learn-topic-top b{font-size:13.5px;color:var(--ink);line-height:1.4}
+.learn-topic-badge{margin-left:auto;font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--amber);color:#fff;white-space:nowrap}
+.learn-topic-badge.soft{background:var(--amber-soft);color:var(--amber-dark);border:1px solid rgba(201,138,66,.32)}
+.learn-topic-badge.done{background:var(--green);color:#fff}
+.learn-topic p{margin:0;font-size:12px;color:var(--muted);line-height:1.6}
+.learn-topic-bar{height:6px;border-radius:999px;background:rgba(120,90,50,.12);overflow:hidden}
+.learn-topic-bar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--amber),#e0b067);transition:width .3s}
+.learn-topic-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--muted)}
+.learn-topic-go{border:none;background:transparent;color:var(--amber-dark);font-weight:700;font-size:12px;cursor:pointer;font-family:inherit;padding:2px 0;white-space:nowrap}
+.learn-topic-go:hover{text-decoration:underline}
+.learn-stages{display:flex;flex-wrap:wrap;gap:5px;margin-top:2px}
+.learn-stage{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);background:var(--card);border-radius:8px;padding:3px 6px;font-size:10.5px;color:var(--ink-2);cursor:pointer;font-family:inherit;max-width:100%;line-height:1.3}
+.learn-stage i{flex:none;font-style:normal;width:15px;height:15px;border-radius:50%;background:var(--paper-2);border:1px solid var(--line);display:inline-flex;align-items:center;justify-content:center;font-size:9px;font-weight:700;color:var(--muted)}
+.learn-stage span{max-width:86px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.learn-stage em{font-style:normal;color:var(--muted);font-variant-numeric:tabular-nums}
+.learn-stage.done{border-color:rgba(79,138,112,.4);background:rgba(79,138,112,.08)}
+.learn-stage.done i{background:var(--green);border-color:var(--green);color:#fff}
+.learn-stage.next{border-color:var(--amber);box-shadow:0 0 0 2px rgba(201,138,66,.16)}
+.learn-stage.next i{background:var(--amber);border-color:var(--amber);color:#fff}
+.learn-stage:hover{border-color:var(--amber)}
+.learn-train-note{margin:12px 2px 0;font-size:11.5px;color:var(--muted);line-height:1.65}
+
+/* ---------- 成长曲线与段位 ---------- */
+.learn-view-toggle{display:inline-flex;background:var(--paper-2);border:1px solid var(--line);border-radius:999px;padding:2px;gap:2px}
+.learn-view-toggle button{border:none;background:transparent;color:var(--muted);font-family:inherit;font-size:12px;padding:4px 12px;border-radius:999px;cursor:pointer;font-weight:600}
+.learn-view-toggle button.on{background:var(--amber);color:#fff;font-weight:700}
+.learn-curve-cols{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(260px,.8fr);gap:18px;align-items:start}
+.learn-chart-wrap{min-width:0}
+.learn-chart-svg{width:100%;height:auto;display:block;border-radius:12px;background:linear-gradient(180deg,var(--paper-2),transparent);border:1px solid var(--line)}
+.learn-chart-legend{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px;font-size:11.5px;color:var(--muted)}
+.learn-chart-legend .learn-delta{font-weight:700}
+.learn-delta.up{color:#c0392b}
+.learn-delta.down{color:var(--green)}
+.learn-chart-legend .lc-key{margin-left:auto;display:inline-flex;align-items:center;gap:5px}
+.learn-chart-legend .lc-key .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--amber)}
+.learn-chart-legend .lc-key .dot.prov{background:var(--card);border:1.5px dashed var(--amber)}
+.learn-curve-side{display:flex;flex-direction:column;gap:12px;min-width:0}
+.learn-curve-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.learn-curve-stats .learn-stat{padding:9px 10px;border:1px solid var(--line);border-radius:11px;background:var(--paper-2)}
+.learn-curve-stats .learn-stat b{font-size:19px}
+.learn-curve-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.learn-curve-list li{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--ink-2);line-height:1.45;min-width:0}
+.learn-curve-list i{flex:none;font-style:normal;color:var(--muted);font-variant-numeric:tabular-nums;width:38px}
+.learn-curve-list span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.learn-curve-list b{flex:none;color:var(--amber-dark);font-variant-numeric:tabular-nums}
+.learn-curve-note{margin:0;font-size:11.5px;color:var(--muted);line-height:1.65}
+.learn-rank{display:flex;align-items:center;gap:12px;padding:12px 13px;border-radius:13px;background:linear-gradient(135deg,var(--amber-soft),var(--paper-2));border:1px solid rgba(201,138,66,.4)}
+.learn-rank.empty{background:var(--paper-2);border-style:dashed;border-color:var(--line)}
+.learn-rank-badge{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:78px;padding:8px 10px;border-radius:12px;background:var(--card);border:1px solid rgba(201,138,66,.4)}
+.learn-rank-badge span{font-size:10.5px;color:var(--muted);letter-spacing:.04em}
+.learn-rank-badge b{font-size:24px;line-height:1.2;font-weight:800;color:var(--amber-dark);white-space:nowrap}
+.learn-rank.prov .learn-rank-badge b{font-size:19px}
+.learn-rank-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
+.learn-rank-line{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.learn-rank-line b{font-size:19px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--ink)}
+.learn-rank-line span{font-size:11.5px;color:var(--muted);line-height:1.5}
+.learn-rank-bar{height:6px;border-radius:999px;background:rgba(120,90,50,.14);overflow:hidden}
+.learn-rank-bar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--amber),#e0b067)}
+.learn-rank-next{font-size:11.5px;color:var(--ink-2);line-height:1.5}
+.learn-rank-next b{color:var(--amber-dark)}
+.learn-rank-meta{font-size:11.5px;color:var(--muted);line-height:1.5}
+.learn-rank-meta b{color:var(--amber-dark)}
+.lc-grid{stroke:rgba(120,90,50,.16);stroke-width:1}
+.lc-tick{font-size:10.5px;fill:var(--muted);font-family:inherit}
+.lc-line{fill:none;stroke:var(--amber);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.lc-dot{fill:var(--amber);stroke:var(--card);stroke-width:2}
+.lc-dot.prov{fill:var(--card);stroke:var(--amber);stroke-dasharray:3 2}
+.lc-val{font-size:12px;font-weight:800;fill:var(--amber-dark);font-family:inherit}
+
+/* ---------- 棋风雷达图 ---------- */
+.learn-radar-cols{display:grid;grid-template-columns:minmax(0,.95fr) minmax(260px,1.05fr);gap:18px;align-items:start}
+.learn-radar-chart{display:flex;flex-direction:column;align-items:center;gap:8px;min-width:0}
+.learn-radar-svg{width:100%;max-width:360px;height:auto;display:block}
+.lr-ring{fill:none;stroke:rgba(120,90,50,.18);stroke-width:1}
+.lr-ring.outer{stroke:rgba(120,90,50,.32)}
+.lr-axis{stroke:rgba(120,90,50,.2);stroke-width:1}
+.lr-poly{fill:rgba(201,138,66,.26);stroke:var(--amber);stroke-width:2.2;stroke-linejoin:round}
+.lr-dot{fill:var(--amber-dark);stroke:var(--card);stroke-width:1.6}
+.lr-label{font-size:11.5px;fill:var(--ink-2);font-family:inherit;font-weight:600}
+.lr-score{fill:var(--amber-dark);font-weight:800}
+.learn-radar-tag{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;background:var(--amber-soft);border:1px solid rgba(201,138,66,.4)}
+.learn-radar-tag span{font-size:11px;color:var(--muted)}
+.learn-radar-tag b{font-size:14px;color:var(--amber-dark)}
+.learn-radar-side{display:flex;flex-direction:column;gap:12px;min-width:0}
+.learn-radar-dims{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px}
+.learn-radar-dims li{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink-2)}
+.learn-radar-dims li span{flex:none;width:42px;font-weight:600}
+.learn-radar-dims li b{flex:none;width:28px;text-align:right;font-variant-numeric:tabular-nums;color:var(--amber-dark)}
+.learn-radar-bar{flex:1;height:7px;border-radius:999px;background:rgba(120,90,50,.12);overflow:hidden}
+.learn-radar-bar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--amber),#e0b067)}
+.learn-radar-progress{height:8px;border-radius:999px;background:rgba(120,90,50,.12);overflow:hidden;margin:10px 0 12px}
+.learn-radar-progress i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--amber),#e0b067)}
+.learn-radar-note{font-size:11.5px;color:var(--muted);line-height:1.6;margin:6px 0 0!important}
+
+/* ---------- AI 教练模式（全屏弹层） ---------- */
+.coach-modal{position:fixed;inset:0;z-index:1200;background:rgba(20,16,10,.55);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:18px}
+.coach-modal.hidden{display:none!important}
+.coach-card{width:min(1020px,100%);max-height:calc(100vh - 36px);overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:20px;box-shadow:0 30px 80px -20px rgba(0,0,0,.5);padding:18px 20px 16px;display:flex;flex-direction:column;gap:12px}
+.coach-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.coach-kicker{font-size:10.5px;letter-spacing:.12em;color:var(--amber-dark);font-weight:800}
+.coach-head h2{margin:2px 0 2px;font-size:18px;line-height:1.35}
+.coach-head p{margin:0;font-size:12px;color:var(--muted);line-height:1.55}
+.coach-close{flex:none;width:34px;height:34px;border-radius:10px;border:1px solid var(--line);background:var(--paper-2);color:var(--ink-2);font-size:20px;line-height:1;cursor:pointer;font-family:inherit}
+.coach-close:hover{border-color:var(--amber);color:var(--amber-dark)}
+.coach-steps{display:flex;gap:6px;overflow-x:auto;padding:2px 2px 4px;scrollbar-width:thin}
+.coach-step{flex:none;display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:var(--paper-2);border-radius:999px;padding:5px 11px 5px 6px;font-family:inherit;font-size:11.5px;color:var(--ink-2);cursor:pointer;white-space:nowrap}
+.coach-step b{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;border-radius:50%;background:var(--card);border:1px solid var(--line);font-size:10.5px;font-variant-numeric:tabular-nums;color:var(--mc,var(--muted))}
+.coach-step.done{opacity:.82}
+.coach-step.on{border-color:var(--mc,var(--amber));background:var(--card);box-shadow:0 0 0 2px rgba(201,138,66,.2);color:var(--ink);font-weight:700}
+.coach-step.on b{background:var(--mc,var(--amber));border-color:var(--mc,var(--amber));color:#fff}
+.coach-step.summary b{color:var(--green)}
+.coach-step.summary.on{border-color:var(--green)}
+.coach-step.summary.on b{background:var(--green);border-color:var(--green);color:#fff}
+.coach-body{display:grid;grid-template-columns:minmax(0,480px) minmax(0,1fr);gap:18px;align-items:start}
+.coach-board-wrap{min-width:0;display:flex;flex-direction:column;gap:7px}
+.coach-board-wrap.hidden{display:none}
+#coach-board{width:100%;height:auto;aspect-ratio:1/1;display:block;border-radius:12px;border:1px solid rgba(110,80,40,.35);box-shadow:0 12px 26px -18px rgba(60,35,10,.55);max-width:min(480px,100%)}
+.coach-legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--muted)}
+.coach-legend span{display:inline-flex;align-items:center;gap:5px}
+.cg-dot{display:inline-block;width:10px;height:10px;border-radius:50%}
+.cg-dot.played{border:2.5px solid #d4452e;background:transparent}
+.cg-dot.best{border:2.5px dashed #1f8f55;background:transparent}
+.cg-dot.pv{background:rgba(255,255,255,.75);border:2px solid #1f7a4d}
+.coach-info{min-width:0;display:flex;flex-direction:column;gap:10px}
+.coach-mistake-info{display:flex;flex-direction:column;gap:10px}
+.coach-mi-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.coach-mi-ply{font-size:12.5px;font-weight:700;color:var(--ink)}
+.coach-mi-badge{font-size:11px;font-weight:700;color:#fff;background:var(--mc,#c99a2e);padding:2px 9px;border-radius:999px}
+.coach-mi-loss{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.coach-mi-move{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.coach-mi-move>div{border:1px solid var(--line);border-radius:11px;background:var(--paper-2);padding:8px 11px;display:flex;flex-direction:column;gap:2px}
+.coach-mi-move span{font-size:10.5px;color:var(--muted)}
+.coach-mi-move b{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.2}
+.coach-mi-move b.played{color:#c0392b}
+.coach-mi-move b.best{color:#177046}
+.coach-pv-box{border:1px solid rgba(31,143,85,.32);border-radius:11px;background:rgba(31,143,85,.06);padding:9px 11px;display:flex;flex-direction:column;gap:7px}
+.coach-pv-head{display:flex;flex-direction:column;gap:2px}
+.coach-pv-head b{font-size:11.5px;color:#177046}
+.coach-pv-head span{font-size:12px;color:var(--ink-2);line-height:1.55;word-break:break-word}
+.coach-pv-ctl{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.coach-pv-btn{border:1px solid rgba(31,143,85,.4);background:var(--card);color:#177046;font-family:inherit;font-size:11.5px;font-weight:700;padding:4px 10px;border-radius:999px;cursor:pointer}
+.coach-pv-btn[disabled]{opacity:.4;cursor:not-allowed}
+.coach-pv-pos{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.coach-tip{border-left:3px solid var(--amber);border-radius:0 10px 10px 0;background:var(--paper-2);padding:9px 12px}
+.coach-tip b{display:block;font-size:11.5px;color:var(--amber-dark);margin-bottom:3px}
+.coach-tip p{margin:0;font-size:12.5px;color:var(--ink-2);line-height:1.7}
+.coach-tip p.coach-note{font-size:11.5px;color:var(--muted);margin-top:4px}
+.coach-topic-btn{align-self:flex-start;border:1px solid rgba(201,138,66,.5);background:var(--amber-soft);color:var(--amber-dark);font-weight:700;font-family:inherit;font-size:12.5px;padding:8px 14px;border-radius:10px;cursor:pointer}
+.coach-topic-btn:hover{background:var(--amber);color:#fff}
+.coach-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:10px;border-top:1px dashed var(--line);flex-wrap:wrap}
+.coach-foot-mid{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.coach-foot .btn,.coach-foot .ghost-btn{padding:9px 16px;font-size:13px}
+.coach-sum-title{font-size:12.5px;font-weight:700;color:var(--ink)}
+.coach-chips{display:flex;gap:6px;flex-wrap:wrap}
+.coach-chip{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;padding:3px 10px;border-radius:999px;border:1px solid var(--mc,#c99a2e);color:var(--mc,#c99a2e);font-weight:600}
+.coach-chip b{font-weight:800}
+.coach-sum-block{border:1px solid var(--line);border-radius:12px;background:var(--paper-2);padding:10px 12px}
+.coach-sum-block h3{margin:0 0 5px;font-size:12.5px;color:var(--amber-dark)}
+.coach-sum-block p{margin:0;font-size:12.5px;color:var(--ink-2);line-height:1.75}
+.coach-sum-block ul{margin:6px 0 0;padding-left:18px;font-size:12px;color:var(--ink-2);line-height:1.7}
+.coach-topics{display:flex;flex-direction:column;gap:7px;margin-top:4px}
+.coach-topic{display:flex;flex-direction:column;gap:2px;align-items:flex-start;text-align:left;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:8px 11px;cursor:pointer;font-family:inherit}
+.coach-topic:hover{border-color:var(--amber)}
+.coach-topic b{font-size:12.5px;color:var(--ink)}
+.coach-topic span{font-size:11.5px;color:var(--muted);line-height:1.5}
+.coach-topic em{font-style:normal;font-size:11.5px;color:var(--amber-dark);font-weight:700}
+.coach-confirm{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:12px;background:var(--amber-soft);border:1px solid rgba(201,138,66,.45)}
+.coach-confirm b{font-size:12.5px;color:var(--ink)}
+.coach-confirm span{font-size:11.5px;color:var(--muted)}
+.coach-confirm>div{display:flex;gap:8px}
+.coach-confirm.ok{background:rgba(79,138,112,.1);border-color:rgba(79,138,112,.38)}
+.coach-confirm.ok b{color:var(--green)}
+.coach-confirm.muted{background:var(--paper-2);border-color:var(--line)}
+.coach-muted{font-size:12px;color:var(--muted);line-height:1.6}
+body.coach-open{overflow:hidden}
+
+/* ---------- 拆棋页：多标签页 + 断点续算提示条 ---------- */
+.an-tabs-wrap{display:flex;align-items:center;gap:6px;margin:0 0 10px;min-width:0}
+.an-tabs{flex:1;min-width:0;display:flex;align-items:center;gap:4px;overflow-x:auto;padding:3px;background:var(--paper-2);border:1px solid var(--line);border-radius:12px;scrollbar-width:thin}
+.an-tab{flex:none;display:inline-flex;align-items:center;gap:5px;max-width:210px;padding:5px 6px 5px 11px;border-radius:9px;border:1px solid transparent;font-size:12px;color:var(--muted);cursor:pointer;line-height:1.3;user-select:none;font-weight:600}
+.an-tab:hover{color:var(--ink-2);background:rgba(201,138,66,.08)}
+.an-tab.is-active{background:var(--card);color:var(--ink);border-color:rgba(201,138,66,.45);box-shadow:0 2px 8px -6px rgba(80,50,20,.4);font-weight:700}
+.an-tab-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.an-tab-dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--amber)}
+.an-tab-live{flex:none;width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 0 3px rgba(79,138,112,.22);animation:anTabPulse 1.4s ease-in-out infinite}
+@keyframes anTabPulse{0%,100%{opacity:1}50%{opacity:.45}}
+.an-tab-x{flex:none;border:none;background:transparent;color:var(--muted);width:18px;height:18px;border-radius:6px;font-size:13px;line-height:1;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;justify-content:center}
+.an-tab-x:hover{background:rgba(192,57,43,.12);color:#c0392b}
+.an-tab-actions{flex:none;display:flex;gap:5px}
+.an-tab-add,.an-tab-dup{width:32px;height:32px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--amber-dark);font-size:16px;font-weight:700;line-height:1;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;justify-content:center}
+.an-tab-dup{font-size:13px}
+.an-tab-add:hover,.an-tab-dup:hover{border-color:var(--amber);background:var(--amber-soft)}
+.an-resume-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px;padding:9px 13px;border-radius:12px;background:linear-gradient(180deg,rgba(201,138,66,.13),rgba(201,138,66,.05));border:1px solid rgba(201,138,66,.4);font-size:12.5px;color:var(--ink-2);line-height:1.5}
+.an-resume-bar.hidden{display:none!important}
+.an-resume-bar #an-resume-text{flex:1;min-width:180px}
+.an-resume-bar button{border:1px solid rgba(201,138,66,.55);background:var(--card);color:var(--amber-dark);font-family:inherit;font-size:12px;font-weight:700;padding:5px 12px;border-radius:999px;cursor:pointer;white-space:nowrap}
+.an-resume-bar button:hover{background:var(--amber);color:#fff}
+.an-resume-bar button[hidden]{display:none!important}
+.an-resume-bar #an-resume-dismiss{border-color:var(--line);color:var(--muted);padding:5px 9px}
+
+/* ---------- 联机房间：观战提示条 ---------- */
+.room-watch-banner{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px;padding:9px 13px;border-radius:12px;background:rgba(79,138,112,.1);border:1px solid rgba(79,138,112,.35);font-size:12.5px;color:var(--ink-2);line-height:1.55}
+.room-watch-banner.hidden{display:none!important}
+.room-watch-banner b{color:var(--green)}
+.room-watch-banner .mini-btn{margin-left:auto}
+.room-online .room-watch{margin-left:6px;color:var(--muted);font-size:12px}
+.room-online .room-watch b{color:var(--amber-dark);font-variant-numeric:tabular-nums}
+#room-review[hidden]{display:none!important}
+#overlay-review-insight.hidden{display:none!important}

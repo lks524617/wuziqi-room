@@ -1,4 +1,4 @@
-/* QJ_CSS_BUILD=20261227-2224 */
+/* QJ_CSS_BUILD=20261228-0805 */
 /* =====================================================================
    棋间 · 手机端独立设计系统  (mobile.css)
    ---------------------------------------------------------------------
@@ -1693,3 +1693,73 @@ html.is-mobile .learn-curve-stats .learn-stat{padding:7px 8px;background:var(--m
 html.is-mobile .learn-curve-stats .learn-stat b{font-size:17px}
 html.is-mobile .learn-curve-list li{background:var(--m-surface);border-color:var(--m-line);padding:7px 9px}
 html.is-mobile .learn-curve-note{font-size:11px}
+
+
+/* ============================================================
+   v331 · 手机端适配（沿用 mobile.css 深色主题变量；只做布局与触控尺寸）
+   ============================================================ */
+html.is-mobile #learn-card-curve,html.is-mobile #learn-card-radar{grid-column:auto}
+html.is-mobile .learn-pending{margin:12px 0 0;padding:12px 12px 8px;border-radius:14px}
+html.is-mobile .learn-pending-head b{font-size:13.5px}
+html.is-mobile .learn-pending-head span{font-size:11.5px}
+html.is-mobile .learn-pending-item{padding:9px 0;gap:8px}
+html.is-mobile .learn-pending-item .lp-actions{width:100%}
+html.is-mobile .learn-pending-item .lp-actions .btn,html.is-mobile .learn-pending-item .lp-actions .ghost-btn{flex:1;min-height:40px;padding:8px 10px}
+html.is-mobile .learn-book-list{max-height:260px}
+html.is-mobile .learn-book-row{font-size:11.5px;gap:6px;padding:6px}
+html.is-mobile .learn-book-row .lbr-date{display:none}
+html.is-mobile .learn-book-row .lbr-remove{min-height:30px;padding:4px 9px}
+html.is-mobile .learn-inline-confirm{padding:10px 11px;gap:8px;font-size:12.5px}
+html.is-mobile .learn-inline-confirm .btn,html.is-mobile .learn-inline-confirm .ghost-btn{flex:1;min-height:38px}
+html.is-mobile .insight-learn-confirm{margin:0 0 12px;padding:11px 12px;gap:9px;border-radius:13px}
+html.is-mobile .insight-learn-confirm .ilc-ico{width:28px;height:28px;font-size:14px}
+html.is-mobile .insight-learn-confirm .ilc-txt{min-width:0;flex:1 1 180px}
+html.is-mobile .insight-learn-confirm .ilc-txt b{font-size:13px}
+html.is-mobile .insight-learn-confirm .ilc-txt span{font-size:11.5px}
+html.is-mobile .insight-learn-confirm .ilc-actions{width:100%}
+html.is-mobile .insight-learn-confirm .ilc-actions .btn,html.is-mobile .insight-learn-confirm .ilc-actions .ghost-btn{flex:1;min-height:40px;display:inline-flex;align-items:center;justify-content:center;padding:8px 8px;font-size:12px}
+html.is-mobile .learn-mistake .lm-demo{min-height:30px;padding:4px 11px}
+html.is-mobile .learn-topics{grid-template-columns:minmax(0,1fr);gap:10px}
+html.is-mobile .learn-topic{padding:12px}
+html.is-mobile .learn-stage{min-height:30px;padding:4px 7px;font-size:10.5px}
+html.is-mobile .learn-topic-go{min-height:34px}
+html.is-mobile .learn-curve-cols,html.is-mobile .learn-radar-cols{grid-template-columns:minmax(0,1fr);gap:12px}
+html.is-mobile .learn-chart-legend{font-size:11px;gap:8px}
+html.is-mobile .learn-chart-legend .lc-key{margin-left:0;flex-basis:100%}
+html.is-mobile .learn-rank{padding:11px 11px;gap:10px}
+html.is-mobile .learn-rank-badge{min-width:66px;padding:7px 8px}
+html.is-mobile .learn-rank-badge b{font-size:21px}
+html.is-mobile .learn-rank.prov .learn-rank-badge b{font-size:17px}
+html.is-mobile .learn-rank-line b{font-size:17px}
+html.is-mobile .learn-view-toggle button{min-height:32px;padding:5px 13px}
+html.is-mobile .learn-radar-svg{max-width:310px}
+html.is-mobile .learn-radar-tag{padding:5px 12px}
+
+/* AI 教练模式：手机端全屏底部抽屉 */
+html.is-mobile .coach-modal{padding:0;align-items:flex-end}
+html.is-mobile .coach-card{width:100%;max-height:94vh;border-radius:18px 18px 0 0;padding:14px 13px 12px;gap:10px}
+html.is-mobile .coach-head h2{font-size:16px}
+html.is-mobile .coach-head p{font-size:11.5px}
+html.is-mobile .coach-body{grid-template-columns:minmax(0,1fr);gap:12px}
+html.is-mobile #coach-board{max-width:min(420px,100%);margin:0 auto}
+html.is-mobile .coach-legend{justify-content:center}
+html.is-mobile .coach-mi-move b{font-size:18px}
+html.is-mobile .coach-foot .btn,html.is-mobile .coach-foot .ghost-btn{flex:1;min-height:44px;padding:10px 10px;font-size:13px}
+html.is-mobile .coach-foot-mid{flex-basis:100%;order:-1;text-align:center}
+html.is-mobile .coach-topic-btn{width:100%;min-height:44px}
+html.is-mobile .coach-pv-btn{min-height:34px;padding:5px 11px}
+
+/* 拆棋多标签页 / 断点条 */
+html.is-mobile .an-tabs-wrap{margin-bottom:8px;gap:5px}
+html.is-mobile .an-tabs{border-radius:11px}
+html.is-mobile .an-tab{max-width:160px;font-size:11.5px;padding:5px 5px 5px 9px;min-height:32px}
+html.is-mobile .an-tab-add,html.is-mobile .an-tab-dup{width:36px;height:36px;border-radius:11px;min-height:36px}
+html.is-mobile .an-resume-bar{padding:9px 11px;gap:8px;font-size:12px;margin-bottom:8px}
+html.is-mobile .an-resume-bar #an-resume-text{flex:1 1 100%;min-width:0}
+html.is-mobile .an-resume-bar button{flex:1;min-height:38px}
+
+/* 房间观战 */
+html.is-mobile .room-watch-banner{padding:9px 11px;font-size:12px;gap:8px;margin-bottom:8px}
+html.is-mobile .room-watch-banner .mini-btn{min-height:34px;margin-left:0}
+html.is-mobile .room-online .room-watch{display:inline-block;margin-left:2px}
+html.is-mobile .room-start-row #room-review{flex:1 1 100%}
