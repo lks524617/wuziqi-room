@@ -16,9 +16,9 @@
      jsDelivr 带 cross-origin-resource-policy:cross-origin，COEP 页面可用；?v= 递增触发回源。 -->
 <style>html,body{margin:0;background:#f5efe4;color:#2b261f}</style>
 <!-- CSS 非阻塞加载（media=print+onload），慢网不阻塞后续经典脚本；SW 接管后缓存 20ms 命中 -->
-<link rel="stylesheet" href="./styles.css?v=110" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="./mobile.css?v=75" media="print" onload="this.media='all'">
-<noscript><link rel="stylesheet" href="./styles.css?v=110"><link rel="stylesheet" href="./mobile.css?v=75"></noscript>
+<link rel="stylesheet" href="./styles.css?v=111" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="./mobile.css?v=76" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="./styles.css?v=111"><link rel="stylesheet" href="./mobile.css?v=76"></noscript>
 <script>
 /* 尽早启动 sw.js（约 14KB）下载与注册，缩短 SW 接管与跨源隔离生效时间；隔离刷新/续算逻辑在 app.js。 */
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
@@ -32,8 +32,8 @@ window.QJ_APP_VERSION = '332';
   // 1) dep-bundle.js（内含 12 个依赖脚本，与远端 git blob sha 逐一核对一致）与 app.js 各自在 fastly/cdn 双主力 + testingcf 保底源上并发竞速，读满完整正文才胜出；
   // 2) 若 SW 已接管，同源 ./ 缓存路径同时参与竞速（20ms 秒中）；
   // 3) 底部 __QJ_APP_CONSUME 在 DOM 就绪后先按序 eval 12 个依赖，再 eval app.js，绝不提前执行。
-  var sha = 'b3c5ca6b7e0bb001132aab3ebfe84573fc265394';
-  var wantBuild = "QJ_BUILD = '20261228-1500'";
+  var sha = '72e071bea345b37b347c72f35991d7a99c3fca8b';
+  var wantBuild = "QJ_BUILD = '20261228-1455'";
   var bundleMark = '__QJ_DEP_BUNDLE_VER__ = "20261227-1000"';
   var localApp = './app.js?v=332';
   var localDep = './dep-bundle.js?v=320';
@@ -589,22 +589,47 @@ window.QJ_APP_VERSION = '332';
 
   <!-- ============ LIBRARY ============ -->
   <section class="view hidden" id="view-library">
-    <div class="page-head">
-      <div><span class="section-kicker">LIBRARY</span><h1>职业棋谱库</h1><p>来自 RenjuNet 的公开职业对局 · 可按棋手、规则、等级分、赛事筛选，一键导入复盘分析</p></div>
+    <div class="page-head lib-head">
+      <div><span class="section-kicker">LIBRARY</span><h1>职业棋谱库</h1><p>来自 RenjuNet 的公开职业对局 · 按赛事、国家/地区、规则、等级分筛选，输入黑方 / 白方姓名搜索；在棋盘上摆出开局，每个点显示该点的实战对局数（旋转与镜像的对称对局会自动归并统计）</p></div>
       <span class="lib-source" id="lib-source">数据加载中…</span>
     </div>
-    <div class="lib-filters">
-      <label>棋手 <input type="text" id="lib-q" placeholder="中文或英文名，如 中村茂 / Nakamura"></label>
-      <label>规则 <select id="lib-rule"><option value="">全部规则</option></select></label>
-      <label>等级分 <select id="lib-rating"><option value="">不限</option><option value="2000">2000+</option><option value="2200">2200+</option><option value="2400">2400+</option><option value="2600">2600+</option><option value="2800">2800+</option></select></label>
-      <label>年份 <select id="lib-year"><option value="">全部年份</option></select></label>
-      <label>赛事 <input type="text" id="lib-tournament" placeholder="赛事关键词"></label>
-      <button class="btn btn-primary" id="lib-search">搜索</button>
-      <button class="ghost-btn" id="lib-reset">重置</button>
+    <div class="lib-layout">
+      <aside class="lib-board-col">
+        <div class="lib-board-card">
+          <div class="lib-board-head">
+            <div class="lib-board-title"><b>开局棋盘检索</b><span>在棋盘上依次摆出开局（如 H8 → H9 → …）</span></div>
+            <div class="lib-board-tools">
+              <button type="button" class="ghost-btn" id="lib-board-undo">悔棋</button>
+              <button type="button" class="ghost-btn" id="lib-board-reset">清空</button>
+            </div>
+          </div>
+          <div class="lib-board-frame" id="lib-board-frame"><canvas id="lib-board" role="img" aria-label="棋谱库开局检索棋盘：点击空点摆子，落满三手后显示每个点的实战对局数"></canvas></div>
+          <div class="lib-board-status" id="lib-board-status">在棋盘上依次摆子开始检索；落满 3 手后，每个空点会显示下在这里的实战对局数。</div>
+          <div class="lib-board-legend">
+            <span><i class="lg-dot"></i>该点续着对局数</span>
+            <span><i class="lg-sym">↻</i>已归并 8 种旋转 / 镜像对称</span>
+            <span id="lib-board-hover"></span>
+          </div>
+        </div>
+      </aside>
+      <div class="lib-main-col">
+        <div class="lib-filters lib-filters-v333">
+          <label>黑方 <input type="text" id="lib-black" placeholder="黑方姓名（中 / 英文）" autocomplete="off"></label>
+          <label>白方 <input type="text" id="lib-white" placeholder="白方姓名（中 / 英文）" autocomplete="off"></label>
+          <label>赛事 <input type="text" id="lib-event" placeholder="赛事关键词（如 World）" autocomplete="off"></label>
+          <label>国家 / 地区 <select id="lib-country"><option value="">全部国家 / 地区</option></select></label>
+          <label>规则 <select id="lib-rule"><option value="">全部规则</option></select></label>
+          <label>等级分 <select id="lib-rating"><option value="">不限</option><option value="1800">1800+</option><option value="2000">2000+</option><option value="2200">2200+</option><option value="2300">2300+</option><option value="2400">2400+</option><option value="2600">2600+</option><option value="2800">2800+</option></select></label>
+          <div class="lib-filter-btns">
+            <button class="btn btn-primary" id="lib-search">搜索</button>
+            <button class="ghost-btn" id="lib-reset">重置</button>
+          </div>
+        </div>
+        <div class="lib-stat" id="lib-stat"></div>
+        <div class="lib-list" id="lib-list"></div>
+        <div class="lib-more" id="lib-more-wrap"><button class="ghost-btn" id="lib-more">加载更多</button></div>
+      </div>
     </div>
-    <div class="lib-stat" id="lib-stat"></div>
-    <div class="lib-list" id="lib-list"></div>
-    <div class="lib-more" id="lib-more-wrap"><button class="ghost-btn" id="lib-more">加载更多</button></div>
   </section>
 
   <!-- ============ GAME ============ -->
@@ -1110,7 +1135,7 @@ window.QJ_APP_VERSION = '332';
       <div>
         <div class="section-kicker">PUZZLE TRAINING</div>
         <h1>解题训练</h1>
-        <p>连珠习题库：VCF、三手胜、VCT、选点题、开局选择题与残局。按题集懒加载，打开即用；VCF 与选点题即时判题、自动应手，三手胜 / VCT / 残局由 Rapfi 引擎按需陪练。</p>
+        <p>连珠习题库：VCF、三手胜、VCT、选点题、开局选择题与残局。按题集懒加载，打开即用；选点题按顺序落点、自己提交判题，VCF 自动应手，三手胜 / VCT / 残局由 Rapfi 引擎按需陪练。</p>
       </div>
       <div class="puzzle-head-stat" id="puzzle-head-stat">题库加载中…</div>
     </div>
@@ -1191,7 +1216,7 @@ window.QJ_APP_VERSION = '332';
             <button class="btn btn-secondary" id="puzzle-fav" type="button">☆ 收藏</button>
             <button class="btn btn-secondary" id="puzzle-unwrong" type="button" style="display:none">移出错题</button>
             <button class="btn btn-primary" id="puzzle-submit" type="button" style="display:none">提交答案</button>
-            <button class="btn btn-secondary" id="puzzle-clear" type="button" style="display:none">清空选点</button>
+            <button class="btn btn-secondary" id="puzzle-clear" type="button" style="display:none">清空落点</button>
             <button class="btn btn-primary" id="puzzle-next" type="button">下一题 →</button>
           </div>
           <div class="puzzle-actions pz-nav-actions">
@@ -1298,7 +1323,7 @@ window.__QJ_APP_CONSUME();
 /* 构建号自检：页面若跑的是旧缓存（HTML/JS 未更新），自动刷新一次拿到新版本。
    三处必须一致：本脚本 BUILD、app.js 的 QJ_BUILD、version.json 的 build。 */
 (function () {
-  var BUILD = '20261228-1500';
+  var BUILD = '20261228-1455';
   var KEY = 'qj_build_reload';
   // 全局强制更新入口：任何页面都能调用。刷新前把已分析好的洞察结果落盘，
   // 结果缓存跨构建号有效（键里只有评级协议+设置+棋谱，不含 BUILD），刷新后秒开恢复。
@@ -1344,7 +1369,7 @@ window.__QJ_APP_CONSUME();
     var sc = share();
     var ts = Date.now();
     var url = 'version.json?t=' + ts + (sc ? '&sharecode=' + encodeURIComponent(sc) : '');
-    var mirrorUrl = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@b3c5ca6b7e0bb001132aab3ebfe84573fc265394/version.json?t=' + ts;
+    var mirrorUrl = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@72e071bea345b37b347c72f35991d7a99c3fca8b/version.json?t=' + ts;
     function fetchVersionOne(u) {
       var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
       var timer = setTimeout(function () { try { ctl && ctl.abort(); } catch (e) {} }, 3500);
