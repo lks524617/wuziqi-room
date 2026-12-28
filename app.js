@@ -15,7 +15,7 @@ window.__QJ_ENGINE_SRCS__ = {
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261228-0805';
+  const QJ_BUILD = '20261228-1345';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -13789,16 +13789,19 @@ window.__QJ_ENGINE_SRCS__ = {
    *  - qj_learn_pending_v1：复盘完成、等待用户决定是否计入成长曲线的对局（最多 6 局）
    *  - qj_learn_ignored_v1：用户选择「不计入」的复盘 id（避免重复打扰）
    *  - qj_learn_coach_v1  ：最近一局的 AI 教练复盘（失误清单 + 错误归类 + 推荐专项训练 + 逐手演示所需棋谱）
+   *  - qj_learn_saved_v1  ：v332 用户主动保存到学习板块的复盘收藏（含逐手棋理讲解，最多 12 局）
    *  - qj_learn_view_v1    ：视角（auto / B / W），曲线、段位、雷达图共用
    * 数据来源复用既有模块：pzLoadProgress / pzBookLoad / analyzeInsight / estimateGameRating / insightDerivedFacts。
    */
   const LEARN_HISTORY_KEY = 'qj_learn_history_v1';
   const LEARN_COACH_KEY = 'qj_learn_coach_v1';
+  const LEARN_SAVED_KEY = 'qj_learn_saved_v1';
   const LEARN_VIEW_KEY = 'qj_learn_view_v1';
   const LEARN_PENDING_KEY = 'qj_learn_pending_v1';
   const LEARN_IGNORED_KEY = 'qj_learn_ignored_v1';
   const LEARN_HISTORY_MAX = 40;
   const LEARN_COACH_MAX = 6;
+  const LEARN_SAVED_MAX = 12;
   const LEARN_PENDING_MAX = 6;
   const LEARN_IGNORED_MAX = 80;
   const LEARN_RADAR_MIN = 5; // 至少 5 局计入成长的复盘才生成棋风雷达图
@@ -13935,6 +13938,33 @@ window.__QJ_ENGINE_SRCS__ = {
   function learnSaveCoach(rep) {
     try { localStorage.setItem(LEARN_COACH_KEY, JSON.stringify(rep)); return true; } catch (e) { return false; }
   }
+  function learnLoadSaved() {
+    try {
+      const o = JSON.parse(localStorage.getItem(LEARN_SAVED_KEY) || 'null');
+      if (o && Array.isArray(o.list)) return { v: 1, list: o.list.filter(x => x && x.v && x.id && Array.isArray(x.mistakes)) };
+    } catch (e) {}
+    return { v: 1, list: [] };
+  }
+  function learnSaveSaved(o) {
+    try { localStorage.setItem(LEARN_SAVED_KEY, JSON.stringify(o)); return true; }
+    catch (e) {
+      // 配额不足时只保留最近 5 局再试一次，避免静默丢失
+      try { o.list = (o.list || []).slice(0, 5); localStorage.setItem(LEARN_SAVED_KEY, JSON.stringify(o)); return true; } catch (e2) {}
+      return false;
+    }
+  }
+  function learnIsSaved(id) {
+    if (!id) return false;
+    return learnLoadSaved().list.some(x => x.id === id);
+  }
+  function learnDeleteSaved(id) {
+    if (!id) return;
+    const s = learnLoadSaved();
+    const n = s.list.length;
+    s.list = s.list.filter(x => x.id !== id);
+    if (s.list.length === n) return;
+    if (learnSaveSaved(s)) { try { toast('已从学习板块移除该复盘'); } catch (e) {} learnRefreshUI(); }
+  }
   function learnLoadPending() {
     try {
       const o = JSON.parse(localStorage.getItem(LEARN_PENDING_KEY) || 'null');
@@ -14065,6 +14095,166 @@ window.__QJ_ENGINE_SRCS__ = {
     return 'imprecise';
   }
   const LEARN_PHASE_NAMES = { opening: '开局', main: '中盘', endgame: '尾盘' };
+  // ---- v332：逐手棋理讲解（基于真实盘面/棋形/引擎推荐生成，不虚构未算出的变化） ----
+  function learnKindCN(kind) {
+    return ({ five: '成五', openFour: '活四', four: '冲四', openThree: '活三', openTwo: '活二', none: '无直接威胁' })[kind] || '无直接威胁';
+  }
+  function learnKindDesc(kind) {
+    return ({
+      five: '直接连成五子，结束对局',
+      openFour: '形成活四，对手无法同时封堵两个成五点，胜势已成',
+      four: '形成冲四，只留一个成五点逼对手应手，属于先手',
+      openThree: '形成活三，下一手可成活四，是连续进攻的起点',
+      openTwo: '形成活二，为后续活三、冲四做铺垫',
+      none: '没有形成活三以上的直接威胁，作用主要在位置、连接或防守'
+    })[kind] || '没有形成直接威胁';
+  }
+  function learnAnalyzePointKind(board, x, y, color, ruleKey) {
+    const I = (typeof window !== 'undefined' && window.QJInsightFactsCore && window.QJInsightFactsCore._internal) || null;
+    if (!I || !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x >= N || y >= N) return 'none';
+    try {
+      const b = board.slice();
+      b[y * N + x] = color;
+      if (I.isWinAt(b, x, y, color, ruleKey)) return 'five';
+      const info = I.classifyPlaced(b, x, y, color, ruleKey);
+      return (info && info.kind) || 'none';
+    } catch (e) { return 'none'; }
+  }
+  function learnIdxCoord(gi) { return G.coord(gi % N, (gi / N) | 0); }
+  function learnBuildMoveLessons(a, ruleKey) {
+    const moves = (a && a.moves) || [];
+    if (!moves.length) return [];
+    const I = (typeof window !== 'undefined' && window.QJInsightFactsCore && window.QJInsightFactsCore._internal) || null;
+    let derived = null;
+    try { derived = (typeof insightDerivedFactsCached === 'function') ? insightDerivedFactsCached(a, false) : insightDerivedFacts(a, ruleKey); } catch (e) { derived = null; }
+    const threatByPly = (derived && derived.threatByPly) || [];
+    const board = new Array(N * N).fill(G.E);
+    const out = [];
+    for (let i = 0; i < moves.length; i++) {
+      const m = moves[i];
+      if (!m) continue;
+      const ply = m.moveNo || (i + 1);
+      const side = m.side === 'W' ? 'W' : 'B';
+      const color = side === 'B' ? B : W;
+      const opp = side === 'B' ? W : B;
+      const gradeMeta = INSIGHT_GRADES[m.key] || INSIGHT_GRADES.good;
+      const cat = learnErrCategory(m);
+      if (!Number.isFinite(m.x) || !Number.isFinite(m.y)) continue;
+      const t = threatByPly[i] || null;
+      const playedKind = (m.forbidden ? 'none' : ((t && t.kind) || 'none'));
+      const played = m.point || G.coord(m.x, m.y);
+      const bp = (typeof m.wBefore === 'number' && isFinite(m.wBefore)) ? learnPct(m.wBefore) : null;
+      const ap = (typeof m.wAfterPlayed === 'number' && isFinite(m.wAfterPlayed)) ? learnPct(m.wAfterPlayed) : null;
+      const wrTxt = (bp !== null && ap !== null) ? ('落子方胜率 ' + bp + '% → ' + ap + '%') : '';
+      const lossV = (m.Le !== undefined && m.Le !== null) ? m.Le : (m.L || 0);
+      const lossPct = learnPct(lossV);
+      // 落子前：双方即时成五点
+      let myWinIdx = [], oppWinIdx = [];
+      try {
+        if (I) {
+          myWinIdx = I.allWinningPoints(board, color, ruleKey) || [];
+          oppWinIdx = I.allWinningPoints(board, opp, ruleKey) || [];
+        }
+      } catch (e) { myWinIdx = []; oppWinIdx = []; }
+      const myWinTxt = myWinIdx.slice(0, 3).map(learnIdxCoord).join('、');
+      const oppWinTxt = oppWinIdx.slice(0, 3).map(learnIdxCoord).join('、');
+      const blockedNow = oppWinIdx.indexOf(m.y * N + m.x) >= 0;
+      // 引擎推荐点及其作用（基于同一落子前盘面）
+      const alt = learnBestAlt(ply, m);
+      const bestPt = alt.sameBest ? { x: m.x, y: m.y } : (alt.best ? learnCoordParse(alt.best) : null);
+      const bestCoord = (bestPt && !(bestPt.x === m.x && bestPt.y === m.y)) ? (alt.best || G.coord(bestPt.x, bestPt.y)) : '';
+      let bestKind = 'none', bestBlocks = false, bd = '';
+      if (bestPt) {
+        bestBlocks = oppWinIdx.indexOf(bestPt.y * N + bestPt.x) >= 0;
+        bestKind = bestBlocks ? playedKind : learnAnalyzePointKind(board, bestPt.x, bestPt.y, color, ruleKey);
+        bd = ({
+          five: '直接成五收官',
+          openFour: '形成活四锁定胜势',
+          four: '以冲四抢到先手，逼对手应对',
+          openThree: '形成活三抢占先手，下一手可继续冲四或做杀',
+          openTwo: '补强连接做成活二，为后续活三做铺垫',
+          none: '抢在攻防交汇的要点上，兼顾连接与限制对手'
+        })[bestKind] || '占据要点';
+        if (bestBlocks) bd = '先占住对手的成五杀点，解除眼前的必杀';
+      }
+      // 落子后：对手还剩哪些立即成五点
+      board[m.y * N + m.x] = color;
+      let oppWinAfter = [];
+      try { if (I) oppWinAfter = I.allWinningPoints(board, opp, ruleKey) || []; } catch (e) { oppWinAfter = []; }
+      const oppWinAfterTxt = oppWinAfter.slice(0, 3).map(learnIdxCoord).join('、');
+      const playedDesc = learnKindDesc(playedKind);
+
+      let tag = '', text = '', tone = 'good';
+      let gradeLabel = gradeMeta.label;
+      if (m.forbidden) {
+        tag = '禁手'; tone = 'error'; gradeLabel = '违规';
+        text = '黑方在禁手规则下落在 ' + played + ' 形成' + m.forbidden + '，规则直接判负。棋理上黑方落子前必须避开三三、四四与长连禁手点，复杂对攻中更要先核对落点合法性，不能只顾进攻忽略禁手。';
+      } else if (m.terminal) {
+        tag = '终局'; tone = 'special'; gradeLabel = '终局';
+        text = '第 ' + ply + ' 手' + (m.terminalWinner ? '（' + m.terminalWinner + '）' : '') + '：' + played + ' ' + playedDesc + '。对局到此结束，终局手只记结果，不参与失误评估。';
+      } else if (m.postTerminal) {
+        tag = '不计'; tone = 'special'; gradeLabel = '不计分';
+        text = '规则终局后的记录手，仅用于还原棋谱，不计入评估。';
+      } else if (m.evalMissing && ply === 1) {
+        tag = '开局'; tone = 'special'; gradeLabel = '不计分';
+        const atCenter = (m.x === 7 && m.y === 7);
+        text = '第 1 手 ' + played + '：开局第一手' + (atCenter ? '占天元（棋盘正中心）' : '优先选中心附近、辐射面大的要点（正中心天元连接效率最高）') + '，四个方向辐射距离最均衡、连接效率最高，是五子棋最基本的布局棋理。';
+      } else if (m.inBook) {
+        tag = '定式'; tone = 'special'; gradeLabel = '不计分';
+        text = '连珠前 5 手属于开局定式（不计入失误评估）：本手 ' + played + ' 按定式行棋即可，重点是记住定式结束后的先后手与进攻方向。';
+      } else if (m.evalMissing) {
+        tag = '无评估'; tone = 'special'; gradeLabel = '不计分';
+        text = '本手缺少有效引擎评估（超出分析范围或为特殊手），只记录棋谱，不评价好坏。';
+      } else if (m.forced) {
+        tag = '必防'; tone = 'good'; gradeLabel = '不计分';
+        text = (oppWinTxt ? '落子前对手已在 ' + oppWinTxt + ' 形成成五杀点，' : '落子前对手已有立即成五威胁，') + '本手只能下在 ' + played + ' 先堵杀点——「先防必杀、再谈进攻」是基本棋理。这是唯一应手、不计分，但一旦漏看就会立刻输棋。';
+      } else if (m.trivialWin) {
+        tag = '成五'; tone = 'good'; gradeLabel = '不计分';
+        text = '己方已有成五杀点' + (myWinTxt ? '（' + myWinTxt + '）' : '') + '，本手 ' + played + ' 直接成五收官；有杀先兑现，避免夜长梦多。';
+      } else if (m.shortMate) {
+        tag = '短杀'; tone = 'good'; gradeLabel = '不计分';
+        text = '已进入 ≤5 手的短杀收尾阶段，本手 ' + played + ' ' + playedDesc + '；这类执行手不衡量判断力，正常收束即可。';
+      } else if (m.lateDraw || m.deadWater) {
+        tag = '不计'; tone = 'special'; gradeLabel = '不计分';
+        text = m.lateDraw ? ('60 手后局面长期均势，本手 ' + played + ' ' + playedDesc + '，未改变胜负天平，按均势和棋口径不计分。') : ('局末双方都没有实质得分点（死水段），本手 ' + played + ' ' + playedDesc + '，双方谁下差别不大，不计分。');
+      } else if (m.key === 'excellent' && m.unique) {
+        tag = '唯一解'; tone = 'good';
+        text = '唯一解：本手 ' + played + ' ' + playedDesc + '，是此局面唯一能保持优势的选点' + (wrTxt ? '（' + wrTxt + '）' : '') + '。棋理：遇到有唯一要点的局面必须算清再落子，走偏就会把先手拱手让人。';
+      } else if (cat === 'miss_defense') {
+        tag = '漏防'; tone = 'error';
+        text = '漏防对方杀点：' + (oppWinTxt ? '落子前对手已在 ' + oppWinTxt + ' 形成成五杀点，' : '落子前对手已制造必杀威胁，') + '按「先看对手杀点、再想自己进攻」的棋理必须先堵住唯一成五点。实战 ' + played + ' ' + playedDesc + '，没有防住杀点' + (oppWinAfterTxt ? '，对手下一手可在 ' + oppWinAfterTxt + ' 成五' : '') + (wrTxt ? '（' + wrTxt + '）' : '') + '。' + (bestCoord ? '正手 ' + bestCoord + '：' + bd + '。' : '');
+      } else if (cat === 'missed_win') {
+        tag = '错杀'; tone = 'error';
+        text = '放走己方必胜：落子前' + (myWinTxt ? '己方已有成五点 ' + myWinTxt : '己方胜率已达 ' + (bp === null ? '高位' : bp + '%')) + '，按「有杀先成杀」的棋理应继续兑现连续威胁。实战 ' + played + ' ' + playedDesc + '，让出先手' + (wrTxt ? '（' + wrTxt + '）' : '') + '。' + (bestCoord ? '正手 ' + bestCoord + '：' + bd + '。' : '');
+      } else if (cat === 'gave_win') {
+        tag = '送胜'; tone = 'error';
+        text = '亲手交出必胜：本手前己方胜率约 ' + (bp === null ? '—' : bp + '%') + '，但实战 ' + played + ' ' + playedDesc + '，既没补掉自身弱点，也没回应对手的反击点，胜率掉到 ' + (ap === null ? '—' : ap + '%') + '。棋理上优势越大越要先补强、封住对方反扑，再图扩张。' + (bestCoord ? '正手 ' + bestCoord + '：' + bd + '。' : '');
+      } else if (cat === 'blunder') {
+        tag = '败着'; tone = 'error';
+        text = '败着（损失 ' + lossPct + '%' + (wrTxt ? '，' + wrTxt : '') + '）：实战 ' + played + ' ' + playedDesc + (oppWinAfterTxt ? '，还留下对手在 ' + oppWinAfterTxt + ' 的成五杀点' : '，没能解决对手最强的反击') + '。对攻/关键局面要先把对方的活三、冲四与做杀点算清，再用一手兼顾攻防的要点回应。' + (bestCoord ? '引擎推荐 ' + bestCoord + '：' + bd + '。' : '');
+      } else if (cat === 'mistake') {
+        tag = '失误'; tone = 'error';
+        text = '失误（损失 ' + lossPct + '%' + (wrTxt ? '，' + wrTxt : '') + '）：实战 ' + played + ' ' + playedDesc + '，' + (blockedNow ? '虽然防住了眼前威胁，' : '') + '但没有走到双方必争的要点，主动权受损。棋理：每手先找「既扩张自己最强棋形、又限制对方最强点」的交叉点。' + (bestCoord ? '更好的是 ' + bestCoord + '：' + bd + '。' : '');
+      } else if (cat === 'imprecise') {
+        tag = '缓手'; tone = 'error';
+        text = '缓手（损失 ' + lossPct + '%' + (wrTxt ? '，' + wrTxt : '') + '）：实战 ' + played + ' ' + playedDesc + '，方向没错但效率不够高。棋理：落子追求「一子多用」，优先占连接多、限制对方多的要点，避免单线慢棋。' + (bestCoord ? '推荐 ' + bestCoord + '：' + bd + '。' : '');
+      } else if (m.key === 'excellent' || m.key === 'great') {
+        tag = m.unique ? '唯一解' : '一选好手'; tone = 'good';
+        text = '好手：' + (alt.sameBest ? '命中引擎一选' : '在引擎候选内、几乎无损失') + (wrTxt ? '（' + wrTxt + '）' : '') + '。' + played + ' ' + playedDesc + (blockedNow && oppWinIdx.length && !oppWinAfter.length ? '，同时堵住了对手的成五杀点，攻防兼备' : '') + '，保持了先手与棋形厚度，是值得记住的走法。';
+      } else {
+        tag = '本手'; tone = 'good';
+        text = '本手可用（' + (wrTxt || '胜率基本持平') + '，损失 ' + lossPct + '%）：' + played + ' ' + playedDesc + (blockedNow && oppWinIdx.length && !oppWinAfter.length ? '，并防住了对手的成五杀点' : '') + '。' + (bestCoord ? '若想更进一步，可比较引擎推荐 ' + bestCoord + '：' + bd + '。' : '方向正确，继续保持。');
+      }
+      out.push({
+        ply: ply, side: side, point: played, tone: tone,
+        label: tag, grade: gradeLabel, color: (tone === 'error' ? gradeMeta.color : (gradeLabel === '不计分' || tone === 'special' ? (tone === 'special' ? '#5b6470' : '#3a7fb5') : gradeMeta.color)),
+        loss: lossPct, wBefore: bp, wAfter: ap,
+        best: bestCoord, tag: tag, key: m.key || '', cat: cat || '',
+        kind: playedKind, text: text
+      });
+    }
+    return out;
+  }
   function learnBuildCoach(a, histEntry, mvCode) {
     const meta = insightGameMeta;
     const moves = a.moves || [];
@@ -14131,6 +14321,8 @@ window.__QJ_ENGINE_SRCS__ = {
       const gr = (sb.goodRate * sb.nEval + sw.goodRate * sw.nEval) / Math.max(1, sb.nEval + sw.nEval);
       if (gr >= 0.55) praise.push('好手率（极佳 + 优秀）约 ' + learnPct(gr) + '%，关键手把握不错。');
     }
+    const moveLessons = learnBuildMoveLessons(a, insightRuleKey);
+    const lessonErr = moveLessons.filter(x => x && x.tone === 'error').length;
     return {
       v: 1, ts: histEntry.ts, id: histEntry.id, code: mvCode,
       ruleKey: insightRuleKey, ruleName: ruleName, familyName: learnFamilyName(insightRuleKey),
@@ -14138,6 +14330,7 @@ window.__QJ_ENGINE_SRCS__ = {
       plies: moves.length, nValid: a.nValid, terminalPly: a.terminalPly || null,
       B: histEntry.B, W: histEntry.W, mySide: histEntry.mySide,
       totalErrors: totalErrors, counts: counts, mistakes: mistakes,
+      moveLessons: moveLessons, lessonErr: lessonErr,
       recTopics: recTopics, recWhy: recWhy, summary: summary, praise: praise,
       movesCode: histEntry.mvCode || mvCode,
       sideB: a.B ? { nEval: Number(a.B.nEval) || 0, keyHit: sb.keyHit, keyTotal: sb.keyTotal, goodRate: Number(a.B.goodRate) || 0 } : null,
@@ -14225,6 +14418,15 @@ window.__QJ_ENGINE_SRCS__ = {
       const rep = learnBuildCoach(a, entry, mvCode);
       rep.radar = radar; rep.id = id; rep.counted = !!old;
       learnSaveCoach(rep);
+      // v332：若这局此前已被用户保存到学习板块，重新分析后同步刷新收藏内容（逐手棋理 / 失误清单）
+      try {
+        const saved = learnLoadSaved();
+        const si = saved.list.findIndex(x => x.id === id);
+        if (si >= 0) {
+          saved.list[si] = Object.assign({}, rep, { savedAt: saved.list[si].savedAt || Date.now() });
+          learnSaveSaved(saved);
+        }
+      } catch (e) {}
       if (!old) {
         // v331：不再自动写入历史——先进入待确认队列，由用户自己决定是否计入成长曲线
         if (learnIgnoredIds().indexOf(id) < 0) {
@@ -14251,6 +14453,42 @@ window.__QJ_ENGINE_SRCS__ = {
     } finally {
       learnSaving = false;
     }
+  }
+
+  /* ---------------- v332：复盘保存到学习板块（多局收藏 + 逐手棋理） ---------------- */
+  function learnSaveRepToLibrary(rep) {
+    if (!rep || !rep.v || !rep.id) { try { toast('还没有可保存的复盘'); } catch (e) {} return false; }
+    if (!Array.isArray(rep.moveLessons) || !rep.moveLessons.length) {
+      try { toast('这局复盘来自旧版本，请先到棋局洞察完成一次分析再保存'); } catch (e) {}
+      return false;
+    }
+    const s = learnLoadSaved();
+    const prev = s.list.find(x => x.id === rep.id) || null;
+    const item = Object.assign({}, rep, { savedAt: prev && prev.savedAt ? prev.savedAt : Date.now() });
+    s.list = [item].concat(s.list.filter(x => x.id !== rep.id)).slice(0, LEARN_SAVED_MAX);
+    if (!learnSaveSaved(s)) { try { toast('保存失败：本机存储空间不足，可先移除旧收藏'); } catch (e) {} return false; }
+    const latest = learnLoadCoach();
+    if (latest && latest.id === rep.id) { latest.savedAt = item.savedAt; learnSaveCoach(latest); }
+    try { toast('已保存到学习板块 · 可在学习中心随时让 AI 教练逐手讲解棋理'); } catch (e) {}
+    learnRefreshUI();
+    return true;
+  }
+  function learnSaveCurrentToLibrary() {
+    let a = null;
+    try { a = (typeof analyzeInsight === 'function' && !insightBusy) ? analyzeInsight() : null; } catch (e) { a = null; }
+    if (!a || !insightMoves || !insightMoves.length || (typeof insightRows !== 'undefined' && insightRows.length < insightMoves.length)) {
+      try { toast('复盘还没完成，等分析跑完后再保存'); } catch (e) {}
+      return false;
+    }
+    const mvCode = insightMoves.map(m => pzCoord(m.x, m.y)).join('');
+    const id = learnEntryId(insightRuleKey, mvCode);
+    let rep = learnLoadCoach();
+    if (!rep || rep.id !== id || !Array.isArray(rep.moveLessons) || !rep.moveLessons.length) {
+      try { learnLastCaptureSig = ''; learnCaptureInsight(a); } catch (e) {}
+      rep = learnLoadCoach();
+    }
+    if (!rep || rep.id !== id) { try { toast('复盘状态已变化，请再点一次保存'); } catch (e) {} return false; }
+    return learnSaveRepToLibrary(rep);
   }
 
   /* ---------------- 用户决定：计入 / 不计入 ---------------- */
@@ -14314,27 +14552,30 @@ window.__QJ_ENGINE_SRCS__ = {
     const mvCode = insightMoves.map(m => pzCoord(m.x, m.y)).join('');
     const id = learnEntryId(insightRuleKey, mvCode);
     const st = learnGameStateOf(id);
+    const savedNow = learnIsSaved(id);
+    const saveBtn = '<button type="button" class="ghost-btn ilc-save' + (savedNow ? ' saved' : '') + '" data-learn-insight-act="save" data-id="' + id + '">' + (savedNow ? '✓ 已保存到学习板块' : '保存到学习板块') + '</button>';
+    const coachBtn = '<button type="button" class="ghost-btn" data-learn-insight-act="coach" data-id="' + id + '">AI 教练演示</button>';
     if (st === 'pending') {
       const item = learnLoadPending().items.find(x => x.id === id);
       box.innerHTML =
         '<span class="ilc-ico">＋</span>' +
-        '<div class="ilc-txt"><b>本局复盘完成，要计入成长曲线与段位吗？</b>' +
-        '<span>' + esc(item ? (item.ruleName + ' · ' + item.plies + ' 手') : '') + ' 由你决定：计入后参与棋力曲线、段位与棋风雷达图；不计入也保留 AI 教练复盘。</span></div>' +
+        '<div class="ilc-txt"><b>本局复盘完成：计入成长曲线，还是保存到学习板块？</b>' +
+        '<span>' + esc(item ? (item.ruleName + ' · ' + item.plies + ' 手') : '') + ' 计入后参与棋力曲线、段位与棋风雷达图；保存后可随时让 AI 教练逐手讲解每一手的棋理；不计入也保留最近一次教练复盘。</span></div>' +
         '<div class="ilc-actions">' +
           '<button type="button" class="btn btn-primary" data-learn-insight-act="count" data-id="' + id + '">计入成长</button>' +
           '<button type="button" class="ghost-btn" data-learn-insight-act="ignore" data-id="' + id + '">不计入</button>' +
-          '<button type="button" class="ghost-btn" data-learn-insight-act="coach" data-id="' + id + '">AI 教练演示</button>' +
+          saveBtn + coachBtn +
         '</div>';
       box.hidden = false;
     } else if (st === 'counted') {
       box.innerHTML = '<span class="ilc-ico ok">✓</span>' +
-        '<div class="ilc-txt"><b>本局已计入成长曲线</b><span>可到学习中心查看段位变化、成长曲线与棋风雷达图。</span></div>' +
-        '<div class="ilc-actions"><a class="ghost-btn" href="#/learn">去学习中心</a><button type="button" class="ghost-btn" data-learn-insight-act="coach" data-id="' + id + '">AI 教练演示</button></div>';
+        '<div class="ilc-txt"><b>本局已计入成长曲线</b><span>可到学习中心查看段位变化、成长曲线与棋风雷达图；也可以保存到学习板块反复看逐手棋理。</span></div>' +
+        '<div class="ilc-actions"><a class="ghost-btn" href="#/learn">去学习中心</a>' + saveBtn + coachBtn + '</div>';
       box.hidden = false;
     } else if (st === 'ignored') {
       box.innerHTML = '<span class="ilc-ico">–</span>' +
-        '<div class="ilc-txt"><b>本局选择不计入成长曲线</b><span>AI 教练复盘仍然保留，可在学习中心随时查看。</span></div>' +
-        '<div class="ilc-actions"><a class="ghost-btn" href="#/learn">去学习中心</a><button type="button" class="ghost-btn" data-learn-insight-act="coach" data-id="' + id + '">AI 教练演示</button></div>';
+        '<div class="ilc-txt"><b>本局选择不计入成长曲线</b><span>最近一次 AI 教练复盘仍然保留；保存到学习板块可长期收藏并逐手讲解棋理。</span></div>' +
+        '<div class="ilc-actions"><a class="ghost-btn" href="#/learn">去学习中心</a>' + saveBtn + coachBtn + '</div>';
       box.hidden = false;
     } else {
       box.hidden = true; box.innerHTML = '';
@@ -14677,11 +14918,26 @@ window.__QJ_ENGINE_SRCS__ = {
   }
   function learnRenderCoach() {
     const rep = learnLoadCoach();
+    const savedList = learnLoadSaved().list;
+    const savedBoxHtml = '<div class="learn-coach-box learn-saved-box"><h3>已保存的复盘（' + savedList.length + '）</h3>' +
+      (savedList.length
+        ? '<div class="learn-saved-list">' + savedList.map(sv =>
+          '<div class="learn-saved-item">' +
+            '<div class="lsi-main"><b>' + esc(sv.ruleName || '对局') + ' · ' + learnDateTime(sv.savedAt || sv.ts) + '</b>' +
+            '<span>' + esc(sv.black || '黑方') + ' vs ' + esc(sv.white || '白方') + ' · ' + (sv.plies || 0) + ' 手 · 问题手 ' + (sv.totalErrors || 0) + ' 处' + (sv.result ? ' · ' + esc(sv.result) : '') + '</span></div>' +
+            '<div class="lsi-acts">' +
+              '<button type="button" data-learn-act="coach-open" data-id="' + esc(sv.id) + '" data-mode="mistakes">失误精讲</button>' +
+              '<button type="button" data-learn-act="coach-open" data-id="' + esc(sv.id) + '" data-mode="all">逐手棋理</button>' +
+              '<button type="button" class="lsi-del" data-learn-act="saved-del" data-id="' + esc(sv.id) + '">移除</button>' +
+            '</div>' +
+          '</div>').join('') + '</div>'
+        : '<p class="learn-saved-empty">还没有保存的复盘。在棋局洞察完成分析后点「保存到学习板块」，就能长期收藏这局复盘，随时打开 AI 教练逐手讲解每一手的棋理。</p>') +
+      '</div>';
     let body;
     if (!rep || !rep.v) {
-      body = '<div class="learn-empty"><p><b>还没有教练复盘。</b>到「棋局洞察」粘贴棋谱或载入当前对局，分析完成后会自动生成本局的失误清单、错误归类与专项训练建议。</p>' +
+      body = '<div class="learn-empty"><p><b>还没有教练复盘。</b>到「棋局洞察」粘贴棋谱或载入当前对局，分析完成后会自动生成本局的失误清单、错误归类、逐手棋理与专项训练建议。</p>' +
         '<p>建议每手思考 ≥ 10 秒（档位选「复盘·最强」），评估越准，教练给的训练建议越靠谱。</p>' +
-        '<button type="button" class="btn btn-primary" data-learn-act="go-insight">去棋局洞察开始分析</button></div>';
+        '<button type="button" class="btn btn-primary" data-learn-act="go-insight">去棋局洞察开始分析</button></div>' + savedBoxHtml;
       return learnCardHTML('coach', '3', 'AI 教练复盘', '把上一局复盘拆成“哪一手错了、为什么错、该练什么”，并可进入 AI 教练模式逐手演示。', null, body);
     }
     const st = rep.id ? learnGameStateOf(rep.id) : 'none';
@@ -14695,6 +14951,7 @@ window.__QJ_ENGINE_SRCS__ = {
       '<span class="learn-meta-tag">' + esc(rep.black) + ' vs ' + esc(rep.white) + (rep.result ? ' · <b>' + esc(rep.result) + '</b>' : '') + '</span>',
       '<span class="learn-meta-tag">黑方 <b>' + learnFmtPack(rep.B) + '</b></span>',
       '<span class="learn-meta-tag">白方 <b>' + learnFmtPack(rep.W) + '</b></span>',
+      (rep.id && learnIsSaved(rep.id) ? '<span class="learn-pill ok">已保存到学习板块</span>' : ''),
       stPill
     ].join('');
     let list;
@@ -14747,10 +15004,12 @@ window.__QJ_ENGINE_SRCS__ = {
         '<div class="learn-coach-side">' +
           '<div class="coach-cta">' +
             '<button type="button" class="btn btn-primary coach-cta-btn" data-learn-act="coach-mode" data-step="0">▶ 进入 AI 教练模式</button>' +
-            '<span>逐手演示：棋盘回放每一处失误，标出实战落子与引擎推荐点，可逐步展开推荐主变。</span>' +
+            '<button type="button" class="ghost-btn coach-cta-btn coach-cta-all" data-learn-act="coach-mode" data-step="all">≡ 逐手棋理讲解（每一手）</button>' +
+            '<span>失误精讲：棋盘回放每一处失误，标出实战落子与引擎推荐点并逐步展开主变；逐手棋理：从第 1 手到终局，逐手讲清好手为什么好、问题手错在哪条棋理。</span>' +
           '</div>' +
           '<div class="learn-coach-box"><h3>教练总结</h3><p>' + esc(rep.summary) + '</p>' + praise + '</div>' +
           '<div class="learn-coach-box"><h3>推荐专项训练</h3>' + (recHtml ? '<div class="learn-rec">' + recHtml + '</div>' : '<p>题库尚未就绪。</p>') + '</div>' +
+          savedBoxHtml +
           '<a class="text-link" href="#/insight">去棋局洞察重算本局 / 导出 PDF 报告 →</a>' +
         '</div>' +
       '</div>';
@@ -14967,6 +15226,14 @@ window.__QJ_ENGINE_SRCS__ = {
         else if (act === 'confirm') { learnConfirmGame(btn.getAttribute('data-id')); learnCoachRender(); }
         else if (act === 'ignore') { learnIgnoreGame(btn.getAttribute('data-id')); learnCoachRender(); }
         else if (act === 'go-insight') { learnCoachClose(); if (location.hash !== '#/insight') location.hash = '#/insight'; }
+        else if (act === 'mode') {
+          coachState.mode = btn.getAttribute('data-mode') === 'all' ? 'all' : 'mistakes';
+          coachState.filter = 'all'; coachState.pvStep = 0; coachState.showPv = false;
+          if (coachState.mode === 'mistakes') coachState.view = 0;
+          learnCoachRender();
+        }
+        else if (act === 'filter') { coachState.filter = btn.getAttribute('data-filter') || 'all'; learnCoachRender(); }
+        else if (act === 'save') { learnSaveRepToLibrary(coachState.rep); learnCoachRender(); }
       });
     }
     return modal;
@@ -14980,15 +15247,21 @@ window.__QJ_ENGINE_SRCS__ = {
     const mk = mks[coachState ? coachState.view : 0];
     return mk && Array.isArray(mk.altLine) ? mk.altLine.length : 0;
   }
-  function learnCoachOpen(step) {
-    const rep = learnLoadCoach();
-    if (!rep || !rep.v) { toast('还没有教练复盘：先在棋局洞察完成一局分析'); return false; }
+  function learnCoachOpen(step, sid) {
+    let rep = null;
+    if (sid) {
+      const sv = learnLoadSaved().list.find(x => x.id === sid);
+      if (sv) rep = sv;
+    }
+    if (!rep) rep = learnLoadCoach();
+    if (!rep || !rep.v) { toast('还没有教练复盘：先在棋局洞察完成一局分析，或把复盘保存到学习板块'); return false; }
     const modal = learnCoachEnsureModal();
     const moves = learnParseMovesCode(rep.movesCode || rep.code || '');
-    coachState = { open: true, rep: rep, view: 0, pvStep: 0, showPv: false, moves: moves, modal: modal };
+    const wantAll = step === 'all';
+    coachState = { open: true, rep: rep, view: 0, pvStep: 0, showPv: false, moves: moves, modal: modal, mode: wantAll ? 'all' : 'mistakes', filter: 'all' };
     const n = learnCoachMistakes().length;
     if (step === 'summary') coachState.view = n;
-    else if (isFinite(Number(step))) coachState.view = Math.max(0, Math.min(n, Number(step)));
+    else if (!wantAll && isFinite(Number(step))) coachState.view = Math.max(0, Math.min(n, Number(step)));
     modal.classList.remove('hidden');
     document.body.classList.add('modal-open', 'coach-open');
     learnCoachRender();
@@ -15001,6 +15274,7 @@ window.__QJ_ENGINE_SRCS__ = {
   }
   function learnCoachGoto(v) {
     if (!coachState) return;
+    coachState.mode = 'mistakes';
     const n = learnCoachMistakes().length;
     const nv = Math.max(0, Math.min(n, Number(v) || 0));
     if (nv !== coachState.view) { coachState.view = nv; coachState.pvStep = 0; coachState.showPv = false; }
@@ -15011,26 +15285,71 @@ window.__QJ_ENGINE_SRCS__ = {
     const rep = coachState.rep || {};
     const mks = learnCoachMistakes();
     const n = mks.length;
-    const isSummary = coachState.view >= n;
+    const wantAll = coachState.mode === 'all';
+    const isSummary = !wantAll && coachState.view >= n;
+    const modalEl = $('#coach-modal');
+    if (modalEl) modalEl.classList.toggle('coach-all-open', !!wantAll);
+    const lessons = Array.isArray(rep.moveLessons) ? rep.moveLessons : [];
+    const lessonErrN = lessons.filter(x => x && x.tone === 'error').length;
+    const savedNow = rep.id ? learnIsSaved(rep.id) : false;
     const title = $('#coach-title'), sub = $('#coach-sub'), stepsEl = $('#coach-steps');
     if (title) title.textContent = 'AI 教练模式 · ' + (rep.ruleName || '对局') + ' ' + (rep.black || '黑方') + ' vs ' + (rep.white || '白方');
-    if (sub) sub.textContent = isSummary
-      ? ('教练总结 · 本局共 ' + (rep.totalErrors || 0) + ' 处可改进着法，' + (rep.plies || 0) + ' 手')
-      : ('第 ' + (coachState.view + 1) + ' / ' + Math.max(1, n) + ' 处失误 · 共 ' + (rep.totalErrors || 0) + ' 处可改进着法');
+    if (sub) sub.textContent = wantAll
+      ? ('逐手棋理讲解 · 共 ' + lessons.length + ' 手 · 问题手 ' + lessonErrN + ' 处' + (savedNow ? ' · 已保存到学习板块' : ''))
+      : (isSummary
+        ? ('教练总结 · 本局共 ' + (rep.totalErrors || 0) + ' 处可改进着法，' + (rep.plies || 0) + ' 手')
+        : ('第 ' + (coachState.view + 1) + ' / ' + Math.max(1, n) + ' 处失误 · 共 ' + (rep.totalErrors || 0) + ' 处可改进着法'));
     if (stepsEl) {
       let h = mks.map((mk, i) => {
         const em = LEARN_ERR_META[mk.cat] || LEARN_ERR_META.imprecise;
-        return '<button type="button" role="tab" aria-selected="' + (coachState.view === i ? 'true' : 'false') + '" class="coach-step' + (coachState.view === i ? ' on' : '') + (i > 0 ? ' done' : '') + '" data-coach-act="step" data-step="' + i + '" style="--mc:' + em.color + '" title="第 ' + mk.ply + ' 手 · ' + em.label + '">' +
+        return '<button type="button" role="tab" aria-selected="' + (!wantAll && coachState.view === i ? 'true' : 'false') + '" class="coach-step' + (!wantAll && coachState.view === i ? ' on' : '') + (i > 0 ? ' done' : '') + '" data-coach-act="step" data-step="' + i + '" style="--mc:' + em.color + '" title="第 ' + mk.ply + ' 手 · ' + em.label + '">' +
           '<b>' + mk.ply + '</b><span>' + em.short + '</span></button>';
       }).join('');
       h += '<button type="button" role="tab" aria-selected="' + (isSummary ? 'true' : 'false') + '" class="coach-step summary' + (isSummary ? ' on' : '') + '" data-coach-act="summary" title="教练总结与计入成长">' +
         '<b>✓</b><span>总结</span></button>';
+      h += '<button type="button" role="tab" aria-selected="' + (wantAll ? 'true' : 'false') + '" class="coach-step all' + (wantAll ? ' on' : '') + '" data-coach-act="mode" data-mode="all" title="逐手棋理讲解">' +
+        '<b>≡</b><span>逐手棋理' + (lessons.length ? ' ' + lessons.length : '') + '</span></button>';
       stepsEl.innerHTML = h;
       const on = stepsEl.querySelector('.coach-step.on');
       if (on) { try { const nr = stepsEl.getBoundingClientRect(), or = on.getBoundingClientRect(); if (or.left < nr.left || or.right > nr.right) stepsEl.scrollLeft += (or.left + or.right) / 2 - (nr.left + nr.right) / 2; } catch (e) {} }
     }
     const info = $('#coach-info'), foot = $('#coach-foot');
     const boardWrap = document.querySelector('#coach-modal .coach-board-wrap');
+    if (wantAll) {
+      if (boardWrap) boardWrap.classList.add('hidden');
+      if (!lessons.length) {
+        if (info) info.innerHTML = '<div class="coach-all-empty"><b>本局还没有逐手棋理讲解。</b><br>这通常是旧版本保存的复盘。回到棋局洞察重新完成一次分析，再点「保存到学习板块」，AI 教练就会为每一手生成棋理讲解。</div>';
+        if (foot) foot.innerHTML = (n ? '<button type="button" class="ghost-btn" data-coach-act="mode" data-mode="mistakes">‹ 返回失误精讲</button>' : '') + '<span class="coach-foot-mid">逐手棋理 · 0 手</span><button type="button" class="btn btn-primary" data-coach-act="close">完成</button>';
+        return;
+      }
+      const filter = coachState.filter || 'all';
+      const shown = filter === 'error' ? lessons.filter(x => x.tone === 'error') : (filter === 'good' ? lessons.filter(x => x.tone !== 'error') : lessons);
+      const fbtn = (k, label) => '<button type="button" class="coach-filter-btn' + (filter === k ? ' on' : '') + '" data-coach-act="filter" data-filter="' + k + '">' + label + '</button>';
+      const cards = shown.map(l => {
+        const sidetxt = l.side === 'B' ? '执黑' : '执白';
+        return '<div class="coach-lesson" data-tone="' + esc(l.tone || 'good') + '" style="--lc:' + (l.color || '#3a7fb5') + '">' +
+          '<div class="cl-head">' +
+            '<span class="cl-ply">第 ' + l.ply + ' 手 · ' + sidetxt + '</span>' +
+            '<span class="cl-point">' + esc(l.point || '') + '</span>' +
+            '<span class="cl-badge">' + esc(l.label || l.grade || '') + '</span>' +
+            (l.grade && l.grade !== l.label ? '<span class="cl-grade">' + esc(l.grade) + '</span>' : '') +
+            (l.tone === 'error' ? '<span class="cl-loss">损失 ' + esc(String(l.loss)) + '%</span>' : '') +
+            (l.best ? '<span class="cl-best">推荐 ' + esc(l.best) + '</span>' : '') +
+          '</div>' +
+          '<p>' + esc(l.text || '') + '</p>' +
+        '</div>';
+      }).join('');
+      if (info) info.innerHTML =
+        '<div class="coach-all-bar"><b>逐手棋理讲解</b><div class="coach-filters">' +
+          fbtn('all', '全部 ' + lessons.length) + fbtn('error', '仅问题手 ' + lessonErrN) + fbtn('good', '好手与要点 ' + (lessons.length - lessonErrN)) +
+        '</div></div>' +
+        '<div class="coach-lessons">' + (cards || '<p class="coach-all-empty">这个分类下暂时没有手数。</p>') + '</div>';
+      if (foot) foot.innerHTML =
+        (n ? '<button type="button" class="ghost-btn" data-coach-act="mode" data-mode="mistakes">‹ 返回失误精讲</button>' : '<span></span>') +
+        '<span class="coach-foot-mid">逐手棋理 · 共 ' + lessons.length + ' 手</span>' +
+        '<button type="button" class="btn btn-primary" data-coach-act="close">完成</button>';
+      return;
+    }
     if (isSummary) {
       if (boardWrap) boardWrap.classList.add('hidden');
       const counts = rep.counts || {};
@@ -15043,6 +15362,11 @@ window.__QJ_ENGINE_SRCS__ = {
           '<button type="button" class="ghost-btn" data-coach-act="ignore" data-id="' + esc(rep.id) + '">不计入</button></div></div>'
         : (st === 'counted' ? '<div class="coach-confirm ok"><b>✓ 本局已计入成长曲线</b><span>段位、成长曲线与棋风雷达图已更新。</span></div>'
           : (st === 'ignored' ? '<div class="coach-confirm muted"><b>– 本局选择不计入成长曲线</b><span>AI 教练复盘仍然保留。</span></div>' : ''));
+      const saveRow = '<div class="coach-save-row">' +
+        (savedNow
+          ? '<span class="coach-saved-tag">✓ 已保存到学习板块</span><button type="button" class="ghost-btn" data-coach-act="save">更新保存</button>'
+          : '<button type="button" class="btn btn-primary" data-coach-act="save">保存到学习板块</button>') +
+        '<span class="coach-save-hint">保存后可在学习中心长期收藏多局复盘，随时打开「逐手棋理讲解」。</span></div>';
       const recHtml = (rep.recTopics || []).map(k => {
         const t = learnTopicByKey(k); if (!t) return '';
         return '<button type="button" class="coach-topic" data-coach-act="topic" data-topic="' + k + '"><b>' + t.name + '</b><span>' + esc((rep.recWhy && rep.recWhy[k]) || t.desc) + '</span><em>去训练营 →</em></button>';
@@ -15052,8 +15376,9 @@ window.__QJ_ENGINE_SRCS__ = {
         '<div class="coach-sum-block"><h3>教练总结</h3><p>' + esc(rep.summary || '') + '</p>' +
           ((rep.praise && rep.praise.length) ? '<ul>' + rep.praise.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') + '</div>' +
         (recHtml ? '<div class="coach-sum-block"><h3>推荐专项训练</h3><div class="coach-topics">' + recHtml + '</div></div>' : '') +
-        confirmHtml;
+        saveRow + confirmHtml;
       if (foot) foot.innerHTML = '<button type="button" class="ghost-btn" data-coach-act="prev">‹ 上一处</button>' +
+        '<button type="button" class="ghost-btn" data-coach-act="mode" data-mode="all">≡ 逐手棋理（' + lessons.length + ' 手）</button>' +
         '<span class="coach-foot-mid">已看完本局教练课</span>' +
         '<button type="button" class="btn btn-primary" data-coach-act="close">完成</button>';
       return;
@@ -15074,6 +15399,7 @@ window.__QJ_ENGINE_SRCS__ = {
     const pvNow = coachState.showPv ? Math.min(altLen, Math.max(1, coachState.pvStep || 1)) : 0;
     const topicKey = (LEARN_ERR_TOPICS[mk.cat] || ['san'])[0];
     const topic = learnTopicByKey(topicKey);
+    const les = lessons.find(x => x && x.ply === mk.ply);
     if (info) info.innerHTML =
       '<div class="coach-mistake-info" style="--mc:' + em.color + '">' +
         '<div class="coach-mi-head"><span class="coach-mi-ply">第 ' + mk.ply + ' 手 · ' + sideTxt + ' · ' + esc(mk.phase) + '</span>' +
@@ -15092,6 +15418,7 @@ window.__QJ_ENGINE_SRCS__ = {
         '</div>' : '') +
         '<div class="coach-tip"><b>教练提示</b><p>' + esc(em.tip) + '</p>' +
           (mk.note && mk.note !== em.label ? '<p class="coach-note">引擎判语：' + esc(mk.note) + '</p>' : '') + '</div>' +
+        (les && les.text ? '<div class="coach-tip coach-tip-principle"><b>棋理讲解</b><p>' + esc(les.text) + '</p></div>' : '') +
         (topic ? '<button type="button" class="coach-topic-btn" data-coach-act="topic" data-topic="' + topicKey + '">去练同型题：' + esc(topic.name) + ' →</button>' : '') +
       '</div>';
     if (foot) foot.innerHTML =
@@ -15207,6 +15534,8 @@ window.__QJ_ENGINE_SRCS__ = {
       else if (act === 'confirm') { ev.preventDefault(); learnConfirmGame(el.getAttribute('data-id')); }
       else if (act === 'ignore') { ev.preventDefault(); learnIgnoreGame(el.getAttribute('data-id')); }
       else if (act === 'coach-mode') { ev.preventDefault(); learnCoachOpen(el.getAttribute('data-step')); }
+      else if (act === 'coach-open') { ev.preventDefault(); const sid = el.getAttribute('data-id'); learnCoachOpen(el.getAttribute('data-mode') === 'all' ? 'all' : 0, sid); }
+      else if (act === 'saved-del') { ev.preventDefault(); learnDeleteSaved(el.getAttribute('data-id')); }
     });
     // 洞察页确认条 & 任意位置的确认按钮（document 委托，不受局部重渲染影响）
     document.addEventListener('click', function (ev) {
@@ -15219,10 +15548,12 @@ window.__QJ_ENGINE_SRCS__ = {
       if (act === 'count') learnConfirmGame(id);
       else if (act === 'ignore') learnIgnoreGame(id);
       else if (act === 'coach') learnCoachOpen(0);
+      else if (act === 'save') learnSaveCurrentToLibrary();
     });
     document.addEventListener('keydown', function (ev) {
       if (!coachState || !coachState.open) return;
       if (ev.key === 'Escape') { learnCoachClose(); return; }
+      if (coachState.mode === 'all') return;
       if (ev.key === 'ArrowLeft') { learnCoachGoto(coachState.view - 1); return; }
       if (ev.key === 'ArrowRight') { learnCoachGoto(coachState.view + 1); return; }
     });
@@ -15237,7 +15568,7 @@ window.__QJ_ENGINE_SRCS__ = {
       else location.hash = '#/learn';
     });
   })();
-  try { window.__qjLearn = { openCoach: learnCoachOpen, confirm: learnConfirmGame, ignore: learnIgnoreGame, capture: learnCaptureInsight, rankOf: learnRankOf }; } catch (e) {}
+  try { window.__qjLearn = { openCoach: learnCoachOpen, confirm: learnConfirmGame, ignore: learnIgnoreGame, capture: learnCaptureInsight, rankOf: learnRankOf, saveToLibrary: learnSaveRepToLibrary, deleteSaved: learnDeleteSaved, savedList: learnLoadSaved }; } catch (e) {}
 
   /* ---------------- 事件绑定 ---------------- */
   function bind() {

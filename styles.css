@@ -1,4 +1,4 @@
-/* QJ_CSS_BUILD=20261228-0805 */
+/* QJ_CSS_BUILD=20261228-1345 */
 :root{
   /* --muted 原来 #8c8b84 在 --paper 上只有 3.11:1，小字达不到 WCAG AA 4.5:1；
      #6a6963 在 #f7f4ed / #f1eee7 / #fff 上分别是 5.01 / 4.75 / 5.51。 */
@@ -3174,3 +3174,48 @@ body.coach-open{overflow:hidden}
 .room-online .room-watch b{color:var(--amber-dark);font-variant-numeric:tabular-nums}
 #room-review[hidden]{display:none!important}
 #overlay-review-insight.hidden{display:none!important}
+
+/* ===== v332：AI 教练逐手棋理讲解 + 复盘保存到学习板块 ===== */
+.coach-step.all b{color:var(--amber-dark)}
+.coach-step.all.on{border-color:var(--amber);box-shadow:0 0 0 2px rgba(201,138,66,.2)}
+.coach-step.all.on b{background:var(--amber);border-color:var(--amber);color:#fff}
+.coach-modal.coach-all-open .coach-card{width:min(860px,100%)}
+.coach-modal.coach-all-open .coach-body{grid-template-columns:minmax(0,1fr)}
+.coach-all-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;padding:2px 0 8px;border-bottom:1px dashed var(--line)}
+.coach-all-bar>b{font-size:13.5px;color:var(--ink)}
+.coach-filters{display:flex;gap:6px;flex-wrap:wrap}
+.coach-filter-btn{border:1px solid var(--line);background:var(--paper-2);color:var(--ink-2);font-family:inherit;font-size:11.5px;padding:4px 11px;border-radius:999px;cursor:pointer;white-space:nowrap}
+.coach-filter-btn:hover{border-color:var(--amber);color:var(--amber-dark)}
+.coach-filter-btn.on{background:var(--amber);border-color:var(--amber);color:#fff;font-weight:700}
+.coach-lessons{display:flex;flex-direction:column;gap:8px}
+.coach-lesson{border:1px solid var(--line);border-left:3px solid var(--lc,var(--line));border-radius:0 11px 11px 0;background:var(--paper-2);padding:9px 12px}
+.coach-lesson[data-tone="error"]{background:rgba(192,57,43,.045);border-color:rgba(192,57,43,.24);border-left-color:var(--lc)}
+.coach-lesson .cl-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:4px}
+.cl-ply{font-size:12px;font-weight:700;color:var(--ink)}
+.cl-point{font-size:12.5px;font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums}
+.cl-badge{font-size:10.5px;font-weight:700;color:#fff;background:var(--lc,#3a7fb5);padding:1px 8px;border-radius:999px;line-height:1.6}
+.cl-grade{font-size:11px;color:var(--muted)}
+.cl-loss{font-size:11px;color:#c0392b;font-weight:700}
+.cl-best{font-size:11px;color:#177046;font-weight:700}
+.coach-lesson p{margin:0;font-size:12.5px;line-height:1.72;color:var(--ink-2)}
+.coach-all-empty{font-size:12.5px;color:var(--muted);line-height:1.75;padding:8px 2px}
+.coach-tip.coach-tip-principle{border-left-color:#1f8f55;background:rgba(31,143,85,.065)}
+.coach-tip.coach-tip-principle b{color:#177046}
+.coach-save-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 12px;border-radius:12px;border:1px dashed var(--line);background:var(--paper-2)}
+.coach-save-row .btn,.coach-save-row .ghost-btn{padding:7px 13px;font-size:12.5px}
+.coach-save-hint{font-size:11.5px;color:var(--muted);line-height:1.55;flex:1;min-width:150px}
+.coach-saved-tag{font-size:12px;font-weight:700;color:var(--green)}
+.coach-cta .coach-cta-all{background:var(--card)}
+.learn-saved-box{margin-top:0}
+.learn-saved-list{display:flex;flex-direction:column;gap:7px;margin-top:6px}
+.learn-saved-item{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+.lsi-main{display:flex;flex-direction:column;gap:2px;min-width:0}
+.lsi-main b{font-size:12px;color:var(--ink)}
+.lsi-main span{font-size:11px;color:var(--muted);line-height:1.5;word-break:break-word}
+.lsi-acts{display:flex;gap:6px;flex-wrap:wrap}
+.lsi-acts button{border:1px solid var(--line);background:var(--paper-2);color:var(--ink-2);border-radius:8px;padding:4px 10px;font-size:11px;font-family:inherit;cursor:pointer;font-weight:600}
+.lsi-acts button:hover{border-color:var(--amber);color:var(--amber-dark)}
+.lsi-acts button.lsi-del{color:var(--muted);font-weight:400}
+.lsi-acts button.lsi-del:hover{border-color:#c0392b;color:#c0392b}
+.learn-saved-empty{margin:4px 0 0;font-size:12px;color:var(--muted);line-height:1.65}
+.learn-inline-confirm .ilc-save.saved{background:rgba(79,138,112,.12);border-color:rgba(79,138,112,.45);color:var(--green);font-weight:700}
