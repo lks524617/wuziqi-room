@@ -1,7 +1,7 @@
 {
-  "build": "20261228-1912",
+  "build": "20261228-2230",
   "resources": {
-    "app.js": "333",
+    "app.js": "334",
     "peer-cloud.js": "1",
     "peerjs.min.js": "1",
     "local-cloud.js": "1",
@@ -10,14 +10,14 @@
     "renju-forbidden.js": "1",
     "puzzles-data.js": "2",
     "insight-worker.js": "106",
-    "styles.css": "111",
-    "mobile.css": "76",
+    "styles.css": "112",
+    "mobile.css": "77",
     "lizzie-assets.js": "4",
     "sabaki-assets.js": "1",
     "renju-search.js": "3",
     "renju-search-worker.js": "5",
     "renju-main-fallback.js": "3",
-    "note": "v334 (20261228-1912)：修复白先题面黑白颠倒（所有题集初始子统一按黑先交替着色，side 决定玩家执子颜色），同步修正错题本/收藏旧快照；app v333 / worker v106（未改）/ styles v111 / mobile v76 / sw wzq-cache-20261228-1912a",
+    "note": "v335 (20261228-2230)：AI 教练修复变长坐标解析（I10/O15 不再错位，moveLessons 兜底）、主变首项规范化与显式着色、损失统一显示原始胜率差（旧复盘自动迁移，54%→39% 显示损失 15%）、标签统一“不精确（缓手）”；棋风判定综合威胁频率/威胁时胜率兑现/攻防一体/好手率/漏防率（新增精准猎杀型/强攻压迫型/全面压制型，同步页面与 PDF 并扩展雷达）；手机端洞察逐手一览只显示已分析手数，固定约 6 行滚动窗口可上下回看，贴底自动跟随最新手；app v334 / worker v106（未改）/ styles v112 / mobile v77 / sw wzq-cache-20261228-2230a",
     "library-worker.js": "1",
     "renju-lib-loader.js": "1",
     "library-countries.js": "1"

@@ -1,4 +1,4 @@
-/* QJ_CSS_BUILD=20261228-1455 */
+/* QJ_CSS_BUILD=20261228-2230 */
 /* =====================================================================
    棋间 · 手机端独立设计系统  (mobile.css)
    ---------------------------------------------------------------------
@@ -793,8 +793,10 @@ html.is-mobile .ies-buttons .btn,
 html.is-mobile .ies-buttons .ghost-btn{
   min-width:0;white-space:nowrap;padding:10px 4px;font-size:12px
 }
-/* 逐手一览：取消 320px 内层滚动，跟随页面自然滚动，最后一行不再被裁 */
-html.is-mobile .insight-move-list{max-height:none;overflow:visible;-webkit-overflow-scrolling:auto}
+/* 逐手一览（v335）：固定约 6 行高的滚动窗口，只显示已分析到的手数，可上下滑动回看前面 */
+html.is-mobile .list-card .insight-move-list{max-height:246px;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;scrollbar-width:thin}
+html.is-mobile .list-card .insight-move-list .im-row{flex:0 0 auto}
+html.is-mobile .list-card .insight-move-list .im-row.im-pending{display:none}
 /* iOS 地址栏收放时 100vh 会跳动，棋谱列表改用 dvh（旧浏览器保留 vh 回退） */
 html.is-mobile .replay-move-list{
   height:min(440px,calc(100vh - 230px));
@@ -1537,34 +1539,7 @@ html.is-mobile .insight-board-frame{
   padding:clamp(6px,2vw,12px);aspect-ratio:1
 }
 html.is-mobile .insight-board-frame canvas{width:100%;height:100%}
-html.is-mobile .ins-list-toggle{
-  display:inline-flex;align-items:center;gap:6px;
-  background:none;border:0;padding:0;font:inherit;font-size:13px;font-weight:700;
-  color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent
-}
-html.is-mobile .ins-list-toggle .ilt-caret{
-  display:inline-block;font-size:11px;color:var(--m-gold);
-  transform:rotate(90deg);transition:transform .18s
-}
-html.is-mobile .list-card.is-collapsed .ins-list-toggle .ilt-caret{transform:rotate(0deg)}
-/* 折叠态：只保留 DOM 末尾最新 6 手，其余行不渲染占位 */
-html.is-mobile .list-card.is-collapsed .insight-move-list .im-row:not(:nth-last-child(-n+6)){display:none}
-html.is-mobile .list-card.is-collapsed .ins-card-title>span{display:none}
-html.is-mobile .list-card.is-collapsed .ins-card-title::after{
-  content:"最新 6 手 · 点标题展开";font-size:10px;color:var(--m-muted);font-weight:400
-}
-html.is-mobile .ilt-more{
-  display:block;width:100%;margin-top:8px;padding:9px 10px;
-  border:1px dashed var(--m-line);border-radius:10px;
-  background:var(--m-surface-2);color:var(--m-gold);
-  font-size:11px;font-weight:600;text-align:center;cursor:pointer;
-  -webkit-tap-highlight-color:transparent
-}
-html.is-mobile .list-card:not(.is-collapsed) .ilt-more{display:none}
-/* 桌面端标题按钮还原为普通文字，不影响桌面布局 */
-html:not(.is-mobile) .ins-list-toggle{background:none;border:0;padding:0;font:inherit;color:inherit;cursor:default}
-html:not(.is-mobile) .ins-list-toggle .ilt-caret,
-html:not(.is-mobile) .ilt-more{display:none}
+/* v335：移除旧“折叠成整局最后 6 手”的按钮/折叠样式；逐手一览改为上面的滚动窗口 */
 
 /* ===== v324 解题训练 2.0 移动端 ===== */
 @media (max-width:820px){
