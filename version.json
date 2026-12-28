@@ -1,5 +1,5 @@
 {
-  "build": "20261228-1345",
+  "build": "20261228-1410",
   "resources": {
     "app.js": "331",
     "peer-cloud.js": "1",
@@ -10,14 +10,14 @@
     "renju-forbidden.js": "1",
     "puzzles-data.js": "2",
     "insight-worker.js": "105",
-    "styles.css": "109",
-    "mobile.css": "74",
+    "styles.css": "110",
+    "mobile.css": "75",
     "lizzie-assets.js": "4",
     "sabaki-assets.js": "1",
     "renju-search.js": "3",
     "renju-search-worker.js": "5",
     "renju-main-fallback.js": "3",
-    "note": "v332 (20261228-1345)：① AI 教练新增「逐手棋理讲解」：从第 1 手到终局每一手都给出评级、胜率变化、引擎推荐与棋理讲解，可按「全部 / 仅问题手 / 好手与要点」筛选，失误精讲页也内嵌对应棋理讲解；② 棋局洞察复盘完成后可一键「保存到学习板块」，学习中心 AI 教练卡新增「已保存的复盘」多局收藏（本地最多 12 局，可反复打开逐手棋理 / 失误精讲 / 移除；重新分析已保存对局时自动刷新收藏）。app v331 / worker v105（未改）/ styles v109 / mobile v74 / sw wzq-cache-20261228-1345a",
+    "note": "v332 (20261228-1410)：① AI 教练新增「逐手棋理讲解」：从第 1 手到终局每一手都给出评级、胜率变化、引擎推荐与棋理讲解，可按「全部 / 仅问题手 / 好手与要点」筛选，失误精讲页也内嵌对应棋理讲解；② 棋局洞察复盘完成后可一键「保存到学习板块」，学习中心 AI 教练卡新增「已保存的复盘」多局收藏（本地最多 12 局，可反复打开逐手棋理 / 失误精讲 / 移除；重新分析已保存对局时自动刷新收藏）。app v331 / worker v105（未改）/ styles v110 / mobile v75 / sw wzq-cache-20261228-1410a",
     "library-worker.js": "1",
     "renju-lib-loader.js": "1"
   },
