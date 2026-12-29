@@ -15,7 +15,7 @@ window.__QJ_ENGINE_SRCS__ = {
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261229-1200';
+  const QJ_BUILD = '20261229-1340';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -15684,7 +15684,7 @@ window.__QJ_ENGINE_SRCS__ = {
     if (el && el.scrollIntoView) { try { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { el.scrollIntoView(); } }
   }
 
-  /* ================= v336 · 有声课件（棋盘 + 短句语音 + 多角色声线） =================
+  /* ================= v337 · 有声课件（棋盘 + 神经网络真声 + 短句速讲 + 多角色声线，15 课） =================
    * 设计目标：
    *  1) 像 ku10 / 爱五子棋课程一样，棋盘与文字讲解同步；每一页是一个局面 + 一段讲解。
    *  2) 每个角色使用独立声线：优先为本机中文语音按角色分配不同发音人；本机语音不足时用音高 / 语速区分。
@@ -15692,14 +15692,15 @@ window.__QJ_ENGINE_SRCS__ = {
    *  4) 语音中断不影响页面：自动翻页、暂停续播、逐句点播都带 token 防重入；离开页面立即停止朗读。
    * ============================================================ */
   var VC_ROLES = {
-    teacher: { key: 'teacher', name: '林老师', tag: '讲师', avatar: '师', pitch: 1.02, speed: 1.0, prefs: ['Xiaoxiao', 'Xiaoyi', 'Huihui', 'Yaoyao', 'Ting-Ting', 'Mei-Jia', 'Sinji'] },
-    black: { key: 'black', name: '黑方·玄', tag: '黑棋', avatar: '黑', pitch: 0.72, speed: 1.02, prefs: ['Yunxi', 'Yunjian', 'Yunyang', 'Kangkang', 'Danny'] },
-    white: { key: 'white', name: '白方·霜', tag: '白棋', avatar: '白', pitch: 1.26, speed: 1.1, prefs: ['Xiaoyi', 'Yaoyao', 'Ting-Ting', 'Mei-Jia', 'Huihui', 'Xiaoxiao', 'Meijia'] },
-    narrator: { key: 'narrator', name: '旁白·棋间', tag: '旁白', avatar: '旁', pitch: 0.94, speed: 1.05, prefs: ['Yunyang', 'Kangkang', 'Xiaoxiao', 'Huihui'] }
+    teacher: { key: 'teacher', name: '林老师', tag: '讲师', avatar: '师', voice: 'zh-CN-XiaoxiaoNeural', voiceLabel: '晓晓 · 自然女声', pitch: 1.02, speed: 1.0, prefs: ['Xiaoxiao', 'Xiaoyi', 'Huihui', 'Yaoyao', 'Ting-Ting', 'Mei-Jia', 'Sinji'] },
+    black: { key: 'black', name: '黑方·玄', tag: '黑棋', avatar: '黑', voice: 'zh-CN-YunjianNeural', voiceLabel: '云健 · 低沉男声', pitch: 0.72, speed: 1.02, prefs: ['Yunxi', 'Yunjian', 'Yunyang', 'Kangkang', 'Danny'] },
+    white: { key: 'white', name: '白方·霜', tag: '白棋', avatar: '白', voice: 'zh-CN-XiaoyiNeural', voiceLabel: '晓伊 · 清亮女声', pitch: 1.26, speed: 1.1, prefs: ['Xiaoyi', 'Yaoyao', 'Ting-Ting', 'Mei-Jia', 'Huihui', 'Xiaoxiao', 'Meijia'] },
+    narrator: { key: 'narrator', name: '旁白·棋间', tag: '旁白', avatar: '旁', voice: 'zh-CN-YunyangNeural', voiceLabel: '云扬 · 沉稳男声', pitch: 0.94, speed: 1.05, prefs: ['Yunyang', 'Kangkang', 'Xiaoxiao', 'Huihui'] }
   };
   var VC_ROLE_ORDER = ['teacher', 'black', 'white', 'narrator'];
   var VC_PROGRESS_KEY = 'qj_voice_course_progress_v1';
-  var VC_PREF_KEY = 'qj_voice_course_pref_v1';
+  var VC_PREF_KEY = 'qj_voice_course_pref_v2';
+  var VC_DEFAULT_RATE = 1.25, VC_MIN_RATE = 1.0, VC_MAX_RATE = 2.0;
 
   /* 课件数据：moves 为全局手顺（B 黑先 / W 白），until 表示本页摆到第几手；marks 标注要点，bad 标注禁手点，arrow 画指示箭头。 */
   var VC_COURSES = [
@@ -15881,8 +15882,356 @@ window.__QJ_ENGINE_SRCS__ = {
       ]
     }
   ];
+  // v337：扩充课程库到 15 课（新增防守、棋形、反四、双活三、禁手进阶、开局原则、算杀顺序、复盘五问等）
+  VC_COURSES = VC_COURSES.concat([
+  {
+    id: 'straight_diag', title: '直止与斜止：白棋防守的方向', level: '入门', tag: '开局', minutes: 2,
+    desc: '白棋第二手贴着黑棋下，为什么分直止和斜止？看懂两种贴防的区别，以及黑棋怎样换方向展开。',
+    moves: [{ p: 'H8', s: 'B' }, { p: 'H9', s: 'W' }, { p: 'I8', s: 'B' }, { p: 'I9', s: 'W' }, { p: 'G8', s: 'B' }, { p: 'J8', s: 'W' }, { p: 'F8', s: 'B' }],
+    scenes: [
+      { title: '直止：白2贴在同一条线', until: 2, marks: [{ p: 'H9', label: '直止', color: '#3a7fb5' }, { p: 'H8', label: '黑1', color: '#c0392b' }],
+        lines: [
+          { role: 'teacher', say: '白棋第二手贴在黑棋同一条直线上，这叫直止。' },
+          { role: 'white', say: '我下 H9，先压住黑棋向上的空间。' },
+          { role: 'narrator', say: '直止距离最近，先封一个方向，但黑棋还可以向左右展开。' }
+        ], text: '黑1 H8，白2 H9 直止：白棋紧贴黑棋上方，限制黑棋沿竖线继续延伸。' },
+      { title: '黑3横向展开：I8', until: 3, marks: [{ p: 'G8', label: '左端', color: '#2e8b57' }, { p: 'J8', label: '右端', color: '#2e8b57' }],
+        lines: [
+          { role: 'black', say: '竖线被贴住，我就走 I8，和 H8 连成横向活二。' },
+          { role: 'teacher', say: '看 G8 和 J8 两个端点都是空的，黑棋换一条线继续保持发展。' }
+        ], text: '黑3 I8 与 H8 形成横向活二，G8 / J8 两端都空；直止只封竖线，黑棋立刻转向横线。' },
+      { title: '斜止：白4落在 I9', until: 4, marks: [{ p: 'I9', label: '斜止', color: '#3a7fb5' }, { p: 'I8', label: '同时压住 I8', color: '#c99a2e' }],
+        lines: [
+          { role: 'white', say: '这次我下 I9，斜着贴住 H8，同时压在 I8 上方。' },
+          { role: 'teacher', say: '和 H8 成对角线的贴防叫斜止。它既碰斜线，又能限制 I8 向上发展。' }
+        ], text: '白4 I9 斜止：与黑1 H8 斜向相邻，同时贴住黑3 I8 的上方，兼顾斜线与竖线。' },
+      { title: '黑5做出活三：G8', until: 5, marks: [{ p: 'F8', label: '活三左端', color: '#2e8b57' }, { p: 'J8', label: '活三右端', color: '#2e8b57' }],
+        lines: [
+          { role: 'black', say: '我下 G8，G8、H8、I8 连成三颗，F8 和 J8 两头都空。' },
+          { role: 'teacher', say: '这是一个标准的连活三。白棋必须马上处理其中一头，不然黑棋走任一端都成活四。' }
+        ], text: '黑5 G8：G8-H8-I8 横向三连，F8 / J8 两端开口，形成连活三。' },
+      { title: '白6挡右端：J8', until: 6, marks: [{ p: 'J8', label: '白挡右端', color: '#3a7fb5' }, { p: 'F8', label: '只剩左端', color: '#c0392b' }],
+        lines: [
+          { role: 'white', say: '我挡 J8，封住右边。' },
+          { role: 'teacher', say: '白棋挡了一头，黑棋的三连只剩左端 F8，变成了眠三。' }
+        ], text: '白6 J8 封住活三右端，黑棋横向三连只剩 F8 一个延伸方向。' },
+      { title: '黑7冲四：F8', until: 7, marks: [{ p: 'F8', label: '冲四', color: '#c0392b' }, { p: 'E8', label: '唯一成五点', color: '#c99a2e' }],
+        lines: [
+          { role: 'black', say: '我走 F8，F8 到 I8 连成四颗，右边 J8 已被白棋占住。' },
+          { role: 'teacher', say: '只剩左边 E8 一个成五点，这叫冲四，白棋必须立刻挡 E8。' },
+          { role: 'narrator', say: '记住：直止封直线，斜止贴对角；黑棋要随时换线，白棋要看清方向。' }
+        ], text: '黑7 F8 冲四：F8-G8-H8-I8 四连，右端 J8 被白占，唯一成五点是 E8，白棋必须应手。' }
+    ]
+  },
+  {
+    id: 'open_two', title: '活二与眠二：子力价值', level: '入门', tag: '棋形', minutes: 2,
+    desc: '同样是两颗子，活二有两个发展方向，眠二只剩一个。学会判断该保哪条线、该挡哪一头。',
+    moves: [{ p: 'H8', s: 'B' }, { p: 'H9', s: 'W' }, { p: 'I8', s: 'B' }, { p: 'J8', s: 'W' }, { p: 'G7', s: 'B' }, { p: 'I9', s: 'W' }],
+    scenes: [
+      { title: '中心开局：H8 与 H9', until: 2, marks: [{ p: 'H8', label: '天元', color: '#c0392b' }, { p: 'H9', label: '白直止', color: '#3a7fb5' }],
+        lines: [
+          { role: 'black', say: '黑棋第一手天元 H8，白棋贴防 H9。' },
+          { role: 'teacher', say: '接下来黑棋要给自己制造有弹性的二连，也就是活二。' }
+        ], text: '黑1 H8 天元，白2 H9 贴防；黑棋需要向横向寻找更有弹性的连接。' },
+      { title: '横向活二：H8-I8', until: 3, marks: [{ p: 'G8', label: '左端空', color: '#2e8b57' }, { p: 'J8', label: '右端空', color: '#2e8b57' }],
+        lines: [
+          { role: 'black', say: '我下 I8，和 H8 连成两颗。左右 G8、J8 都是空的。' },
+          { role: 'teacher', say: '这种两头都能继续延伸的二，叫活二。它下一手在任一端都能变成活三。' }
+        ], text: '黑3 I8：H8-I8 横向二连，G8 / J8 两个端点都空，形成活二。' },
+      { title: '白4挡右端：J8', until: 4, marks: [{ p: 'J8', label: '白挡右端', color: '#3a7fb5' }, { p: 'G8', label: '只剩左端', color: '#c99a2e' }],
+        lines: [
+          { role: 'white', say: '我下 J8，挡住右边。' },
+          { role: 'teacher', say: '右端被占以后，G8 成了唯一延伸方向。这颗活二被压成了眠二。' }
+        ], text: '白4 J8 封住右端；黑棋横向二连只剩 G8 一端可走，活二变成眠二。' },
+      { title: '换斜线：G7 再成活二', until: 5, marks: [{ p: 'F6', label: '斜线左端空', color: '#2e8b57' }, { p: 'I9', label: '斜线右端空', color: '#2e8b57' }],
+        lines: [
+          { role: 'black', say: '横线被压住，我改下 G7，和 H8 连成斜线。' },
+          { role: 'teacher', say: 'G7 和 H8 这条斜线，两头的 F6 和 I9 都空，又是一个活二。' },
+          { role: 'narrator', say: '活二的价值不在两颗子，而在它保留了两个方向的选择。' }
+        ], text: '黑5 G7 与 H8 形成斜线活二，F6 / I9 两端都空；横线受阻就转到斜线保持弹性。' },
+      { title: '白6再挡一头：I9', until: 6, marks: [{ p: 'I9', label: '白挡斜线', color: '#3a7fb5' }, { p: 'F6', label: '眠二唯一延伸', color: '#c99a2e' }],
+        lines: [
+          { role: 'white', say: '我继续挡 I9，把斜线也压成单端。' },
+          { role: 'teacher', say: '现在黑棋两条线都只剩一个方向。判断棋形时，先数端点：两个空是活二，一个空是眠二。' },
+          { role: 'narrator', say: '下一课我们看，三颗子连在一起时，直三和跳三又有什么不同。' }
+        ], text: '白6 I9 封住斜线右端，斜线二连只剩 F6 一个方向。口诀：活二两头空，眠二一头封。' }
+    ]
+  },
+  {
+    id: 'broken_three', title: '连活三与跳活三：两种三连', level: '基础', tag: '棋形', minutes: 2,
+    desc: '三颗子不一定连在一起才有威胁。分清连活三和跳活三，知道对手为什么必须马上处理。',
+    moves: [{ p: 'H8', s: 'B' }, { p: 'H9', s: 'W' }, { p: 'I8', s: 'B' }, { p: 'H7', s: 'W' }, { p: 'J8', s: 'B' }, { p: 'K8', s: 'W' }, { p: 'G6', s: 'B' }, { p: 'J10', s: 'W' }, { p: 'H6', s: 'B' }, { p: 'K9', s: 'W' }, { p: 'J6', s: 'B' }, { p: 'I6', s: 'W' }],
+    scenes: [
+      { title: '先摆横向活二：H8-I8', until: 3, marks: [{ p: 'G8', label: '左端空', color: '#2e8b57' }, { p: 'J8', label: '右端空', color: '#2e8b57' }],
+        lines: [
+          { role: 'black', say: '黑棋 H8、I8 横向连成两颗，G8 和 J8 都空着。' },
+          { role: 'teacher', say: '这是活二。接下来黑棋想在 J8 落子，把它升级成三连。' }
+        ], text: '黑1 H8、白2 H9、黑3 I8：黑棋形成横向活二，G8 / J8 两端开口（白4 H7 在下方相邻行）。' },
+      { title: '连活三：G8-H8-I8', until: 5, marks: [{ p: 'G8', label: '活三左端', color: '#2e8b57' }, { p: 'K8', label: '活三右端', color: '#2e8b57' }, { p: 'H8', label: '三连', color: '#c0392b' }],
+        lines: [
+          { role: 'black', say: '我走 J8，H8、I8、J8 三颗连成一条直线。' },
+          { role: 'teacher', say: '左端 G8、右端 K8 都空，这是连活三。白棋如果脱先，黑棋走任一端就成活四。' }
+        ], text: '黑5 J8：H8-I8-J8 横向三连，G8 / K8 两端开口，形成连活三，白棋必须立即应对。' },
+      { title: '白6挡右端：K8', until: 6, marks: [{ p: 'K8', label: '白挡右端', color: '#3a7fb5' }, { p: 'G8', label: '单端', color: '#c99a2e' }],
+        lines: [
+          { role: 'white', say: '我走 K8，把右端封住。' },
+          { role: 'teacher', say: '右端被堵，黑棋的三连只剩左端 G8 一个方向，威胁就降了一档。' }
+        ], text: '白6 K8 挡住右端，黑棋横向三连只剩 G8 一个延伸点。' },
+      { title: '换个形状：跳活三 G6-H6-J6', until: 11, marks: [{ p: 'I6', label: '中间跳点', color: '#c0392b' }, { p: 'F6', label: '外端空', color: '#2e8b57' }, { p: 'K6', label: '外端空', color: '#2e8b57' }],
+        lines: [
+          { role: 'black', say: '我在第六路下 G6、H6、J6，中间隔着 I6。' },
+          { role: 'teacher', say: '三颗子中间空一格，叫跳三。补上中间 I6 就成四连，而且 F6、K6 两头空，会变活四。' },
+          { role: 'narrator', say: '跳活三的威胁点常常在中间那个跳点，对手必须先堵 I6，或者提前封外端。' }
+        ], text: '黑7 G6、黑9 H6、黑11 J6：G6-H6-_-J6 是跳活三，跳点 I6 补上就成活四（F6 / K6 开口）。' },
+      { title: '白12堵跳点：I6', until: 12, marks: [{ p: 'I6', label: '白堵跳点', color: '#3a7fb5' }, { p: 'K8', label: '前一手挡连三', color: '#c99a2e' }],
+        lines: [
+          { role: 'white', say: '我下 I6，把中间的跳点堵住。' },
+          { role: 'teacher', say: '连活三看两头，跳活三看中间跳点。判断对手的三连，先看它是连着的，还是中间有跳点。' },
+          { role: 'narrator', say: '本课口诀：连三看两头，跳三看中间；两头空是活三，一头封是眠三。' }
+        ], text: '白12 I6 堵住跳点。连活三两头空、跳活三点在中间；无论哪种活三，都不能脱先。' }
+    ]
+  },
+  {
+    id: 'counter_four', title: '反四与先手交换：防守也能抢节奏', level: '进阶', tag: '防守', minutes: 2,
+    desc: '对手做活三时，不一定要马上跟着挡。如果你有一手冲四可以逼对手应手，就能反过来抢回先手。',
+    moves: [{ p: 'H8', s: 'B' }, { p: 'D5', s: 'W' }, { p: 'H9', s: 'B' }, { p: 'E5', s: 'W' }, { p: 'C5', s: 'B' }, { p: 'F5', s: 'W' }, { p: 'H10', s: 'B' }, { p: 'G5', s: 'W' }, { p: 'H5', s: 'B' }, { p: 'H7', s: 'W' }],
+    scenes: [
+      { title: '白棋先埋下冲四：D5-E5-F5', until: 6, marks: [{ p: 'G5', label: '白棋冲四点', color: '#2e8b57' }, { p: 'C5', label: '白线左端被黑占', color: '#3a7fb5' }],
+        lines: [
+          { role: 'white', say: '我在 D5、E5、F5 连成三颗，左端 C5 被黑棋占住，右端 G5 还空。' },
+          { role: 'teacher', say: '白棋这颗三连虽然只有一头，但随时可以走 G5 变成冲四，这就是反四的本钱。' }
+        ], text: '白2 D5、4 E5、6 F5 三连，左端 C5 被黑5占住，右端 G5 空；白棋埋下冲四伏笔。' },
+      { title: '黑7做活三：H8-H9-H10', until: 7, marks: [{ p: 'H7', label: '活三下端', color: '#c0392b' }, { p: 'H11', label: '活三上端', color: '#c0392b' }],
+        lines: [
+          { role: 'black', say: '我下 H10，H8、H9、H10 连成活三，H7 和 H11 两头都空。' },
+          { role: 'teacher', say: '黑棋活三出现，按直觉白棋应该马上挡 H7 或 H11。但白棋有更好的应法。' }
+        ], text: '黑7 H10：H8-H9-H10 竖向三连，H7 / H11 两端开口，黑棋形成活三。' },
+      { title: '白8反四：G5', until: 8, marks: [{ p: 'G5', label: '反四', color: '#2e8b57' }, { p: 'H5', label: '白唯一成五点', color: '#c0392b' }],
+        lines: [
+          { role: 'white', say: '我不挡 H7，先走 G5，D5 到 G5 冲四，H5 是唯一成五点。' },
+          { role: 'teacher', say: '白棋这手叫反四。黑棋如果不管，白棋下一手 H5 直接成五，所以黑棋必须先挡 H5。' }
+        ], text: '白8 G5 反四：D5-E5-F5-G5 四连，左端 C5 被黑占，H5 是唯一成五点，逼黑棋立即应手。' },
+      { title: '黑9被迫挡：H5', until: 9, marks: [{ p: 'H5', label: '黑被迫挡五', color: '#3a7fb5' }],
+        lines: [
+          { role: 'black', say: '我只能下 H5，堵住白棋的成五点。' },
+          { role: 'teacher', say: '现在轮到白棋了。黑棋原本的活三还摆在那里，但白棋已经抢到先手。' }
+        ], text: '黑9 H5 被迫封堵白棋成五点；白棋用冲四争取到一先，接下来可以回头处理黑棋的活三。' },
+      { title: '白10回头补防：H7', until: 10, marks: [{ p: 'H7', label: '白补防', color: '#3a7fb5' }, { p: 'G5', label: '白多赚一颗', color: '#2e8b57' }],
+        lines: [
+          { role: 'white', say: '现在我再下 H7，挡住黑棋的活三下端。' },
+          { role: 'teacher', say: '白棋先反四、再补防，比直接挡 H7 多赚了一颗 G5。记住：反四必须真的能成五，对手才会被迫跟着走。' },
+          { role: 'narrator', say: '总结：面对活三先看自己有没有冲四，能让对手先应手，就能把防守变成先手。' }
+        ], text: '白10 H7 补防黑棋活三。反四节奏：白8 G5 冲四→黑9 H5 挡→白10 H7 防，白棋多抢到 G5 一子。' }
+    ]
+  },
+  {
+    id: 'double_three', title: '双活三：一子两线，对手顾不过来', level: '进阶', tag: '做杀', minutes: 2,
+    desc: '同一手同时形成两条活三，对手一手只能挡一条线。按无禁手规则演示；有禁手规则下黑棋要避开三三禁手。',
+    moves: [{ p: 'H8', s: 'B' }, { p: 'A1', s: 'W' }, { p: 'H7', s: 'B' }, { p: 'N1', s: 'W' }, { p: 'G9', s: 'B' }, { p: 'A15', s: 'W' }, { p: 'I9', s: 'B' }, { p: 'N15', s: 'W' }, { p: 'H9', s: 'B' }, { p: 'H10', s: 'W' }, { p: 'F9', s: 'B' }, { p: 'J9', s: 'W' }, { p: 'E9', s: 'B' }],
+    scenes: [
+      { title: '两条线都等着 H9', until: 7, marks: [{ p: 'H9', label: '交叉点', color: '#c0392b' }, { p: 'H6', label: '竖线一端', color: '#c99a2e' }, { p: 'H10', label: '竖线另一端', color: '#c99a2e' }, { p: 'F9', label: '横线一端', color: '#c99a2e' }, { p: 'J9', label: '横线另一端', color: '#c99a2e' }],
+        lines: [
+          { role: 'teacher', say: '请把目光放到 H9。黑棋的竖线和横线，都在等这一个交叉点。' },
+          { role: 'black', say: '竖线我有 H7、H8；横线我有 G9、I9。中间就差 H9。' },
+          { role: 'narrator', say: '白棋前几手都在边角脱先，我们直接看黑棋的形状。' }
+        ], text: '黑1 H8、3 H7 是竖向两子；黑5 G9、7 I9 是横向隔位两子。H9 是两条线的共同交叉点（白棋在四角脱先）。' },
+      { title: '关键一手：黑9 H9', until: 9, marks: [{ p: 'H9', label: '双活三点', color: '#c0392b' }, { p: 'H6', label: '竖线活三端', color: '#2e8b57' }, { p: 'H10', label: '竖线活三端', color: '#2e8b57' }, { p: 'F9', label: '横线活三端', color: '#2e8b57' }, { p: 'J9', label: '横线活三端', color: '#2e8b57' }],
+        lines: [
+          { role: 'black', say: '我落 H9。' },
+          { role: 'teacher', say: '这一子同时形成竖向 H7-H8-H9 和横向 G9-H9-I9 两条活三，四个端点全空，这叫双活三。' },
+          { role: 'narrator', say: '注意：按无禁手规则这手棋成立；有禁手规则下，黑棋下 H9 是三三禁手，不能这样走。' }
+        ], text: '黑9 H9 同时形成竖向活三（H6/H10 空）与横向活三（F9/J9 空），双活三。无禁手规则成立；有禁手规则下黑棋属三三禁手。' },
+      { title: '白10只能挡一条：H10', until: 10, marks: [{ p: 'H10', label: '白挡竖线', color: '#3a7fb5' }, { p: 'F9', label: '横线仍活', color: '#2e8b57' }, { p: 'J9', label: '横线仍活', color: '#2e8b57' }],
+        lines: [
+          { role: 'white', say: '我只能先下 H10，挡住竖线上面这一头。' },
+          { role: 'teacher', say: '白棋一手只能挡一条线。横向的 G9-H9-I9 还是活三，黑棋立刻可以动手。' }
+        ], text: '白10 H10 封住竖向活三上端；横向活三 G9-H9-I9 仍然完整，F9 / J9 两端开口。' },
+      { title: '黑11活四：F9', until: 11, marks: [{ p: 'F9', label: '黑成活四', color: '#c0392b' }, { p: 'E9', label: '成五点', color: '#c99a2e' }, { p: 'J9', label: '成五点', color: '#c99a2e' }],
+        lines: [
+          { role: 'black', say: '我走 F9，横向 F9、G9、H9、I9 连成四颗。' },
+          { role: 'teacher', say: 'E9 和 J9 两头都空，这是活四。白棋一手只能挡一边，另一边就是黑棋的成五点。' }
+        ], text: '黑11 F9：F9-G9-H9-I9 四连，E9 / J9 两个成五点都空，形成活四。' },
+      { title: '白12挡一边，黑13成五', until: 13, marks: [{ p: 'E9', label: '黑成五', color: '#c0392b' }, { p: 'J9', label: '白只挡一边', color: '#3a7fb5' }],
+        lines: [
+          { role: 'white', say: '我挡 J9。' },
+          { role: 'black', say: '我下 E9，E9 到 I9 正好五颗，成五获胜。' },
+          { role: 'teacher', say: '双活三的核心，是一子同时让两条线都活起来。对手顾得了一边，顾不了两边。' }
+        ], text: '白12 J9 只封住右端；黑13 E9 在左端成五（E9-F9-G9-H9-I9），黑胜。' }
+    ]
+  },
+  {
+    id: 'white_defense', title: '白棋防守：每一手只让对手留一个方向', level: '基础', tag: '防守', minutes: 2,
+    desc: '白棋不一定要和黑棋对攻。连续压住活二、活三的延伸方向，让黑棋越走越窄，就是扎实的防守。',
+    moves: [{ p: 'H8', s: 'B' }, { p: 'H9', s: 'W' }, { p: 'I8', s: 'B' }, { p: 'J8', s: 'W' }, { p: 'G7', s: 'B' }, { p: 'I9', s: 'W' }, { p: 'F6', s: 'B' }, { p: 'E5', s: 'W' }],
+    scenes: [
+      { title: '白2直止：先压竖线', until: 2, marks: [{ p: 'H9', label: '直止', color: '#3a7fb5' }],
+        lines: [
+          { role: 'white', say: '黑棋天元 H8，我先下 H9 直止，压住它向上的方向。' },
+          { role: 'teacher', say: '防守从第一手就开始了。贴着下不是被动，而是让黑棋少一条顺畅的线。' }
+        ], text: '黑1 H8，白2 H9 直止：白棋第一手就限制黑棋竖向延伸。' },
+      { title: '白4挡横线：J8', until: 4, marks: [{ p: 'J8', label: '白挡右端', color: '#3a7fb5' }, { p: 'G8', label: '黑只剩左端', color: '#c99a2e' }],
+        lines: [
+          { role: 'white', say: '黑棋 I8 成横向活二，我下 J8 挡住右边。' },
+          { role: 'teacher', say: 'G8 还在，但黑棋从两头空变成只剩一头，活二被压成了眠二。' }
+        ], text: '黑3 I8 形成横向活二，白4 J8 封住右端；黑棋横向只剩 G8 一个方向，活二变眠二。' },
+      { title: '白6挡斜线：I9', until: 6, marks: [{ p: 'I9', label: '白挡斜线', color: '#3a7fb5' }, { p: 'F6', label: '黑只剩左端', color: '#c99a2e' }],
+        lines: [
+          { role: 'black', say: '我换斜线，下 G7 和 H8 连成两颗。' },
+          { role: 'white', say: '我下 I9，挡住斜线右边。' },
+          { role: 'teacher', say: '白棋每一步都让黑棋只剩一个延伸方向，黑棋的棋子越铺越窄。' }
+        ], text: '黑5 G7 与 H8 成斜线活二（F6 / I9 空），白6 I9 封住右端，斜线只剩 F6 一头。' },
+      { title: '白8补眠三：E5', until: 8, marks: [{ p: 'F6', label: '黑落子', color: '#c0392b' }, { p: 'E5', label: '白封唯一延伸', color: '#3a7fb5' }],
+        lines: [
+          { role: 'black', say: '我下 F6，斜线变成 F6、G7、H8 三颗。' },
+          { role: 'white', say: '我立刻下 E5，堵住斜线最后这个方向。' },
+          { role: 'teacher', say: '这时候再看棋盘：黑棋横线只剩 G8，斜线被 E5 封死，已经很难形成有效威胁。' }
+        ], text: '黑7 F6 形成单端三连（I9 被白占），白8 E5 封住最后延伸点，斜线完全被封死。' },
+      { title: '防守总结：先堵五，再压四三', until: 8, marks: [{ p: 'H9', label: '直止', color: '#3a7fb5' }, { p: 'J8', label: '挡活二', color: '#3a7fb5' }, { p: 'I9', label: '挡斜线', color: '#3a7fb5' }, { p: 'E5', label: '封眠三', color: '#3a7fb5' }],
+        lines: [
+          { role: 'teacher', say: '白棋防守的顺序要记牢：先堵对手成五，再挡冲四，再压活三和活二。' },
+          { role: 'narrator', say: '如果自己也有冲四或成五，可以抢先用反四交换先手。没有反击时，就老老实实让对手每次只能留一个方向。' }
+        ], text: '防守优先级：对手成五／冲四 > 活四 > 活三 > 活二。白2 H9、白4 J8、白6 I9、白8 E5 每一步都把黑棋从双向压成单向。' }
+    ]
+  },
+  {
+    id: 'forbidden_more', title: '四四与长连：黑棋禁手还有哪些', level: '进阶', tag: '规则', minutes: 3,
+    desc: '除了三三，黑棋在有禁手规则下还不能走四四和长连。看清禁手点和合法成五的区别。',
+    moves: [{ p: 'H8', s: 'B' }, { p: 'A1', s: 'W' }, { p: 'H7', s: 'B' }, { p: 'N1', s: 'W' }, { p: 'H6', s: 'B' }, { p: 'A15', s: 'W' }, { p: 'F9', s: 'B' }, { p: 'N15', s: 'W' }, { p: 'G9', s: 'B' }, { p: 'B15', s: 'W' }, { p: 'I9', s: 'B' }, { p: 'O15', s: 'W' }, { p: 'D2', s: 'B' }, { p: 'O1', s: 'W' }, { p: 'F2', s: 'B' }, { p: 'A4', s: 'W' }, { p: 'G2', s: 'B' }, { p: 'N4', s: 'W' }, { p: 'H2', s: 'B' }, { p: 'O4', s: 'W' }, { p: 'I2', s: 'B' }],
+    scenes: [
+      { title: '两条线在 H9 交汇', until: 9, marks: [{ p: 'H9', label: '交汇点', color: '#c0392b' }, { p: 'H5', label: '竖线一端', color: '#c99a2e' }, { p: 'H10', label: '竖线另一端', color: '#c99a2e' }, { p: 'E9', label: '横线一端', color: '#c99a2e' }, { p: 'J9', label: '横线另一端', color: '#c99a2e' }],
+        lines: [
+          { role: 'teacher', say: '先看 H9 这个点。黑棋竖向已有 H6、H7、H8 三颗，横向已有 F9、G9。' },
+          { role: 'black', say: '如果我在 H9 落子，会同时形成竖向四和横向四。' }
+        ], text: '黑1 H8、3 H7、5 H6 竖向三连，黑7 F9、9 G9 横向两子，H9 是两条线的交汇点。' },
+      { title: '黑若下 H9：四四禁手', until: 11, marks: [{ p: 'H9', label: '四四禁手', color: '#c0392b' }, { p: 'H5', label: '竖线成五点', color: '#c99a2e' }, { p: 'H10', label: '竖线成五点', color: '#c99a2e' }, { p: 'E9', label: '横线成五点', color: '#c99a2e' }, { p: 'J9', label: '横线成五点', color: '#c99a2e' }],
+        lines: [
+          { role: 'black', say: '我补了 I9，横向变成 F9、G9、空 H9、I9。' },
+          { role: 'teacher', say: '此时黑棋下 H9，竖向 H6 到 H9 是四，横向 F9 到 I9 也是四，一手同时成两个四，属于四四禁手。' },
+          { role: 'narrator', say: '四四禁手：同一手同时形成两个或更多四。注意，若这一手同时成五，则算成五获胜，不算禁手。' }
+        ], text: '黑11 I9 后，H9 空着。黑若下 H9：竖向 H6-H9 成四（H5/H10 可成五），横向 F9-I9 成四（E9/J9 可成五），构成四四禁手。' },
+      { title: '白12脱先，禁手点仍在', until: 12, marks: [{ p: 'H9', label: '黑不能下', color: '#c0392b' }],
+        lines: [
+          { role: 'white', say: '我走 O15，这个 H9 留给你自己看。' },
+          { role: 'teacher', say: '有禁手规则下，黑棋不能走 H9；如果强行走下去，直接判负。白棋反而可以合法地占 H9。' }
+        ], text: '白12 O15 脱先；H9 仍是黑棋四四禁手点，黑不可下，白棋无禁手限制可以下。' },
+      { title: '长连禁手：D2 到 I2 六连', until: 21, marks: [{ p: 'E2', label: '长连禁手（六连）', color: '#c0392b' }, { p: 'J2', label: '合法成五点', color: '#2e8b57' }],
+        lines: [
+          { role: 'black', say: '换个地方看。我在第二路摆了 D2、F2、G2、H2、I2，中间 E2 空着。' },
+          { role: 'teacher', say: '如果黑棋下 E2，D2 到 I2 会连成六颗。超过五颗叫长连，黑棋下 E2 是长连禁手。' },
+          { role: 'narrator', say: '但黑棋如果下 J2，F2 到 J2 正好五颗，这是合法的成五获胜。多一颗不行，少一颗不对。' }
+        ], text: '黑13 D2、15 F2、17 G2、19 H2、21 I2：若黑下 E2，D2-E2-F2-G2-H2-I2 六连，属长连禁手；若下 J2，F2-J2 正好五连，成五获胜。' },
+      { title: '总结：黑棋三类禁手', until: 21, marks: [{ p: 'H9', label: '四四禁手', color: '#c0392b' }, { p: 'E2', label: '长连禁手', color: '#c0392b' }, { p: 'J2', label: '合法成五', color: '#2e8b57' }],
+        lines: [
+          { role: 'teacher', say: '有禁手规则下，黑棋三类禁手：三三、四四、长连。' },
+          { role: 'black', say: '落子前我先数一数：这一手同时成几个三、几个四，会不会超过五颗。' },
+          { role: 'narrator', say: '白棋没有禁手，还可以利用黑棋的禁手点反制。无禁手规则下，这些限制都不生效。' }
+        ], text: '连珠有禁手：黑棋禁三三、四四、长连；恰好成五算胜。白棋无禁手。无禁手规则下不限制。' }
+    ]
+  },
+  {
+    id: 'opening_principles', title: '开局原则：占中心、留连接、别急冲', level: '基础', tag: '开局', minutes: 2,
+    desc: '开局不是背定式，而是每一步都让棋子保持联系、让对手顾不过来。看一子两用怎样建立优势。',
+    moves: [{ p: 'H8', s: 'B' }, { p: 'H9', s: 'W' }, { p: 'I9', s: 'B' }, { p: 'G7', s: 'W' }, { p: 'I8', s: 'B' }, { p: 'J8', s: 'W' }, { p: 'I10', s: 'B' }],
+    scenes: [
+      { title: '黑1天元，白2直止', until: 2, marks: [{ p: 'H8', label: '中心', color: '#c0392b' }, { p: 'H9', label: '白直止', color: '#3a7fb5' }],
+        lines: [
+          { role: 'teacher', say: '开局第一步，黑棋下天元 H8，白棋 H9 直止。' },
+          { role: 'black', say: '中心点向四个方向距离相等，下一步我要找能同时联系多条线的位置。' }
+        ], text: '黑1 H8 天元，白2 H9 直止；开局先占中心，再寻找多方向连接。' },
+      { title: '黑3斜线联系：I9', until: 3, marks: [{ p: 'H8', label: '黑1', color: '#c0392b' }, { p: 'I9', label: '黑3', color: '#c0392b' }, { p: 'G7', label: '斜线一端', color: '#2e8b57' }, { p: 'J10', label: '斜线另一端', color: '#2e8b57' }],
+        lines: [
+          { role: 'black', say: '我下 I9，和 H8 连成斜线活二。' },
+          { role: 'teacher', say: 'G7 和 J10 两头都空。直止压住竖线，黑棋就从斜线找发展。' }
+        ], text: '黑3 I9 与 H8 成斜线活二，G7 / J10 两端开口。' },
+      { title: '白4挡斜线：G7', until: 4, marks: [{ p: 'G7', label: '白挡一端', color: '#3a7fb5' }, { p: 'J10', label: '仍空', color: '#2e8b57' }],
+        lines: [
+          { role: 'white', say: '我下 G7，挡住斜线左端。' },
+          { role: 'teacher', say: '白棋依旧采用压单端的思路，但黑棋的中心位置还有别的连接点。' }
+        ], text: '白4 G7 封住斜线左端，黑棋仍有 J10 一端，但更需要一子多用的位置。' },
+      { title: '黑5一子两用：I8', until: 5, marks: [{ p: 'I8', label: '一子两用', color: '#c0392b' }, { p: 'H8', label: '横向连接', color: '#2e8b57' }, { p: 'I9', label: '竖向连接', color: '#2e8b57' }],
+        lines: [
+          { role: 'black', say: '我下 I8。它既和 H8 横连，又和 I9 竖连。' },
+          { role: 'teacher', say: '好棋不只看连成几个，而看一颗子同时照顾几条线。I8 让自己在横、竖、斜三个方向都保持联系。' },
+          { role: 'narrator', say: '开局阶段不要急着冲四。先占一子两用的点，空间和连接会一起变好。' }
+        ], text: '黑5 I8 一子两用：向左连 H8 成横向二，向上连 I9 成竖向二，同时保持 H8-I9 斜线联系。' },
+      { title: '白6压横线，黑7做活三', until: 7, marks: [{ p: 'J8', label: '白压右端', color: '#3a7fb5' }, { p: 'I7', label: '竖线活三端', color: '#2e8b57' }, { p: 'I11', label: '竖线活三端', color: '#2e8b57' }, { p: 'I10', label: '黑7', color: '#c0392b' }],
+        lines: [
+          { role: 'white', say: '我下 J8，压住黑棋横线右端。' },
+          { role: 'black', say: '我下 I10，竖向 I8、I9、I10 连成三颗。' },
+          { role: 'teacher', say: 'I7 和 I11 两头都空，这是活三。开局占中心、留连接，机会自然会出现。' }
+        ], text: '白6 J8 压住横向右端；黑7 I10：I8-I9-I10 竖向三连，I7 / I11 两端开口，形成活三。' }
+    ]
+  },
+  {
+    id: 'attack_order', title: '算杀顺序：先四后三，活四收网', level: '进阶', tag: '算杀', minutes: 2,
+    desc: '同样能赢的棋，也有先后顺序。看黑棋怎样先用冲四逼应，再把活三升级成活四收网。',
+    moves: [{ p: 'H8', s: 'B' }, { p: 'H11', s: 'W' }, { p: 'H9', s: 'B' }, { p: 'N1', s: 'W' }, { p: 'H10', s: 'B' }, { p: 'A15', s: 'W' }, { p: 'G7', s: 'B' }, { p: 'N15', s: 'W' }, { p: 'F6', s: 'B' }, { p: 'B15', s: 'W' }, { p: 'H7', s: 'B' }, { p: 'H6', s: 'W' }, { p: 'I9', s: 'B' }],
+    scenes: [
+      { title: '看清两条线：竖线与斜线', until: 10, marks: [{ p: 'H7', label: '冲四点', color: '#c0392b' }, { p: 'E5', label: '斜线一端', color: '#2e8b57' }, { p: 'I9', label: '斜线另一端', color: '#2e8b57' }],
+        lines: [
+          { role: 'teacher', say: '黑棋竖向 H8、H9、H10 三颗，上面 H11 被白棋占住，下面是 H7。' },
+          { role: 'black', say: '我还有斜线 F6、G7、H8 三颗，E5 和 I9 两头都空。' },
+          { role: 'teacher', say: '一边可以冲四，一边是活三。算杀时先走冲四，逼对手应手，再动活三。' }
+        ], text: '黑1 H8、3 H9、5 H10 竖向三连，白2 H11 提前占住上端，黑下端 H7 可冲四；黑7 G7、9 F6 与 H8 成斜线活三（E5 / I9 空）。' },
+      { title: '先冲四：黑11 H7', until: 11, marks: [{ p: 'H7', label: '冲四', color: '#c0392b' }, { p: 'H6', label: '唯一成五点', color: '#c99a2e' }],
+        lines: [
+          { role: 'black', say: '我先下 H7，H7 到 H10 连成四颗，H6 是唯一成五点。' },
+          { role: 'teacher', say: '白棋 H11 已经封住上端，所以这是冲四，白棋必须立刻挡 H6。' }
+        ], text: '黑11 H7 冲四：H7-H8-H9-H10 四连，上端 H11 白占，唯一成五点 H6，白棋必须应手。' },
+      { title: '白12被迫挡：H6', until: 12, marks: [{ p: 'H6', label: '白挡五', color: '#3a7fb5' }, { p: 'E5', label: '斜线仍活三', color: '#2e8b57' }, { p: 'I9', label: '斜线仍活三', color: '#2e8b57' }],
+        lines: [
+          { role: 'white', say: '我只能下 H6，挡住竖线。' },
+          { role: 'teacher', say: '白棋这一手是被迫的。黑棋的斜线 F6-G7-H8 还在，E5 和 I9 两个方向都空。' }
+        ], text: '白12 H6 封堵竖向成五点；黑棋斜线活三 F6-G7-H8 保持完整，两端 E5 / I9 仍然空着。' },
+      { title: '再活四：黑13 I9', until: 13, marks: [{ p: 'I9', label: '黑13', color: '#c0392b' }, { p: 'E5', label: '成五点', color: '#c99a2e' }, { p: 'J10', label: '成五点', color: '#c99a2e' }],
+        lines: [
+          { role: 'black', say: '我下 I9，斜线 F6、G7、H8、I9 连成四颗。' },
+          { role: 'teacher', say: 'E5 和 J10 两头都空，这是活四。白棋一手只能挡一个点，黑棋下一手必成五。' }
+        ], text: '黑13 I9：F6-G7-H8-I9 斜线四连，E5 / J10 两个成五点都空，形成活四，白棋无法同时封堵。' },
+      { title: '顺序总结：先四后三', until: 13, marks: [{ p: 'H7', label: '①冲四', color: '#c0392b' }, { p: 'H6', label: '②白应', color: '#3a7fb5' }, { p: 'I9', label: '③活四', color: '#c0392b' }, { p: 'E5', label: '④成五点', color: '#c99a2e' }, { p: 'J10', label: '④成五点', color: '#c99a2e' }],
+        lines: [
+          { role: 'teacher', say: '复盘这条线：先冲四逼白挡 H6，再走 I9 把斜线活三变成活四。每一步都带着先手。' },
+          { role: 'narrator', say: '口诀：有四先冲四，无四做活三；冲四要算清对手唯一应手，活三要保留两个延伸点。' }
+        ], text: '算杀顺序：黑11 H7 冲四 → 白12 H6 唯一挡 → 黑13 I9 斜线活四（E5 / J10 双成五点）。先四后三，步步先手。' }
+    ]
+  },
+  {
+    id: 'common_mistakes', title: '复盘五问：业余棋手最常见的失误', level: '实战', tag: '复盘', minutes: 2,
+    desc: '用一盘棋的五个关键时刻，教你落子前和复盘时的五个自检问题，把“看不出问题”变成“知道查什么”。',
+    moves: [{ p: 'H8', s: 'B' }, { p: 'H11', s: 'W' }, { p: 'H9', s: 'B' }, { p: 'N1', s: 'W' }, { p: 'H10', s: 'B' }, { p: 'A15', s: 'W' }, { p: 'G7', s: 'B' }, { p: 'N15', s: 'W' }, { p: 'F6', s: 'B' }, { p: 'B15', s: 'W' }, { p: 'H7', s: 'B' }, { p: 'H6', s: 'W' }, { p: 'I9', s: 'B' }],
+    scenes: [
+      { title: '自检一：对手的活三，我防了吗？', until: 10, marks: [{ p: 'E5', label: '对手活三延伸点', color: '#c0392b' }, { p: 'I9', label: '对手活三延伸点', color: '#c0392b' }, { p: 'B15', label: '白10脱先', color: '#3a7fb5' }],
+        lines: [
+          { role: 'teacher', say: '先看白棋第10手。黑棋斜线 F6、G7、H8 已经是活三，白棋却走到 B15 占边角。' },
+          { role: 'white', say: '我当时只想着自己围地，没注意对手斜线两头都空。' },
+          { role: 'narrator', say: '复盘第一问：对手有没有活三、冲四？有活三，必须马上挡一端或堵中间。' }
+        ], text: '黑7 G7、9 F6 与 H8 形成斜线活三（E5 / I9 空），白10 B15 脱先漏防，是全局最关键失误。' },
+      { title: '自检二：我有冲四，为什么先做别的？', until: 11, marks: [{ p: 'H7', label: '黑11冲四', color: '#c0392b' }, { p: 'H6', label: '唯一防点', color: '#c99a2e' }],
+        lines: [
+          { role: 'black', say: '黑棋下 H7，竖线 H7 到 H10 冲四，逼白棋挡 H6。' },
+          { role: 'teacher', say: '第二问：如果有冲四，能不能先冲四？冲四是强制手，对手没有选择，节奏就在你手里。' }
+        ], text: '黑11 H7 冲四：H7-H10 四连，H11 白占，H6 唯一成五点，白必须应。' },
+      { title: '自检三：被迫应手时，有没有别的反击？', until: 12, marks: [{ p: 'H6', label: '白12唯一挡', color: '#3a7fb5' }, { p: 'E5', label: '白若有反四可抢', color: '#2e8b57' }],
+        lines: [
+          { role: 'white', say: '我下 H6 挡住冲四。' },
+          { role: 'teacher', say: '第三问：对手冲四时，先看能不能成五获胜，再看有没有反四；都没有，就必须老老实实堵成五点。' }
+        ], text: '白12 H6 封堵黑棋成五点，这是唯一正确应手；若白棋自己有反四或成五，可以优先抢手。' },
+      { title: '自检四：算杀有没有算到最后一步？', until: 13, marks: [{ p: 'I9', label: '黑13活四', color: '#c0392b' }, { p: 'E5', label: '成五点', color: '#c99a2e' }, { p: 'J10', label: '成五点', color: '#c99a2e' }],
+        lines: [
+          { role: 'black', say: '白棋挡完，我下 I9，斜线变成活四，E5 和 J10 两头都能成五。' },
+          { role: 'teacher', say: '第四问：算杀不能只算到“我做出活三”，要一直算到活四、双成五点。看到两头空，才算真正算清。' }
+        ], text: '黑13 I9：F6-G7-H8-I9 活四，E5 / J10 双成五点，白棋无法兼顾，黑胜。' },
+      { title: '自检五：落子前查禁手了吗？', until: 13, marks: [{ p: 'H7', label: '本局黑棋无禁手', color: '#2e8b57' }, { p: 'H9', label: '若双三需避开', color: '#c99a2e' }],
+        lines: [
+          { role: 'teacher', say: '第五问：有禁手规则下，落子前数一数，这一手会不会同时形成两个三、两个四，或者六连以上。' },
+          { role: 'black', say: '本局黑棋 H7 冲四、I9 活四都是合法手，没有形成禁手。' },
+          { role: 'narrator', say: '复盘不是看输赢就结束，而是每局问自己五个问题：防活三了吗？先冲四了吗？应手对吗？算到底了吗？查禁手了吗？' }
+        ], text: '本局黑11 H7、黑13 I9 均为合法手，不构成禁手。实战中如有禁手规则，黑棋需避开三三、四四、长连。' }
+    ]
+  }
+]);
 
-  var vcState = { courseId: '', sceneIdx: 0, playing: false, paused: false, auto: true, rate: 1.0, chunks: [], chunkIdx: 0, token: 0, nextTimer: null, watchdog: null, voiceMap: {}, voiceReady: false, speechInit: false, notice: '', lastVoicesKey: '' };
+  var vcState = { courseId: '', sceneIdx: 0, playing: false, paused: false, auto: true, rate: VC_DEFAULT_RATE, chunks: [], chunkIdx: 0, token: 0, nextTimer: null, watchdog: null, voiceMap: {}, voiceReady: false, speechInit: false, notice: '', lastVoicesKey: '', audioEl: null, audioUrl: '', audioMode: false, audioFailed: {}, resumePos: null, pendingStartTime: 0, preloadAudio: null };
 
   function vcEsc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
   function vcCourseById(id) { for (var i = 0; i < VC_COURSES.length; i++) if (VC_COURSES[i].id === id) return VC_COURSES[i]; return VC_COURSES[0]; }
@@ -15919,7 +16268,7 @@ window.__QJ_ENGINE_SRCS__ = {
       var p = JSON.parse(localStorage.getItem(VC_PREF_KEY) || 'null');
       if (p && typeof p === 'object') {
         if (p.auto === false) vcState.auto = false;
-        if (p.rate && isFinite(p.rate)) vcState.rate = Math.max(0.85, Math.min(1.5, Number(p.rate)));
+        if (p.rate && isFinite(p.rate)) vcState.rate = Math.max(VC_MIN_RATE, Math.min(VC_MAX_RATE, Number(p.rate)));
         if (p.courseId && VC_COURSES.some(function (c) { return c.id === p.courseId; })) vcState.courseId = p.courseId;
       }
     } catch (e) {}
@@ -15993,6 +16342,8 @@ window.__QJ_ENGINE_SRCS__ = {
     vcState.voiceReady = !!(zh.length && map.teacher);
   }
   function vcVoiceLabel(rk) {
+    var role0 = VC_ROLES[rk];
+    if (role0 && role0.voiceLabel) return role0.voiceLabel;
     var v = vcState.voiceMap && vcState.voiceMap[rk];
     if (!v) return '系统默认（变调）';
     var name = String(v.name || '').replace(/^Microsoft\s+/i, '').replace(/\s+Online.*$/i, '').trim() || '中文语音';
@@ -16015,10 +16366,30 @@ window.__QJ_ENGINE_SRCS__ = {
     setTimeout(function () { vcComputeVoiceMap(); vcUpdateUI(); }, 250);
     setTimeout(function () { vcComputeVoiceMap(); vcUpdateUI(); }, 1200);
   }
+  function vcAudioUrl(courseId, sceneIdx, chunkIdx) {
+    return 'audio/vc/' + courseId + '/s' + sceneIdx + '_' + chunkIdx + '.mp3';
+  }
+  function vcReleaseAudio() {
+    var a = vcState.audioEl;
+    if (a) {
+      try { a.onended = null; a.onerror = null; a.onloadedmetadata = null; a.pause(); } catch (e) {}
+    }
+    vcState.audioEl = null; vcState.audioUrl = ''; vcState.audioMode = false; vcState.preloadAudio = null;
+  }
+  function vcStopAudition() {
+    var a = (typeof window !== 'undefined') ? window.__vcAuditionEl : null;
+    if (a) {
+      try { a.onended = null; a.onerror = null; a.pause(); } catch (e) {}
+      try { window.__vcAuditionEl = null; } catch (e) {}
+    }
+  }
   function vcCancelAudioKeepState() {
+    vcStopAudition();
     vcState.token++;
     clearTimeout(vcState.nextTimer); clearTimeout(vcState.watchdog);
     vcState.nextTimer = null; vcState.watchdog = null;
+    vcReleaseAudio();
+    vcState.resumePos = null; vcState.pendingStartTime = 0;
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) {} }
     vcClearActive();
   }
@@ -16057,6 +16428,102 @@ window.__QJ_ENGINE_SRCS__ = {
     if (!vcState.playing || vcState.paused) return;
     var c = vcState.chunks[vcState.chunkIdx];
     if (!c) { vcSceneSpeechEnd(); return; }
+    var url = vcAudioUrl(vcState.courseId, vcState.sceneIdx, vcState.chunkIdx);
+    var startAt = Number(vcState.pendingStartTime) || 0;
+    vcState.pendingStartTime = 0;
+    if (typeof Audio !== 'undefined' && !vcState.audioFailed[url]) {
+      vcSpeakAudio(c, url, startAt);
+    } else {
+      vcSpeakSynth(c);
+    }
+  }
+  function vcSpeakAudio(c, url, startAt) {
+    var myTok = vcState.token;
+    var a;
+    try { a = new Audio(url); } catch (e) { vcState.audioFailed[url] = 1; vcSpeakSynth(c); return; }
+    a.preload = 'auto';
+    vcState.audioEl = a; vcState.audioUrl = url; vcState.audioMode = true;
+    vcMarkActive(vcState.chunkIdx); vcShowNotice('');
+    function applyRate() {
+      try {
+        a.playbackRate = Math.max(0.5, Math.min(2.4, vcState.rate));
+        a.preservesPitch = true;
+        if ('webkitPreservesPitch' in a) a.webkitPreservesPitch = true;
+        if ('mozPreservesPitch' in a) a.mozPreservesPitch = true;
+      } catch (e) {}
+    }
+    applyRate();
+    var done = false;
+    function dropAudio() {
+      if (vcState.audioEl === a) { vcState.audioEl = null; vcState.audioUrl = ''; vcState.audioMode = false; }
+      try { a.onended = null; a.onerror = null; a.onloadedmetadata = null; a.pause(); } catch (e) {}
+    }
+    function finishStep() {
+      if (done || myTok !== vcState.token || !vcState.playing || vcState.paused) return;
+      done = true; clearTimeout(vcState.watchdog); vcState.watchdog = null;
+      dropAudio();
+      vcState.chunkIdx++;
+      if (vcState.chunkIdx >= vcState.chunks.length) { vcSceneSpeechEnd(); return; }
+      vcState.nextTimer = setTimeout(function () { if (myTok === vcState.token && vcState.playing && !vcState.paused) vcSpeakCurrent(); }, 55);
+    }
+    function failToSynth() {
+      if (done || myTok !== vcState.token) return;
+      done = true; clearTimeout(vcState.watchdog); vcState.watchdog = null;
+      vcState.audioFailed[url] = 1; dropAudio();
+      if (myTok === vcState.token && vcState.playing && !vcState.paused) vcSpeakSynth(c);
+    }
+    a.onended = finishStep;
+    a.onerror = failToSynth;
+    a.onloadedmetadata = function () {
+      if (myTok !== vcState.token) return;
+      clearTimeout(vcState.watchdog);
+      var dur = (isFinite(a.duration) && a.duration > 0) ? a.duration : 6;
+      vcState.watchdog = setTimeout(function () {
+        if (myTok === vcState.token && vcState.playing && !vcState.paused) finishStep();
+      }, Math.max(6000, dur / Math.max(0.5, vcState.rate) * 1000 + 5000));
+    };
+    vcState.watchdog = setTimeout(function () {
+      if (myTok === vcState.token && vcState.playing && !vcState.paused) finishStep();
+    }, 12000);
+    function startPlay() {
+      if (myTok !== vcState.token || !vcState.playing || vcState.paused) return;
+      applyRate();
+      var p;
+      try { p = a.play(); } catch (e) { failToSynth(); return; }
+      if (p && typeof p.catch === 'function') {
+        p.catch(function (err) {
+          if (myTok !== vcState.token || !vcState.playing || vcState.paused) return;
+          if (err && err.name === 'NotAllowedError') {
+            vcState.playing = false; vcState.paused = false;
+            vcShowNotice('浏览器拦截了语音播放，请再点一次「播放讲解」。');
+            vcUpdateUI(); return;
+          }
+          failToSynth();
+        });
+      }
+    }
+    if (startAt > 0.05) {
+      var seeked = false;
+      function seekAndPlay() {
+        if (seeked) return; seeked = true;
+        try { a.currentTime = startAt; } catch (e) {}
+        startPlay();
+      }
+      try { a.addEventListener('loadedmetadata', seekAndPlay, { once: true }); } catch (e) {}
+      if (a.readyState >= 1) seekAndPlay();
+      setTimeout(function () { if (myTok === vcState.token && !seeked && a) seekAndPlay(); }, 260);
+    } else {
+      startPlay();
+    }
+    var nextC = vcState.chunks[vcState.chunkIdx + 1];
+    if (nextC) {
+      try {
+        var na = new Audio(vcAudioUrl(vcState.courseId, vcState.sceneIdx, vcState.chunkIdx + 1));
+        na.preload = 'auto'; vcState.preloadAudio = na;
+      } catch (e) {}
+    }
+  }
+  function vcSpeakSynth(c) {
     if (typeof window === 'undefined' || !('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
       vcState.playing = false; vcState.paused = false;
       vcShowNotice('当前浏览器不支持语音朗读，可阅读下方逐句文字；建议使用 Edge / Chrome / Safari 最新版。');
@@ -16068,18 +16535,18 @@ window.__QJ_ENGINE_SRCS__ = {
     u.lang = (voice && voice.lang) || 'zh-CN';
     if (voice) u.voice = voice;
     u.pitch = role.pitch;
-    u.rate = Math.max(0.5, Math.min(2, vcState.rate * role.speed));
+    u.rate = Math.max(0.5, Math.min(2.2, vcState.rate * role.speed));
     u.volume = 1;
     var myTok = vcState.token;
     vcMarkActive(vcState.chunkIdx);
-    vcShowNotice('');
+    vcShowNotice('神经网络语音暂不可用，已切换为系统语音。');
     u.onstart = function () { if (myTok !== vcState.token) return; vcUpdateUI(); };
     u.onend = function () {
       if (myTok !== vcState.token || !vcState.playing || vcState.paused) return;
       clearTimeout(vcState.watchdog); vcState.watchdog = null;
       vcState.chunkIdx++;
       if (vcState.chunkIdx >= vcState.chunks.length) { vcSceneSpeechEnd(); return; }
-      vcState.nextTimer = setTimeout(function () { if (myTok === vcState.token && vcState.playing && !vcState.paused) vcSpeakCurrent(); }, 240);
+      vcState.nextTimer = setTimeout(function () { if (myTok === vcState.token && vcState.playing && !vcState.paused) vcSpeakCurrent(); }, 75);
     };
     u.onerror = function (ev) {
       if (myTok !== vcState.token || !vcState.playing || vcState.paused) return;
@@ -16093,10 +16560,10 @@ window.__QJ_ENGINE_SRCS__ = {
       }
       vcState.chunkIdx++;
       if (vcState.chunkIdx >= vcState.chunks.length) vcSceneSpeechEnd();
-      else vcState.nextTimer = setTimeout(function () { if (myTok === vcState.token && vcState.playing && !vcState.paused) vcSpeakCurrent(); }, 180);
+      else vcState.nextTimer = setTimeout(function () { if (myTok === vcState.token && vcState.playing && !vcState.paused) vcSpeakCurrent(); }, 90);
     };
     clearTimeout(vcState.watchdog);
-    var est = Math.max(4500, c.text.length * 360 / Math.max(0.5, vcState.rate) + 2600);
+    var est = Math.max(4500, c.text.length * 300 / Math.max(0.5, vcState.rate) + 2600);
     vcState.watchdog = setTimeout(function () {
       if (myTok !== vcState.token || !vcState.playing || vcState.paused) return;
       vcState.chunkIdx++;
@@ -16108,15 +16575,16 @@ window.__QJ_ENGINE_SRCS__ = {
       clearTimeout(vcState.watchdog); vcState.watchdog = null;
       vcState.chunkIdx++;
       if (vcState.chunkIdx >= vcState.chunks.length) vcSceneSpeechEnd();
-      else vcState.nextTimer = setTimeout(function () { if (myTok === vcState.token && vcState.playing && !vcState.paused) vcSpeakCurrent(); }, 180);
+      else vcState.nextTimer = setTimeout(function () { if (myTok === vcState.token && vcState.playing && !vcState.paused) vcSpeakCurrent(); }, 90);
     }
   }
-  function vcStartSceneSpeech(fromChunk) {
+  function vcStartSceneSpeech(fromChunk, startTime) {
     var course = vcCourseById(vcState.courseId);
     var scene = course.scenes[vcState.sceneIdx];
     if (!scene) return;
     vcInitSpeech(); vcComputeVoiceMap();
     vcCancelAudioKeepState();
+    vcState.pendingStartTime = Number(startTime) || 0;
     vcState.chunks = vcBuildChunks(scene);
     vcState.playing = true; vcState.paused = false; vcState.notice = '';
     vcShowNotice('');
@@ -16124,18 +16592,31 @@ window.__QJ_ENGINE_SRCS__ = {
     vcState.chunkIdx = Math.max(0, Math.min(Number(fromChunk) || 0, vcState.chunks.length - 1));
     var myTok = vcState.token;
     vcUpdateUI();
-    setTimeout(function () { if (myTok === vcState.token && vcState.playing && !vcState.paused) vcSpeakCurrent(); }, 80);
+    setTimeout(function () { if (myTok === vcState.token && vcState.playing && !vcState.paused) vcSpeakCurrent(); }, 35);
   }
   function vcPauseSpeech() {
     if (!vcState.playing || vcState.paused) return;
-    vcCancelAudioKeepState();
+    if (vcState.audioEl) {
+      vcState.resumePos = { url: vcState.audioUrl, chunkIdx: vcState.chunkIdx, time: Number(vcState.audioEl.currentTime) || 0 };
+      clearTimeout(vcState.nextTimer); clearTimeout(vcState.watchdog);
+      vcState.nextTimer = null; vcState.watchdog = null;
+      vcState.token++;
+      vcReleaseAudio();
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) {} }
+      vcClearActive();
+    } else {
+      vcState.resumePos = null;
+      vcCancelAudioKeepState();
+    }
     vcState.paused = true;
     vcUpdateUI();
   }
   function vcResumeSpeech() {
     if (!vcState.playing || !vcState.paused) return;
+    var pos = vcState.resumePos;
+    vcState.resumePos = null;
     vcState.paused = false;
-    vcStartSceneSpeech(vcState.chunkIdx);
+    vcStartSceneSpeech(vcState.chunkIdx, (pos && pos.chunkIdx === vcState.chunkIdx) ? pos.time : 0);
   }
   function vcTogglePlay() {
     if (vcState.playing && vcState.paused) { vcResumeSpeech(); return; }
@@ -16167,7 +16648,7 @@ window.__QJ_ENGINE_SRCS__ = {
       vcRender(); vcDrawBoard();
       vcState.chunks = vcBuildChunks(course.scenes[vcState.sceneIdx]); vcState.chunkIdx = 0;
       clearTimeout(vcState.nextTimer);
-      vcState.nextTimer = setTimeout(function () { if (vcState.playing && !vcState.paused) vcStartSceneSpeech(0); }, 620);
+      vcState.nextTimer = setTimeout(function () { if (vcState.playing && !vcState.paused) vcStartSceneSpeech(0); }, 160);
     } else {
       vcState.playing = false; vcState.paused = false;
       vcUpdateUI();
@@ -16195,25 +16676,42 @@ window.__QJ_ENGINE_SRCS__ = {
     vcRender(); vcDrawBoard();
     vcUpdateUI();
   }
+  function vcAuditionFallback(rk, role) {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
+      vcShowNotice('当前浏览器不支持语音试听。'); return;
+    }
+    var voice = vcState.voiceMap && vcState.voiceMap[rk];
+    var samples = { teacher: '你好，我是林老师，这页由我来讲棋理。', black: '我是黑方玄，落子之前先算清对手的反击。', white: '我是白方霜，防守也可以抢回先手。', narrator: '我是旁白棋间，陪你一页一页听懂五子棋。' };
+    var u = new SpeechSynthesisUtterance(samples[rk] || role.name);
+    u.lang = (voice && voice.lang) || 'zh-CN'; if (voice) u.voice = voice;
+    u.pitch = role.pitch; u.rate = Math.max(0.6, Math.min(2.0, vcState.rate * role.speed));
+    var myTok = vcState.token;
+    u.onstart = function () { vcShowNotice('正在试听：' + role.name + '（系统语音）'); vcUpdateUI(); };
+    u.onend = function () { if (myTok === vcState.token) { vcShowNotice(''); vcUpdateUI(); } };
+    u.onerror = function () { if (myTok === vcState.token) { vcShowNotice(''); vcUpdateUI(); } };
+    try { speechSynthesis.speak(u); } catch (e) { vcShowNotice('语音试听失败，请检查浏览器语音权限。'); }
+  }
   function vcAuditionRole(rk) {
     var role = VC_ROLES[rk]; if (!role) return;
     vcInitSpeech(); vcComputeVoiceMap();
     vcCancelAudioKeepState();
     vcState.playing = false; vcState.paused = false; vcState.chunkIdx = 0;
     vcUpdateUI();
-    if (typeof window === 'undefined' || !('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
-      vcShowNotice('当前浏览器不支持语音朗读。'); return;
-    }
-    var voice = vcState.voiceMap && vcState.voiceMap[rk];
-    var samples = { teacher: '你好，我是林老师，这页由我来讲棋理。', black: '我是黑方玄，落子之前先算清对手的反击。', white: '我是白方霜，防守也可以抢回先手。', narrator: '我是旁白棋间，陪你一页一页听懂五子棋。' };
-    var u = new SpeechSynthesisUtterance(samples[rk] || role.name);
-    u.lang = (voice && voice.lang) || 'zh-CN'; if (voice) u.voice = voice;
-    u.pitch = role.pitch; u.rate = Math.max(0.6, Math.min(1.8, vcState.rate * role.speed));
-    var myTok = vcState.token;
-    u.onstart = function () { vcShowNotice('正在试听：' + role.name + '（' + vcVoiceLabel(rk) + '）'); vcUpdateUI(); };
-    u.onend = function () { if (myTok === vcState.token) { vcShowNotice(''); vcUpdateUI(); } };
-    u.onerror = function () { if (myTok === vcState.token) { vcShowNotice(''); vcUpdateUI(); } };
-    try { speechSynthesis.speak(u); } catch (e) { vcShowNotice('语音试听失败，请检查浏览器语音权限。'); }
+    vcShowNotice('正在试听：' + role.name + '（' + vcVoiceLabel(rk) + '）');
+    if (typeof Audio === 'undefined') { vcAuditionFallback(rk, role); return; }
+    vcStopAudition();
+    try {
+      var a = new Audio('audio/vc/audition_' + rk + '.mp3');
+      window.__vcAuditionEl = a;
+      try {
+        a.playbackRate = Math.max(1.0, Math.min(2.0, vcState.rate));
+        a.preservesPitch = true;
+      } catch (e) {}
+      a.onended = function () { try { if (window.__vcAuditionEl === a) window.__vcAuditionEl = null; } catch (e) {} vcShowNotice(''); vcUpdateUI(); };
+      a.onerror = function () { try { if (window.__vcAuditionEl === a) window.__vcAuditionEl = null; } catch (e) {} vcAuditionFallback(rk, role); };
+      var p = a.play();
+      if (p && typeof p.catch === 'function') p.catch(function () { vcAuditionFallback(rk, role); });
+    } catch (e) { vcAuditionFallback(rk, role); }
   }
   function vcCurrentCourse() { return vcCourseById(vcState.courseId); }
   function vcCurrentScene() { var c = vcCurrentCourse(); return c.scenes[Math.max(0, Math.min(c.scenes.length - 1, vcState.sceneIdx))]; }
@@ -16224,12 +16722,17 @@ window.__QJ_ENGINE_SRCS__ = {
       return '<span class="vc-mark"><i style="background:' + vcEsc(p.color || '#c0392b') + '"></i>' + vcEsc(p.p || '') + (p.label ? ' · ' + vcEsc(p.label) : '') + '</span>';
     }).join('') + '</div>';
   }
+  function vcCourseMinutes(c) {
+    var total = 0;
+    (c.scenes || []).forEach(function (sc) { (sc.lines || []).forEach(function (l) { total += String(l.say || '').length; }); });
+    return Math.max(1, Math.round(total / 360));
+  }
   function vcCourseListHTML() {
     return VC_COURSES.map(function (c, i) {
       var done = vcProgressCount(c), pct = Math.round(done / c.scenes.length * 100), on = c.id === vcState.courseId;
       return '<button type="button" class="vc-course-item' + (on ? ' active' : '') + '" data-vc-course="' + c.id + '">' +
         '<span class="vc-course-idx">' + (i + 1) + '</span>' +
-        '<span class="vc-course-info"><b>' + vcEsc(c.title) + '</b><em>' + vcEsc(c.level + ' · ' + c.tag + ' · 约 ' + c.minutes + ' 分钟') + '</em>' +
+        '<span class="vc-course-info"><b>' + vcEsc(c.title) + '</b><em>' + vcEsc(c.level + ' · ' + c.tag + ' · 约 ' + vcCourseMinutes(c) + ' 分钟') + '</em>' +
         '<span class="vc-course-bar"><i style="width:' + pct + '%"></i></span></span>' +
         '<span class="vc-course-done">' + done + '/' + c.scenes.length + '</span></button>';
     }).join('');
@@ -16239,7 +16742,7 @@ window.__QJ_ENGINE_SRCS__ = {
       VC_ROLE_ORDER.map(function (rk) {
         var r = VC_ROLES[rk];
         return '<button type="button" class="vc-role-btn vc-role-' + rk + '" data-vc-audition="' + rk + '" title="试听 ' + vcEsc(r.name) + '">' +
-          '<span class="vc-avatar ' + rk + '">' + r.avatar + '</span><span class="vc-role-txt"><b>' + vcEsc(r.name) + '</b><em>' + vcEsc(r.tag) + ' · ' + vcEsc(r.pitch < 0.9 ? '低沉声线' : r.pitch > 1.15 ? '明亮声线' : '清亮声线') + '</em><small class="vc-role-voice" data-vc-voice-role="' + rk + '">' + vcEsc(vcVoiceLabel(rk)) + '</small></span></button>';
+          '<span class="vc-avatar ' + rk + '">' + r.avatar + '</span><span class="vc-role-txt"><b>' + vcEsc(r.name) + '</b><em>' + vcEsc(r.tag) + ' · 自然声线</em><small class="vc-role-voice" data-vc-voice-role="' + rk + '">' + vcEsc(vcVoiceLabel(rk)) + '</small></span></button>';
       }).join('') + '</div>';
   }
   function vcTranscriptHTML(scene) {
@@ -16262,7 +16765,7 @@ window.__QJ_ENGINE_SRCS__ = {
     if (vcState.sceneIdx < 0 || vcState.sceneIdx >= course.scenes.length) vcState.sceneIdx = 0;
     var scene = vcCurrentScene();
     var done = vcProgressCount(course);
-    var speedOpts = [0.85, 1.0, 1.15, 1.3, 1.5];
+    var speedOpts = [1.0, 1.25, 1.5, 1.75, 2.0];
     var sceneBtns = course.scenes.map(function (sc, i) {
       var cnt = vcProgressCount(course); var pd = vcLoadProgress(); var isDone = !!(pd.courses[course.id] && pd.courses[course.id].scenes && pd.courses[course.id].scenes[i]);
       return '<button type="button" class="vc-scene-btn' + (i === vcState.sceneIdx ? ' active' : '') + (isDone ? ' done' : '') + '" data-vc-scene="' + i + '" aria-current="' + (i === vcState.sceneIdx ? 'step' : 'false') + '"><i>' + (isDone ? '✓' : (i + 1)) + '</i><span>' + vcEsc(sc.title) + '</span></button>';
@@ -16270,10 +16773,10 @@ window.__QJ_ENGINE_SRCS__ = {
     root.innerHTML =
       '<div class="vc-layout">' +
         '<aside class="vc-side">' +
-          '<div class="vc-side-head"><b>课程目录</b><span>共 ' + VC_COURSES.length + ' 课 · 短句慢讲</span></div>' +
+          '<div class="vc-side-head"><b>课程目录</b><span>共 ' + VC_COURSES.length + ' 课 · 自然声线 · 短句速讲</span></div>' +
           '<div class="vc-course-list">' + vcCourseListHTML() + '</div>' +
           vcRolesHTML() +
-          '<div class="vc-side-tip"><b>为什么听得清？</b><p>屏幕保留完整板书，朗读只念短句；每句自动高亮，可点句重播、暂停续听，还能调到 1.5 倍速。</p></div>' +
+          '<div class="vc-side-tip"><b>怎么听更舒服？</b><p>四位角色使用神经网络真声预生成，不再是机器系统音；屏幕保留完整板书，朗读只念短句并逐句高亮。默认 1.25× 速讲，可调到 2.0×；点任意一句可重听，暂停后从当前句续播。</p></div>' +
         '</aside>' +
         '<div class="vc-main">' +
           '<div class="vc-main-head"><div><span class="vc-course-tag">' + vcEsc(course.level + ' · ' + course.tag) + '</span><h2>' + vcEsc(course.title) + '</h2><p>' + vcEsc(course.desc) + '</p></div>' +
@@ -16338,7 +16841,7 @@ window.__QJ_ENGINE_SRCS__ = {
       else { txt.textContent = '播放讲解'; ico.textContent = '▶'; btn.classList.remove('paused'); }
     }
     var st = document.getElementById('vc-speech-state');
-    if (st) st.textContent = vcState.playing && vcState.paused ? '已暂停 · 点「继续讲解」接着听' : (vcState.playing ? '正在讲解 · 当前句已高亮' : '短句慢讲 · 点句可重听');
+    if (st) st.textContent = vcState.playing && vcState.paused ? '已暂停 · 点「继续讲解」接着听' : (vcState.playing ? '正在讲解 · 当前句已高亮' : '自然声线 · 点句可重听');
     var course = vcCurrentCourse();
     var prev = document.getElementById('vc-prev'), next = document.getElementById('vc-next');
     if (prev) prev.disabled = vcState.sceneIdx <= 0;
@@ -16497,7 +17000,17 @@ window.__QJ_ENGINE_SRCS__ = {
       var t = ev.target;
       if (!t) return;
       if (t.id === 'vc-speed') {
-        var r = Number(t.value); if (isFinite(r)) { vcState.rate = Math.max(0.85, Math.min(1.5, r)); vcSavePref(); if (vcState.playing && !vcState.paused) vcStartSceneSpeech(vcState.chunkIdx); else vcUpdateUI(); }
+        var r = Number(t.value);
+        if (isFinite(r)) {
+          vcState.rate = Math.max(VC_MIN_RATE, Math.min(VC_MAX_RATE, r));
+          vcSavePref();
+          if (vcState.playing && !vcState.paused) {
+            if (vcState.audioEl) {
+              try { vcState.audioEl.playbackRate = vcState.rate; vcState.audioEl.preservesPitch = true; } catch (e) {}
+              vcUpdateUI();
+            } else vcStartSceneSpeech(vcState.chunkIdx);
+          } else vcUpdateUI();
+        }
       } else if (t.id === 'vc-auto') { vcState.auto = !!t.checked; vcSavePref(); vcUpdateUI(); }
     });
     window.addEventListener('resize', function () {
@@ -16512,6 +17025,7 @@ window.__QJ_ENGINE_SRCS__ = {
       gotoScene: vcGotoScene, selectCourse: vcSelectCourse, togglePlay: vcTogglePlay,
       splitSay: vcSplitSay, buildChunks: vcBuildChunks, voiceMap: vcComputeVoiceMap,
       voiceLabel: vcVoiceLabel, voiceSummary: vcVoiceMapSummary, progressCount: vcProgressCount,
+      audioUrl: vcAudioUrl, courseMinutes: vcCourseMinutes,
       _debugEndScene: function () { vcSceneSpeechEnd(); }, _debugPause: vcPauseSpeech, _debugResume: vcResumeSpeech
     };
   } catch (e) {}

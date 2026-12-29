@@ -1,4 +1,4 @@
-/* QJ_CSS_BUILD=20261229-1200 */
+/* QJ_CSS_BUILD=20261229-1340 */
 /* =====================================================================
    棋间 · 手机端独立设计系统  (mobile.css)
    ---------------------------------------------------------------------
@@ -1871,3 +1871,6 @@ html.is-mobile .vc-role-txt em{color:var(--m-muted)}
 html.is-mobile .vc-role-txt small{color:var(--m-gold)}
 html.is-mobile .vc-side-tip{background:var(--m-bg-2);border-color:var(--m-line);color:var(--m-muted)}
 html.is-mobile .vc-side-tip b{color:var(--m-gold)}
+
+/* v337 voice course mobile */
+html.is-mobile .vc-course-list{max-height:none;overflow-y:visible;overflow-x:auto;padding-right:0}

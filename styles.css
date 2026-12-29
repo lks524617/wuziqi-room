@@ -1,4 +1,4 @@
-/* QJ_CSS_BUILD=20261229-1200 */
+/* QJ_CSS_BUILD=20261229-1340 */
 :root{
   /* --muted 原来 #8c8b84 在 --paper 上只有 3.11:1，小字达不到 WCAG AA 4.5:1；
      #6a6963 在 #f7f4ed / #f1eee7 / #fff 上分别是 5.01 / 4.75 / 5.51。 */
@@ -3386,3 +3386,9 @@ body.coach-open{overflow:hidden}
   .vc-stage{grid-template-columns:1fr}
   .vc-board-col{max-width:520px;margin:0 auto;width:100%}
 }
+
+/* v337 voice course polish */
+.vc-course-list{max-height:590px;overflow-y:auto;padding-right:4px;scrollbar-width:thin}
+.vc-course-list::-webkit-scrollbar{width:6px}
+.vc-course-list::-webkit-scrollbar-thumb{background:#d9b37c;border-radius:6px}
+.vc-course-list::-webkit-scrollbar-track{background:transparent}
