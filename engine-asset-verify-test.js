@@ -1,4 +1,4 @@
-/* 引擎资产校验加固回归测试（修复「WASM 文件校验失败」）
+﻿/* 引擎资产校验加固回归测试（修复「WASM 文件校验失败」）
  * 覆盖：
  *  1) 源码：坏缓存被 validate 拦截、SHA 空哈希不再放行、wasm 下载后双校验、同源兜底
  *  2) 行为：纯 JS SHA-256 与 Node crypto 一致；verifyAssetBuffer 对好/坏 wasm 判定正确；
@@ -123,19 +123,19 @@ ok(typeof sb2.__verify === 'function', '可提取 verifyAssetBuffer');
 
   // ---------- 3. 版本链一致性 ----------
   const qjBuild = (app.match(/const QJ_BUILD = '([^']+)'/) || [])[1];
-  ok(qjBuild === '20261229-1340', 'app.js QJ_BUILD 已升级');
-  ok(app.includes("window.QJ_APP_VERSION = '336'") || html.includes("window.QJ_APP_VERSION = '336'"), 'index.html QJ_APP_VERSION=336');
+  ok(qjBuild === '20261229-1438', 'app.js QJ_BUILD 已升级');
+  ok(app.includes("window.QJ_APP_VERSION = '337'") || html.includes("window.QJ_APP_VERSION = '337'"), 'index.html QJ_APP_VERSION=336');
   ok(new RegExp("wantBuild = \"QJ_BUILD = '" + qjBuild + "'\"").test(html), 'index.html wantBuild 与 app.js 一致');
   ok(html.includes("var BUILD = '" + qjBuild + "'"), 'index.html BUILD 与 app.js 一致');
-  ok(html.includes("localApp = './app.js?v=336'"), 'index.html localApp 指向 app.js?v=333');
+  ok(html.includes("localApp = './app.js?v=337'"), 'index.html localApp 指向 app.js?v=333');
   ok(ver.build === qjBuild, 'version.json build 与 app.js 一致');
-  ok(ver.resources['app.js'] === '336', 'version.json app.js=332');
+  ok(ver.resources['app.js'] === '337', 'version.json app.js=332');
   ok(ver.resources['insight-worker.js'] === '106', 'version.json insight-worker=106');
-  ok(ver.resources['app.js'] === '336' && html.includes("QJ_APP_VERSION = '336'"), 'index QJ_APP_VERSION 与 version.json app.js 一致');
-  ok(/SW_VERSION = 'wzq-cache-20261229-1340a'/.test(sw), 'sw.js SW_VERSION 已升级');
+  ok(ver.resources['app.js'] === '337' && html.includes("QJ_APP_VERSION = '337'"), 'index QJ_APP_VERSION 与 version.json app.js 一致');
+  ok(/SW_VERSION = 'wzq-cache-20261229-1438a'/.test(sw), 'sw.js SW_VERSION 已升级');
   ok(new RegExp('EXPECT_APP_TAG = "QJ_BUILD = \'' + qjBuild + '\'"').test(sw), 'SW EXPECT_APP_TAG 与新构建号一致');
   ok(new RegExp('EXPECT_HTML_TAG = "var BUILD = \'' + qjBuild + '\'"').test(sw), 'SW EXPECT_HTML_TAG 与新构建号一致');
-  ok(sw.includes("'./app.js?v=336'") && sw.includes("'./insight-worker.js?v=106'"), 'SW 预缓存指向 app v332 / worker v106');
+  ok(sw.includes("'./app.js?v=337'") && sw.includes("'./insight-worker.js?v=106'"), 'SW 预缓存指向 app v332 / worker v106');
   ok(/QJ_WORKER_VERSION = 106/.test(worker), 'worker QJ_WORKER_VERSION=106');
   ok((app.match(/insight-worker\.js\?v=106/g) || []).length >= 2, 'app.js 外部 worker URL 使用 ?v=106');
   const embM = app.match(/window\.__QJ_WORKER_SRC__\s*=\s*("(?:[^"\\]|\\.)*")/);
@@ -147,3 +147,4 @@ ok(typeof sb2.__verify === 'function', '可提取 verifyAssetBuffer');
   console.log('通过 ' + pass + ' 项，失败 ' + fail + ' 项');
   process.exit(fail ? 1 : 0);
 })().catch(function (e) { console.log('TEST ERROR:', e && e.stack || e); process.exit(1); });
+

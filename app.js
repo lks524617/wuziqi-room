@@ -15,7 +15,7 @@ window.__QJ_ENGINE_SRCS__ = {
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261229-1340';
+  const QJ_BUILD = '20261229-1438';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -3798,16 +3798,14 @@ window.__QJ_ENGINE_SRCS__ = {
     drawHero();
   }
 
-  /* ---------------- 我的（学习中心 / 有声课件 / 战绩） ---------------- */
+  /* ---------------- 我的（学习中心 / 战绩；有声课件已独立为顶层板块） ---------------- */
   var mineTab = 'learn';
   function mineSetTab(tab) {
-    if (['learn', 'course', 'records'].indexOf(tab) < 0) tab = 'learn';
-    if (mineTab === 'course' && tab !== 'course') { try { vcStopSpeech(); } catch (e) {} }
+    if (['learn', 'records'].indexOf(tab) < 0) tab = 'learn';
     mineTab = tab;
     $$('.mine-tab').forEach(b => { const on = b.getAttribute('data-mine-tab') === tab; b.classList.toggle('active', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
-    ['learn', 'course', 'records'].forEach(t => { const p = $('#mine-pane-' + t); if (p) p.classList.toggle('hidden', t !== tab); });
+    ['learn', 'records'].forEach(t => { const p = $('#mine-pane-' + t); if (p) p.classList.toggle('hidden', t !== tab); });
     if (tab === 'learn') { try { learnEnter(); } catch (e) {} }
-    else if (tab === 'course') { try { vcEnter(); } catch (e) {} }
     else { try { loadRecords(); } catch (e) {} }
   }
 
@@ -3855,7 +3853,7 @@ window.__QJ_ENGINE_SRCS__ = {
     // v19 审计修复：离开/切到拆棋分析页都要停洞察并转成可继续的暂停态，
     // 不能让 insightBusy 停留在 true（返回后假进行、进度不动、暂停键禁用）。
     // 拆棋分析复用同一 worker，二者不能同时下发搜索命令，统一在这里串行化。
-    if (parts[0] !== 'mine' && parts[0] !== 'learn' && parts[0] !== 'records' && parts[0] !== 'course') { try { vcStopSpeech(); } catch (e) {} }
+    if (parts[0] !== 'course') { try { vcStopSpeech(); } catch (e) {} }
     if (parts[0] !== 'insight') {
       if (typeof insightSuspendOnLeave === 'function') insightSuspendOnLeave();
       else if (insightWorker) { insightWorker.postMessage({ cmd: 'halt' }); insightToken++; }
@@ -3883,8 +3881,11 @@ window.__QJ_ENGINE_SRCS__ = {
     if (parts[0] === 'library') { showView('library'); initLibrary(); return; }
     if (parts[0] === 'puzzle') { showView('puzzle'); puzzleEnter(); return; }
     if (parts[0] === 'learn') { showView('mine'); mineSetTab('learn'); return; }
-    if (parts[0] === 'course') { showView('mine'); mineSetTab('course'); return; }
-    if (parts[0] === 'mine') { showView('mine'); mineSetTab(parts[1] === 'records' ? 'records' : parts[1] === 'course' ? 'course' : 'learn'); return; }
+    if (parts[0] === 'course') { showView('course'); vcEnter(); return; }
+    if (parts[0] === 'mine') {
+      if (parts[1] === 'course') { location.replace('#/course'); return; }
+      showView('mine'); mineSetTab(parts[1] === 'records' ? 'records' : 'learn'); return;
+    }
     if (parts[0] === 'insight') { showView('insight'); fillInsightRules(); fillInsightPerformance(); insightEnter(true); return; }
     if (parts[0] === 'analysis') {
       showView('analysis'); analysisEnter();
@@ -3917,7 +3918,7 @@ window.__QJ_ENGINE_SRCS__ = {
     showView('home'); renderHome(); anPrewarmHomeSoon();
   }
   function showView(name) {
-    ['home', 'rules', 'room', 'game', 'analysis', 'insight', 'puzzle', 'library', 'mine'].forEach(v => { const el = $('#view-' + v); if (el) el.classList.toggle('hidden', v !== name); });
+    ['home', 'rules', 'room', 'game', 'analysis', 'insight', 'puzzle', 'library', 'mine', 'course'].forEach(v => { const el = $('#view-' + v); if (el) el.classList.toggle('hidden', v !== name); });
     // 人机对弈面板只在 AI 模式显示；离开对局页停掉引擎后台搜索。
     const aiPanel = $('#ai-panel');
     if (aiPanel) aiPanel.classList.toggle('hidden', !(name === 'game' && mode === 'ai'));
@@ -15692,546 +15693,19 @@ window.__QJ_ENGINE_SRCS__ = {
    *  4) 语音中断不影响页面：自动翻页、暂停续播、逐句点播都带 token 防重入；离开页面立即停止朗读。
    * ============================================================ */
   var VC_ROLES = {
-    teacher: { key: 'teacher', name: '林老师', tag: '讲师', avatar: '师', voice: 'zh-CN-XiaoxiaoNeural', voiceLabel: '晓晓 · 自然女声', pitch: 1.02, speed: 1.0, prefs: ['Xiaoxiao', 'Xiaoyi', 'Huihui', 'Yaoyao', 'Ting-Ting', 'Mei-Jia', 'Sinji'] },
-    black: { key: 'black', name: '黑方·玄', tag: '黑棋', avatar: '黑', voice: 'zh-CN-YunjianNeural', voiceLabel: '云健 · 低沉男声', pitch: 0.72, speed: 1.02, prefs: ['Yunxi', 'Yunjian', 'Yunyang', 'Kangkang', 'Danny'] },
-    white: { key: 'white', name: '白方·霜', tag: '白棋', avatar: '白', voice: 'zh-CN-XiaoyiNeural', voiceLabel: '晓伊 · 清亮女声', pitch: 1.26, speed: 1.1, prefs: ['Xiaoyi', 'Yaoyao', 'Ting-Ting', 'Mei-Jia', 'Huihui', 'Xiaoxiao', 'Meijia'] },
-    narrator: { key: 'narrator', name: '旁白·棋间', tag: '旁白', avatar: '旁', voice: 'zh-CN-YunyangNeural', voiceLabel: '云扬 · 沉稳男声', pitch: 0.94, speed: 1.05, prefs: ['Yunyang', 'Kangkang', 'Xiaoxiao', 'Huihui'] }
+    teacher: { key: 'teacher', name: '林老师', tag: '老师', avatar: '师', voice: 'zh-CN-XiaoxiaoNeural', voiceLabel: '晓晓 · 自然女声', pitch: 1.02, speed: 1.0, prefs: ['Xiaoxiao', 'Xiaoyi', 'Huihui', 'Yaoyao'] },
+    narrator: { key: 'narrator', name: '旁白', tag: '旁白', avatar: '旁', voice: 'zh-CN-YunyangNeural', voiceLabel: '云扬 · 沉稳男声', pitch: 0.94, speed: 1.05, prefs: ['Yunyang', 'Yunjian', 'Kangkang'] }
   };
-  var VC_ROLE_ORDER = ['teacher', 'black', 'white', 'narrator'];
+  var VC_ROLE_ORDER = ['teacher', 'narrator'];
+  var VC_CATEGORIES = ['全部', '入门基础', '开局定式', '棋形布局', '攻防战术', '禁手专题', '实战复盘'];
   var VC_PROGRESS_KEY = 'qj_voice_course_progress_v1';
-  var VC_PREF_KEY = 'qj_voice_course_pref_v2';
-  var VC_DEFAULT_RATE = 1.25, VC_MIN_RATE = 1.0, VC_MAX_RATE = 2.0;
+  var VC_PREF_KEY = 'qj_voice_course_pref_v3';
+  var VC_DEFAULT_RATE = 1.25, VC_MIN_RATE = 1.0, VC_MAX_RATE = 2.5;
 
-  /* 课件数据：moves 为全局手顺（B 黑先 / W 白），until 表示本页摆到第几手；marks 标注要点，bad 标注禁手点，arrow 画指示箭头。 */
-  var VC_COURSES = [
-    {
-      id: 'opening', title: '开局三手：中心与活二', level: '入门', tag: '开局', minutes: 4,
-      desc: '从天元开局到直止、活二与斜线联系，建立开局第一性原理：先占中心，再保持两端开口。',
-      moves: [{ p: 'H8', s: 'B' }, { p: 'H9', s: 'W' }, { p: 'I8', s: 'B' }, { p: 'J8', s: 'W' }, { p: 'G7', s: 'B' }, { p: 'I9', s: 'W' }],
-      scenes: [
-        { title: '第一手：天元 H8', until: 1, marks: [{ p: 'H8', label: '天元', color: '#c0392b' }],
-          lines: [
-            { role: 'teacher', say: '欢迎来到棋间有声课件。第一课，我们从棋盘的中心开始。' },
-            { role: 'black', say: '黑棋第一手落在天元 H8。中心点向四面八方距离相等，发展空间最大。' },
-            { role: 'narrator', say: '记住第一句口诀：开局先占中心，不要一上来就贴着边线落子。' }
-          ], text: '黑1 天元 H8。中心点对四个方向的延伸距离相等，是开局最稳的第一手。' },
-        { title: '白棋贴防：H9', until: 2, marks: [{ p: 'H9', label: '直止', color: '#3a7fb5' }],
-          lines: [
-            { role: 'white', say: '白棋落在 H9，紧贴黑棋上方。这一步叫直止，先限制黑棋向上的空间。' },
-            { role: 'teacher', say: '白棋不急着抢中心，而是贴着黑棋下，让黑棋不能舒服地向两边展开。' }
-          ], text: '白2 H9 直止：贴着黑棋落子，压缩对方一侧空间；白棋自己也要保持与黑棋的距离感。' },
-        { title: '活二：I8 两端开口', until: 3, marks: [{ p: 'G8', label: '左端', color: '#2e8b57' }, { p: 'J8', label: '右端', color: '#2e8b57' }],
-          lines: [
-            { role: 'black', say: '黑棋下在 I8，和 H8 连成横向活二。' },
-            { role: 'teacher', say: '注意看两头：G8 和 J8 都还是空的。两端都能继续延伸，这才叫活二。' },
-            { role: 'narrator', say: '活二的价值，不在两子本身，而在它保留了左右两个方向的选择。' }
-          ], text: '黑3 I8 与 H8 形成横向活二，G8 / J8 两个端点都空；活二的关键是“两端开口”。' },
-        { title: '白棋只挡一端：J8', until: 4, marks: [{ p: 'G8', label: '仍可延伸', color: '#2e8b57' }],
-          lines: [
-            { role: 'white', say: '白棋落在 J8，挡住黑棋右边的延伸。' },
-            { role: 'teacher', say: '白棋只堵了一头，左边的 G8 仍然空着。这告诉我们：挡活二，要想清楚能不能同时兼顾两端。' }
-          ], text: '白4 J8 只封住右端；左端 G8 仍空，黑棋还保留继续发展的余地。' },
-        { title: '斜线联系：G7', until: 5, marks: [{ p: 'F6', label: '斜线一端', color: '#c99a2e' }, { p: 'I9', label: '斜线另一端', color: '#c99a2e' }],
-          lines: [
-            { role: 'black', say: '黑棋不急着冲三，改下 G7。' },
-            { role: 'teacher', say: 'G7 和 H8 又连成一条斜线，F6 和 I9 两端都空。横向被挡一头，就换一条线保持活力。' },
-            { role: 'narrator', say: '这就是第一课的总结：占中心、留活二、保两端，一条线受阻就换另一条线。' }
-          ], text: '黑5 G7 与 H8 形成斜线活二（F6 / I9 空）。不要把所有棋子押在一条线上，多线联系更灵活。' },
-        { title: '白棋堵斜线：I9', until: 6, marks: [{ p: 'I9', label: '白堵斜线', color: '#3a7fb5' }],
-          lines: [
-            { role: 'white', say: '白棋落在 I9，堵住斜线的一端。' },
-            { role: 'teacher', say: '现在黑棋还有横向活二和斜线的另一头。开局不是背一个固定点，而是每一步都让棋子保持联系、让对手顾不过来。' },
-            { role: 'narrator', say: '本课结束。下一课，我们看活三与冲四，学习怎样把威胁升级。' }
-          ], text: '白6 I9 堵住斜线一端。开局阶段先保持多条线的联系，再寻找做三、做四的机会。' }
-      ]
-    },
-    {
-      id: 'threat', title: '活三与冲四：威胁升级', level: '基础', tag: '棋形', minutes: 4,
-      desc: '分清活三、冲四、活四的差别：什么时候必须防，什么时候能一击制胜。',
-      moves: [{ p: 'H8', s: 'B' }, { p: 'H7', s: 'W' }, { p: 'I8', s: 'B' }, { p: 'A1', s: 'W' }, { p: 'J8', s: 'B' }, { p: 'K8', s: 'W' }, { p: 'G8', s: 'B' }, { p: 'F8', s: 'W' }],
-      scenes: [
-        { title: '摆出三连：H8-I8-J8', until: 5, marks: [{ p: 'G8', label: '活三左端', color: '#2e8b57' }, { p: 'K8', label: '活三右端', color: '#2e8b57' }],
-          lines: [
-            { role: 'teacher', say: '请看棋盘。黑棋在横线八路上，已经连成 H8、I8、J8 三颗子。' },
-            { role: 'black', say: '三子连成一线，左右两头的 G8 和 K8 都是空的。' },
-            { role: 'teacher', say: '这种两头都能走成活四的三，叫活三。它是进攻的起点，但不是立刻获胜。' }
-          ], text: '黑棋 H8-I8-J8 横向三连，G8 / K8 两头空，形成活三。注意：白棋 H7 在相邻行，不挡横线。' },
-        { title: '白棋挡一端：K8', until: 6, marks: [{ p: 'K8', label: '白挡右端', color: '#3a7fb5' }, { p: 'G8', label: '只剩左端', color: '#c0392b' }],
-          lines: [
-            { role: 'white', say: '白棋落在 K8，挡住活三的右端。' },
-            { role: 'teacher', say: '现在三连只剩左端 G8 可以延伸。黑棋如果走 G8，会变成什么样的形状？我们下一页看。' }
-          ], text: '白棋 K8 挡住右端，黑棋的三连变成单端可延伸；左端 G8 仍然存在威胁。' },
-        { title: '黑冲四：G8', until: 7, marks: [{ p: 'F8', label: '唯一成五点', color: '#c0392b' }],
-          lines: [
-            { role: 'black', say: '黑棋走 G8，形成 G8 到 J8 的四颗黑子。' },
-            { role: 'teacher', say: '这叫冲四。因为右边 K8 已经被白棋占住，黑棋只有一个成五点 F8。' },
-            { role: 'narrator', say: '冲四和活四的区别就在成五点的数量：一个成五点，对手只有一种挡法；两个成五点，就已经挡不住了。' }
-          ], text: '黑7 G8 形成四连，但右端 K8 被白占，只剩 F8 一个成五点，属于冲四，白棋必须立即应手。' },
-        { title: '白棋唯一防：F8', until: 8, marks: [{ p: 'F8', label: '白封堵', color: '#3a7fb5' }],
-          lines: [
-            { role: 'white', say: '白棋只能下在 F8，堵住唯一的成五点。' },
-            { role: 'teacher', say: '如果白棋不挡，黑棋下一手落在 F8 就直接成五获胜。所以冲四是强制手，对手没有选择。' }
-          ], text: '白8 F8 封堵唯一成五点。面对冲四必须应手；如果白棋自己有反四或成五，也可以抢先把棋走完。' },
-        { title: '活四与冲四的区别', until: 8, marks: [{ p: 'F8', label: '封堵点', color: '#3a7fb5' }, { p: 'G8', label: '四连', color: '#c0392b' }],
-          lines: [
-            { role: 'teacher', say: '我们回头比较一下：如果 K8 没有被白棋占住，黑棋走 G8 之后，F8 和 K8 两个点都能成五。' },
-            { role: 'narrator', say: '两个成五点就是活四，白棋一次只能挡一个，黑棋下一手必胜。' },
-            { role: 'black', say: '所以能做成活三时，要留意对手能不能反先；能直接做活四，就不要给对手喘息机会。' }
-          ], text: '口诀：活三两头空，冲四一头封；活四两个成五点，对手只能挡一边。进攻前先算清对手有没有反四。' }
-      ]
-    },
-    {
-      id: 'vcf', title: 'VCF：连续冲四杀到成五', level: '进阶', tag: 'VCF', minutes: 5,
-      desc: '用三条线的交叉点把连续冲四串起来：每次冲四都逼对手唯一应手，最后活四收尾。',
-      moves: [{ p: 'H8', s: 'B' }, { p: 'H7', s: 'W' }, { p: 'H9', s: 'B' }, { p: 'A1', s: 'W' }, { p: 'H10', s: 'B' }, { p: 'A2', s: 'W' }, { p: 'F10', s: 'B' }, { p: 'A3', s: 'W' }, { p: 'G10', s: 'B' }, { p: 'J10', s: 'W' }, { p: 'G9', s: 'B' }, { p: 'A4', s: 'W' }, { p: 'F8', s: 'B' }, { p: 'A5', s: 'W' }, { p: 'H11', s: 'B' }, { p: 'H12', s: 'W' }, { p: 'I10', s: 'B' }, { p: 'E10', s: 'W' }, { p: 'I11', s: 'B' }],
-      scenes: [
-        { title: '寻找交叉点：H10', until: 14, marks: [{ p: 'H10', label: '交叉点', color: '#c0392b' }, { p: 'H12', label: '竖线成五点', color: '#c99a2e' }, { p: 'E10', label: '横线成五点', color: '#c99a2e' }],
-          lines: [
-            { role: 'teacher', say: '这一课看黑棋怎样用连续冲四取胜。先看棋盘：黑棋有三条线值得注意。' },
-            { role: 'black', say: '竖线 H 上我有 H8 到 H10；横线十路上有 F10、G10、H10；斜线 F8、G9、H10 也连起来了。' },
-            { role: 'narrator', say: '三条线都经过 H10 附近。VCF 的核心，就是让每一次冲四都逼白棋挡，最后用交叉点转线。' }
-          ], text: '当前轮到黑走。黑棋在 H 线、10 路横线和 F8-G9-H10 斜线形成交叉网络，白棋暂时没有直接威胁。' },
-        { title: '第一步冲四：H11', until: 15, marks: [{ p: 'H12', label: '唯一防点', color: '#c0392b' }],
-          lines: [
-            { role: 'black', say: '黑棋先走 H11，竖线 H8 到 H11 连成四颗。' },
-            { role: 'teacher', say: '下方 H7 是白子，上方只剩 H12 一个成五点，所以这是冲四，白棋必须挡 H12。' }
-          ], text: '黑15 H11 冲四：H 线下端被白 H7 封住，唯一成五点是 H12，白棋被迫应手。' },
-        { title: '白棋被迫：H12', until: 16, marks: [{ p: 'H12', label: '白挡', color: '#3a7fb5' }],
-          lines: [
-            { role: 'white', say: '白棋只能下 H12，挡住竖线。' },
-            { role: 'teacher', say: '白棋这一手是被迫的。现在轮到黑棋，竖线已经被完全封死，黑棋必须换线。' }
-          ], text: '白16 H12 唯一防点。竖线被封死后，黑棋立刻转向横线十路。' },
-        { title: '转线冲四：I10', until: 17, marks: [{ p: 'E10', label: '唯一防点', color: '#c0392b' }, { p: 'J10', label: '白已占', color: '#3a7fb5' }],
-          lines: [
-            { role: 'black', say: '黑棋走 I10，横线 F10、G10、H10、I10 连成四颗。' },
-            { role: 'teacher', say: '右边 J10 已经有白子，所以白棋只能挡左边的 E10。' },
-            { role: 'narrator', say: '注意：H10 这个交叉点，在两条线里都发挥了作用。连续冲四就是不停利用对手必须应手这一点。' }
-          ], text: '黑17 I10 横线冲四：J10 被白占，唯一成五点是 E10，白棋再次被迫应手。' },
-        { title: '白棋再挡：E10', until: 18, marks: [{ p: 'E10', label: '白挡', color: '#3a7fb5' }],
-          lines: [
-            { role: 'white', say: '白棋下 E10，堵住横线。' },
-            { role: 'teacher', say: '横线也被封住了，但别急，黑棋还有第三条线：斜线。' }
-          ], text: '白18 E10 封堵横线。白棋连续两手都被迫跟着黑棋走，节奏完全在黑棋手里。' },
-        { title: '斜线活四：I11 收网', until: 19, marks: [{ p: 'E7', label: '成五点', color: '#c0392b' }, { p: 'J12', label: '成五点', color: '#c0392b' }],
-          lines: [
-            { role: 'black', say: '黑棋走 I11，斜线 F8、G9、H10、I11 连成四颗。' },
-            { role: 'teacher', say: '这条斜线两头 E7 和 J12 都是空的，是活四。白棋一手只能挡一个点，下一手黑棋必定成五。' },
-            { role: 'narrator', say: '这就是一次完整的三步连续冲四。复盘时先找能连续逼应的冲四点，再找最后的活四收尾。' }
-          ], text: '黑19 I11 形成活四，E7 / J12 两个成五点。白棋无法同时封堵，黑棋下一手成五获胜。' }
-      ]
-    },
-    {
-      id: 'fortythree', title: '四三杀：一子两用的交叉点', level: '进阶', tag: '做杀', minutes: 4,
-      desc: '学习四三杀：同一个落点同时形成冲四与活三，让对手防住四却挡不住三。',
-      moves: [{ p: 'H7', s: 'B' }, { p: 'H6', s: 'W' }, { p: 'H8', s: 'B' }, { p: 'A1', s: 'W' }, { p: 'H9', s: 'B' }, { p: 'A2', s: 'W' }, { p: 'G10', s: 'B' }, { p: 'A3', s: 'W' }, { p: 'I10', s: 'B' }, { p: 'A4', s: 'W' }, { p: 'H10', s: 'B' }, { p: 'H11', s: 'W' }, { p: 'F10', s: 'B' }],
-      scenes: [
-        { title: '摆好两条线：等待 H10', until: 10, marks: [{ p: 'H10', label: '关键点', color: '#c0392b' }, { p: 'H11', label: '竖线成五点', color: '#c99a2e' }, { p: 'F10', label: '横线延伸点', color: '#2e8b57' }, { p: 'J10', label: '横线延伸点', color: '#2e8b57' }],
-          lines: [
-            { role: 'teacher', say: '四三杀，是用一颗子同时制造两种威胁：一个冲四，一个活三。' },
-            { role: 'black', say: '我已经在竖线 H 摆了 H7、H8、H9，横线十路摆了 G10 和 I10，中间 H10 正好是交叉点。' },
-            { role: 'narrator', say: '注意白棋 H6 占住了竖线下端，所以竖线只能向上做四；横线两边 F10、J10 都还空着。' }
-          ], text: '黑棋 H7-H8-H9 竖三（下端 H6 被白占），横线 G10、I10 隔位相望；H10 是两条线的交叉点。' },
-        { title: '一子两用：H10', until: 11, marks: [{ p: 'H11', label: '冲四点', color: '#c0392b' }, { p: 'F10', label: '活三左端', color: '#2e8b57' }, { p: 'J10', label: '活三右端', color: '#2e8b57' }],
-          lines: [
-            { role: 'black', say: '黑棋落下 H10。' },
-            { role: 'teacher', say: '看，竖线 H7 到 H10 变成四颗，H11 是唯一成五点，这是冲四。同时横线 G10、H10、I10 变成活三，F10 和 J10 两头都空。' },
-            { role: 'narrator', say: '一子同时形成冲四和活三，就是四三杀。白棋现在最急的是堵冲四，但堵完四，活三还在。' }
-          ], text: '黑11 H10：竖线冲四（唯一防点 H11）+ 横线活三（F10 / J10 两端开口），一子两用。' },
-        { title: '白棋只能先挡四：H11', until: 12, marks: [{ p: 'H11', label: '白挡四', color: '#3a7fb5' }, { p: 'F10', label: '黑下一手', color: '#2e8b57' }],
-          lines: [
-            { role: 'white', say: '白棋必须下 H11，先挡住竖线的冲四。' },
-            { role: 'teacher', say: '如果白棋不挡 H11，黑棋下一手直接成五。所以白棋没有余地，只能先应四。' }
-          ], text: '白12 H11 封堵竖线冲四。白棋挡住了四，但横线活三仍然完整。' },
-        { title: '活三变活四：F10', until: 13, marks: [{ p: 'E10', label: '成五点', color: '#c0392b' }, { p: 'J10', label: '成五点', color: '#c0392b' }],
-          lines: [
-            { role: 'black', say: '黑棋走 F10，横线 F10、G10、H10、I10 连成四颗。' },
-            { role: 'teacher', say: 'E10 和 J10 两头都空，这是活四。白棋一手只能挡一边，黑棋下一手就能成五。' },
-            { role: 'narrator', say: '四三杀的口诀：先做冲四逼对手应手，再用活三升级成活四。找交叉点，永远比单纯的冲四更有杀伤力。' }
-          ], text: '黑13 F10 将活三升级为活四，E10 / J10 两个成五点，白棋无法兼顾，黑棋下一手成五。' }
-      ]
-    },
-    {
-      id: 'forbidden', title: '禁手与反利用：三三为什么不能下', level: '进阶', tag: '规则', minutes: 4,
-      desc: '在连珠有禁手规则下认识三三禁手，并学会白棋如何利用禁手点反制黑棋。',
-      moves: [{ p: 'F8', s: 'B' }, { p: 'A1', s: 'W' }, { p: 'G8', s: 'B' }, { p: 'A2', s: 'W' }, { p: 'H6', s: 'B' }, { p: 'A3', s: 'W' }, { p: 'H7', s: 'B' }, { p: 'A4', s: 'W' }, { p: 'E8', s: 'B' }, { p: 'H8', s: 'W' }],
-      scenes: [
-        { title: '危险点：H8', until: 8, bad: ['H8'], marks: [{ p: 'H8', label: '三三禁手', color: '#c0392b' }, { p: 'E8', label: '横线活三端', color: '#c99a2e' }, { p: 'I8', label: '横线活三端', color: '#c99a2e' }, { p: 'H5', label: '竖线活三端', color: '#c99a2e' }, { p: 'H9', label: '竖线活三端', color: '#c99a2e' }],
-          lines: [
-            { role: 'teacher', say: '最后一课讲禁手。连珠有禁手规则下，黑棋不能下某些会同时形成多个活三或四的点。' },
-            { role: 'black', say: '我在横线有 F8、G8，在竖线有 H6、H7。如果下 H8，会怎么样？' },
-            { role: 'teacher', say: 'H8 会让横线和竖线同时变成活三，这就是三三禁手。黑棋下在这里会被直接判负。' }
-          ], text: '黑棋 F8-G8 与 H6-H7 在 H8 形成交叉。黑若下 H8，同时形成横向活三与竖向活三，属于三三禁手（有禁手规则）。' },
-        { title: '黑棋改走：E8', until: 9, marks: [{ p: 'E8', label: '合法的活三', color: '#2e8b57' }, { p: 'D8', label: '左端', color: '#2e8b57' }, { p: 'H8', label: '右端', color: '#2e8b57' }],
-          lines: [
-            { role: 'black', say: '那我改下 E8。' },
-            { role: 'teacher', say: 'E8 和 F8、G8 连成三子，D8、H8 两头都空，只形成一条线的活三，没有第二个活三。' },
-            { role: 'narrator', say: '所以这一步合法。黑棋要时刻注意：落子前数一数，这一步到底制造了几个活三、几个四。' }
-          ], text: '黑9 E8 只形成横向活三（D8 / H8 开口），竖向仍是两子，不构成禁手。' },
-        { title: '白棋反占禁手点：H8', until: 10, marks: [{ p: 'H8', label: '白可占', color: '#3a7fb5' }],
-          lines: [
-            { role: 'white', say: '白棋下 H8，占据这个交叉点。' },
-            { role: 'teacher', say: '禁手只限制黑棋，白棋可以下在黑棋的禁手点上。白棋占住 H8，既堵住横向活三，也堵住竖向的两子。' },
-            { role: 'narrator', say: '这就是禁手战术的另一面：白棋可以故意制造一个黑棋的非下不可的禁手点，逼黑棋犯规。' }
-          ], text: '白10 H8：禁手点只对黑棋生效，白棋可以落在 H8，同时封住黑棋横向活三的右端与竖向发展。' },
-        { title: '规则提醒', until: 10, marks: [{ p: 'H8', label: '三三禁手', color: '#3a7fb5' }],
-          lines: [
-            { role: 'teacher', say: '最后记住：三三、四四和长连，是黑棋在有禁手规则下的三类禁手。' },
-            { role: 'black', say: '进攻前先看落点会不会同时形成两个活三或两个四，能避开就避开，能利用就让对手填进去。' },
-            { role: 'narrator', say: '本课结束。你可以在棋谱库和拆棋分析里切换有禁手规则，继续实战练习。' }
-          ], text: '连珠有禁手：黑棋禁三三、四四、长连；白棋没有禁手，可以占黑棋禁手点。无禁手规则下以上限制不生效。' }
-      ]
-    }
-  ];
-  // v337：扩充课程库到 15 课（新增防守、棋形、反四、双活三、禁手进阶、开局原则、算杀顺序、复盘五问等）
-  VC_COURSES = VC_COURSES.concat([
-  {
-    id: 'straight_diag', title: '直止与斜止：白棋防守的方向', level: '入门', tag: '开局', minutes: 2,
-    desc: '白棋第二手贴着黑棋下，为什么分直止和斜止？看懂两种贴防的区别，以及黑棋怎样换方向展开。',
-    moves: [{ p: 'H8', s: 'B' }, { p: 'H9', s: 'W' }, { p: 'I8', s: 'B' }, { p: 'I9', s: 'W' }, { p: 'G8', s: 'B' }, { p: 'J8', s: 'W' }, { p: 'F8', s: 'B' }],
-    scenes: [
-      { title: '直止：白2贴在同一条线', until: 2, marks: [{ p: 'H9', label: '直止', color: '#3a7fb5' }, { p: 'H8', label: '黑1', color: '#c0392b' }],
-        lines: [
-          { role: 'teacher', say: '白棋第二手贴在黑棋同一条直线上，这叫直止。' },
-          { role: 'white', say: '我下 H9，先压住黑棋向上的空间。' },
-          { role: 'narrator', say: '直止距离最近，先封一个方向，但黑棋还可以向左右展开。' }
-        ], text: '黑1 H8，白2 H9 直止：白棋紧贴黑棋上方，限制黑棋沿竖线继续延伸。' },
-      { title: '黑3横向展开：I8', until: 3, marks: [{ p: 'G8', label: '左端', color: '#2e8b57' }, { p: 'J8', label: '右端', color: '#2e8b57' }],
-        lines: [
-          { role: 'black', say: '竖线被贴住，我就走 I8，和 H8 连成横向活二。' },
-          { role: 'teacher', say: '看 G8 和 J8 两个端点都是空的，黑棋换一条线继续保持发展。' }
-        ], text: '黑3 I8 与 H8 形成横向活二，G8 / J8 两端都空；直止只封竖线，黑棋立刻转向横线。' },
-      { title: '斜止：白4落在 I9', until: 4, marks: [{ p: 'I9', label: '斜止', color: '#3a7fb5' }, { p: 'I8', label: '同时压住 I8', color: '#c99a2e' }],
-        lines: [
-          { role: 'white', say: '这次我下 I9，斜着贴住 H8，同时压在 I8 上方。' },
-          { role: 'teacher', say: '和 H8 成对角线的贴防叫斜止。它既碰斜线，又能限制 I8 向上发展。' }
-        ], text: '白4 I9 斜止：与黑1 H8 斜向相邻，同时贴住黑3 I8 的上方，兼顾斜线与竖线。' },
-      { title: '黑5做出活三：G8', until: 5, marks: [{ p: 'F8', label: '活三左端', color: '#2e8b57' }, { p: 'J8', label: '活三右端', color: '#2e8b57' }],
-        lines: [
-          { role: 'black', say: '我下 G8，G8、H8、I8 连成三颗，F8 和 J8 两头都空。' },
-          { role: 'teacher', say: '这是一个标准的连活三。白棋必须马上处理其中一头，不然黑棋走任一端都成活四。' }
-        ], text: '黑5 G8：G8-H8-I8 横向三连，F8 / J8 两端开口，形成连活三。' },
-      { title: '白6挡右端：J8', until: 6, marks: [{ p: 'J8', label: '白挡右端', color: '#3a7fb5' }, { p: 'F8', label: '只剩左端', color: '#c0392b' }],
-        lines: [
-          { role: 'white', say: '我挡 J8，封住右边。' },
-          { role: 'teacher', say: '白棋挡了一头，黑棋的三连只剩左端 F8，变成了眠三。' }
-        ], text: '白6 J8 封住活三右端，黑棋横向三连只剩 F8 一个延伸方向。' },
-      { title: '黑7冲四：F8', until: 7, marks: [{ p: 'F8', label: '冲四', color: '#c0392b' }, { p: 'E8', label: '唯一成五点', color: '#c99a2e' }],
-        lines: [
-          { role: 'black', say: '我走 F8，F8 到 I8 连成四颗，右边 J8 已被白棋占住。' },
-          { role: 'teacher', say: '只剩左边 E8 一个成五点，这叫冲四，白棋必须立刻挡 E8。' },
-          { role: 'narrator', say: '记住：直止封直线，斜止贴对角；黑棋要随时换线，白棋要看清方向。' }
-        ], text: '黑7 F8 冲四：F8-G8-H8-I8 四连，右端 J8 被白占，唯一成五点是 E8，白棋必须应手。' }
-    ]
-  },
-  {
-    id: 'open_two', title: '活二与眠二：子力价值', level: '入门', tag: '棋形', minutes: 2,
-    desc: '同样是两颗子，活二有两个发展方向，眠二只剩一个。学会判断该保哪条线、该挡哪一头。',
-    moves: [{ p: 'H8', s: 'B' }, { p: 'H9', s: 'W' }, { p: 'I8', s: 'B' }, { p: 'J8', s: 'W' }, { p: 'G7', s: 'B' }, { p: 'I9', s: 'W' }],
-    scenes: [
-      { title: '中心开局：H8 与 H9', until: 2, marks: [{ p: 'H8', label: '天元', color: '#c0392b' }, { p: 'H9', label: '白直止', color: '#3a7fb5' }],
-        lines: [
-          { role: 'black', say: '黑棋第一手天元 H8，白棋贴防 H9。' },
-          { role: 'teacher', say: '接下来黑棋要给自己制造有弹性的二连，也就是活二。' }
-        ], text: '黑1 H8 天元，白2 H9 贴防；黑棋需要向横向寻找更有弹性的连接。' },
-      { title: '横向活二：H8-I8', until: 3, marks: [{ p: 'G8', label: '左端空', color: '#2e8b57' }, { p: 'J8', label: '右端空', color: '#2e8b57' }],
-        lines: [
-          { role: 'black', say: '我下 I8，和 H8 连成两颗。左右 G8、J8 都是空的。' },
-          { role: 'teacher', say: '这种两头都能继续延伸的二，叫活二。它下一手在任一端都能变成活三。' }
-        ], text: '黑3 I8：H8-I8 横向二连，G8 / J8 两个端点都空，形成活二。' },
-      { title: '白4挡右端：J8', until: 4, marks: [{ p: 'J8', label: '白挡右端', color: '#3a7fb5' }, { p: 'G8', label: '只剩左端', color: '#c99a2e' }],
-        lines: [
-          { role: 'white', say: '我下 J8，挡住右边。' },
-          { role: 'teacher', say: '右端被占以后，G8 成了唯一延伸方向。这颗活二被压成了眠二。' }
-        ], text: '白4 J8 封住右端；黑棋横向二连只剩 G8 一端可走，活二变成眠二。' },
-      { title: '换斜线：G7 再成活二', until: 5, marks: [{ p: 'F6', label: '斜线左端空', color: '#2e8b57' }, { p: 'I9', label: '斜线右端空', color: '#2e8b57' }],
-        lines: [
-          { role: 'black', say: '横线被压住，我改下 G7，和 H8 连成斜线。' },
-          { role: 'teacher', say: 'G7 和 H8 这条斜线，两头的 F6 和 I9 都空，又是一个活二。' },
-          { role: 'narrator', say: '活二的价值不在两颗子，而在它保留了两个方向的选择。' }
-        ], text: '黑5 G7 与 H8 形成斜线活二，F6 / I9 两端都空；横线受阻就转到斜线保持弹性。' },
-      { title: '白6再挡一头：I9', until: 6, marks: [{ p: 'I9', label: '白挡斜线', color: '#3a7fb5' }, { p: 'F6', label: '眠二唯一延伸', color: '#c99a2e' }],
-        lines: [
-          { role: 'white', say: '我继续挡 I9，把斜线也压成单端。' },
-          { role: 'teacher', say: '现在黑棋两条线都只剩一个方向。判断棋形时，先数端点：两个空是活二，一个空是眠二。' },
-          { role: 'narrator', say: '下一课我们看，三颗子连在一起时，直三和跳三又有什么不同。' }
-        ], text: '白6 I9 封住斜线右端，斜线二连只剩 F6 一个方向。口诀：活二两头空，眠二一头封。' }
-    ]
-  },
-  {
-    id: 'broken_three', title: '连活三与跳活三：两种三连', level: '基础', tag: '棋形', minutes: 2,
-    desc: '三颗子不一定连在一起才有威胁。分清连活三和跳活三，知道对手为什么必须马上处理。',
-    moves: [{ p: 'H8', s: 'B' }, { p: 'H9', s: 'W' }, { p: 'I8', s: 'B' }, { p: 'H7', s: 'W' }, { p: 'J8', s: 'B' }, { p: 'K8', s: 'W' }, { p: 'G6', s: 'B' }, { p: 'J10', s: 'W' }, { p: 'H6', s: 'B' }, { p: 'K9', s: 'W' }, { p: 'J6', s: 'B' }, { p: 'I6', s: 'W' }],
-    scenes: [
-      { title: '先摆横向活二：H8-I8', until: 3, marks: [{ p: 'G8', label: '左端空', color: '#2e8b57' }, { p: 'J8', label: '右端空', color: '#2e8b57' }],
-        lines: [
-          { role: 'black', say: '黑棋 H8、I8 横向连成两颗，G8 和 J8 都空着。' },
-          { role: 'teacher', say: '这是活二。接下来黑棋想在 J8 落子，把它升级成三连。' }
-        ], text: '黑1 H8、白2 H9、黑3 I8：黑棋形成横向活二，G8 / J8 两端开口（白4 H7 在下方相邻行）。' },
-      { title: '连活三：G8-H8-I8', until: 5, marks: [{ p: 'G8', label: '活三左端', color: '#2e8b57' }, { p: 'K8', label: '活三右端', color: '#2e8b57' }, { p: 'H8', label: '三连', color: '#c0392b' }],
-        lines: [
-          { role: 'black', say: '我走 J8，H8、I8、J8 三颗连成一条直线。' },
-          { role: 'teacher', say: '左端 G8、右端 K8 都空，这是连活三。白棋如果脱先，黑棋走任一端就成活四。' }
-        ], text: '黑5 J8：H8-I8-J8 横向三连，G8 / K8 两端开口，形成连活三，白棋必须立即应对。' },
-      { title: '白6挡右端：K8', until: 6, marks: [{ p: 'K8', label: '白挡右端', color: '#3a7fb5' }, { p: 'G8', label: '单端', color: '#c99a2e' }],
-        lines: [
-          { role: 'white', say: '我走 K8，把右端封住。' },
-          { role: 'teacher', say: '右端被堵，黑棋的三连只剩左端 G8 一个方向，威胁就降了一档。' }
-        ], text: '白6 K8 挡住右端，黑棋横向三连只剩 G8 一个延伸点。' },
-      { title: '换个形状：跳活三 G6-H6-J6', until: 11, marks: [{ p: 'I6', label: '中间跳点', color: '#c0392b' }, { p: 'F6', label: '外端空', color: '#2e8b57' }, { p: 'K6', label: '外端空', color: '#2e8b57' }],
-        lines: [
-          { role: 'black', say: '我在第六路下 G6、H6、J6，中间隔着 I6。' },
-          { role: 'teacher', say: '三颗子中间空一格，叫跳三。补上中间 I6 就成四连，而且 F6、K6 两头空，会变活四。' },
-          { role: 'narrator', say: '跳活三的威胁点常常在中间那个跳点，对手必须先堵 I6，或者提前封外端。' }
-        ], text: '黑7 G6、黑9 H6、黑11 J6：G6-H6-_-J6 是跳活三，跳点 I6 补上就成活四（F6 / K6 开口）。' },
-      { title: '白12堵跳点：I6', until: 12, marks: [{ p: 'I6', label: '白堵跳点', color: '#3a7fb5' }, { p: 'K8', label: '前一手挡连三', color: '#c99a2e' }],
-        lines: [
-          { role: 'white', say: '我下 I6，把中间的跳点堵住。' },
-          { role: 'teacher', say: '连活三看两头，跳活三看中间跳点。判断对手的三连，先看它是连着的，还是中间有跳点。' },
-          { role: 'narrator', say: '本课口诀：连三看两头，跳三看中间；两头空是活三，一头封是眠三。' }
-        ], text: '白12 I6 堵住跳点。连活三两头空、跳活三点在中间；无论哪种活三，都不能脱先。' }
-    ]
-  },
-  {
-    id: 'counter_four', title: '反四与先手交换：防守也能抢节奏', level: '进阶', tag: '防守', minutes: 2,
-    desc: '对手做活三时，不一定要马上跟着挡。如果你有一手冲四可以逼对手应手，就能反过来抢回先手。',
-    moves: [{ p: 'H8', s: 'B' }, { p: 'D5', s: 'W' }, { p: 'H9', s: 'B' }, { p: 'E5', s: 'W' }, { p: 'C5', s: 'B' }, { p: 'F5', s: 'W' }, { p: 'H10', s: 'B' }, { p: 'G5', s: 'W' }, { p: 'H5', s: 'B' }, { p: 'H7', s: 'W' }],
-    scenes: [
-      { title: '白棋先埋下冲四：D5-E5-F5', until: 6, marks: [{ p: 'G5', label: '白棋冲四点', color: '#2e8b57' }, { p: 'C5', label: '白线左端被黑占', color: '#3a7fb5' }],
-        lines: [
-          { role: 'white', say: '我在 D5、E5、F5 连成三颗，左端 C5 被黑棋占住，右端 G5 还空。' },
-          { role: 'teacher', say: '白棋这颗三连虽然只有一头，但随时可以走 G5 变成冲四，这就是反四的本钱。' }
-        ], text: '白2 D5、4 E5、6 F5 三连，左端 C5 被黑5占住，右端 G5 空；白棋埋下冲四伏笔。' },
-      { title: '黑7做活三：H8-H9-H10', until: 7, marks: [{ p: 'H7', label: '活三下端', color: '#c0392b' }, { p: 'H11', label: '活三上端', color: '#c0392b' }],
-        lines: [
-          { role: 'black', say: '我下 H10，H8、H9、H10 连成活三，H7 和 H11 两头都空。' },
-          { role: 'teacher', say: '黑棋活三出现，按直觉白棋应该马上挡 H7 或 H11。但白棋有更好的应法。' }
-        ], text: '黑7 H10：H8-H9-H10 竖向三连，H7 / H11 两端开口，黑棋形成活三。' },
-      { title: '白8反四：G5', until: 8, marks: [{ p: 'G5', label: '反四', color: '#2e8b57' }, { p: 'H5', label: '白唯一成五点', color: '#c0392b' }],
-        lines: [
-          { role: 'white', say: '我不挡 H7，先走 G5，D5 到 G5 冲四，H5 是唯一成五点。' },
-          { role: 'teacher', say: '白棋这手叫反四。黑棋如果不管，白棋下一手 H5 直接成五，所以黑棋必须先挡 H5。' }
-        ], text: '白8 G5 反四：D5-E5-F5-G5 四连，左端 C5 被黑占，H5 是唯一成五点，逼黑棋立即应手。' },
-      { title: '黑9被迫挡：H5', until: 9, marks: [{ p: 'H5', label: '黑被迫挡五', color: '#3a7fb5' }],
-        lines: [
-          { role: 'black', say: '我只能下 H5，堵住白棋的成五点。' },
-          { role: 'teacher', say: '现在轮到白棋了。黑棋原本的活三还摆在那里，但白棋已经抢到先手。' }
-        ], text: '黑9 H5 被迫封堵白棋成五点；白棋用冲四争取到一先，接下来可以回头处理黑棋的活三。' },
-      { title: '白10回头补防：H7', until: 10, marks: [{ p: 'H7', label: '白补防', color: '#3a7fb5' }, { p: 'G5', label: '白多赚一颗', color: '#2e8b57' }],
-        lines: [
-          { role: 'white', say: '现在我再下 H7，挡住黑棋的活三下端。' },
-          { role: 'teacher', say: '白棋先反四、再补防，比直接挡 H7 多赚了一颗 G5。记住：反四必须真的能成五，对手才会被迫跟着走。' },
-          { role: 'narrator', say: '总结：面对活三先看自己有没有冲四，能让对手先应手，就能把防守变成先手。' }
-        ], text: '白10 H7 补防黑棋活三。反四节奏：白8 G5 冲四→黑9 H5 挡→白10 H7 防，白棋多抢到 G5 一子。' }
-    ]
-  },
-  {
-    id: 'double_three', title: '双活三：一子两线，对手顾不过来', level: '进阶', tag: '做杀', minutes: 2,
-    desc: '同一手同时形成两条活三，对手一手只能挡一条线。按无禁手规则演示；有禁手规则下黑棋要避开三三禁手。',
-    moves: [{ p: 'H8', s: 'B' }, { p: 'A1', s: 'W' }, { p: 'H7', s: 'B' }, { p: 'N1', s: 'W' }, { p: 'G9', s: 'B' }, { p: 'A15', s: 'W' }, { p: 'I9', s: 'B' }, { p: 'N15', s: 'W' }, { p: 'H9', s: 'B' }, { p: 'H10', s: 'W' }, { p: 'F9', s: 'B' }, { p: 'J9', s: 'W' }, { p: 'E9', s: 'B' }],
-    scenes: [
-      { title: '两条线都等着 H9', until: 7, marks: [{ p: 'H9', label: '交叉点', color: '#c0392b' }, { p: 'H6', label: '竖线一端', color: '#c99a2e' }, { p: 'H10', label: '竖线另一端', color: '#c99a2e' }, { p: 'F9', label: '横线一端', color: '#c99a2e' }, { p: 'J9', label: '横线另一端', color: '#c99a2e' }],
-        lines: [
-          { role: 'teacher', say: '请把目光放到 H9。黑棋的竖线和横线，都在等这一个交叉点。' },
-          { role: 'black', say: '竖线我有 H7、H8；横线我有 G9、I9。中间就差 H9。' },
-          { role: 'narrator', say: '白棋前几手都在边角脱先，我们直接看黑棋的形状。' }
-        ], text: '黑1 H8、3 H7 是竖向两子；黑5 G9、7 I9 是横向隔位两子。H9 是两条线的共同交叉点（白棋在四角脱先）。' },
-      { title: '关键一手：黑9 H9', until: 9, marks: [{ p: 'H9', label: '双活三点', color: '#c0392b' }, { p: 'H6', label: '竖线活三端', color: '#2e8b57' }, { p: 'H10', label: '竖线活三端', color: '#2e8b57' }, { p: 'F9', label: '横线活三端', color: '#2e8b57' }, { p: 'J9', label: '横线活三端', color: '#2e8b57' }],
-        lines: [
-          { role: 'black', say: '我落 H9。' },
-          { role: 'teacher', say: '这一子同时形成竖向 H7-H8-H9 和横向 G9-H9-I9 两条活三，四个端点全空，这叫双活三。' },
-          { role: 'narrator', say: '注意：按无禁手规则这手棋成立；有禁手规则下，黑棋下 H9 是三三禁手，不能这样走。' }
-        ], text: '黑9 H9 同时形成竖向活三（H6/H10 空）与横向活三（F9/J9 空），双活三。无禁手规则成立；有禁手规则下黑棋属三三禁手。' },
-      { title: '白10只能挡一条：H10', until: 10, marks: [{ p: 'H10', label: '白挡竖线', color: '#3a7fb5' }, { p: 'F9', label: '横线仍活', color: '#2e8b57' }, { p: 'J9', label: '横线仍活', color: '#2e8b57' }],
-        lines: [
-          { role: 'white', say: '我只能先下 H10，挡住竖线上面这一头。' },
-          { role: 'teacher', say: '白棋一手只能挡一条线。横向的 G9-H9-I9 还是活三，黑棋立刻可以动手。' }
-        ], text: '白10 H10 封住竖向活三上端；横向活三 G9-H9-I9 仍然完整，F9 / J9 两端开口。' },
-      { title: '黑11活四：F9', until: 11, marks: [{ p: 'F9', label: '黑成活四', color: '#c0392b' }, { p: 'E9', label: '成五点', color: '#c99a2e' }, { p: 'J9', label: '成五点', color: '#c99a2e' }],
-        lines: [
-          { role: 'black', say: '我走 F9，横向 F9、G9、H9、I9 连成四颗。' },
-          { role: 'teacher', say: 'E9 和 J9 两头都空，这是活四。白棋一手只能挡一边，另一边就是黑棋的成五点。' }
-        ], text: '黑11 F9：F9-G9-H9-I9 四连，E9 / J9 两个成五点都空，形成活四。' },
-      { title: '白12挡一边，黑13成五', until: 13, marks: [{ p: 'E9', label: '黑成五', color: '#c0392b' }, { p: 'J9', label: '白只挡一边', color: '#3a7fb5' }],
-        lines: [
-          { role: 'white', say: '我挡 J9。' },
-          { role: 'black', say: '我下 E9，E9 到 I9 正好五颗，成五获胜。' },
-          { role: 'teacher', say: '双活三的核心，是一子同时让两条线都活起来。对手顾得了一边，顾不了两边。' }
-        ], text: '白12 J9 只封住右端；黑13 E9 在左端成五（E9-F9-G9-H9-I9），黑胜。' }
-    ]
-  },
-  {
-    id: 'white_defense', title: '白棋防守：每一手只让对手留一个方向', level: '基础', tag: '防守', minutes: 2,
-    desc: '白棋不一定要和黑棋对攻。连续压住活二、活三的延伸方向，让黑棋越走越窄，就是扎实的防守。',
-    moves: [{ p: 'H8', s: 'B' }, { p: 'H9', s: 'W' }, { p: 'I8', s: 'B' }, { p: 'J8', s: 'W' }, { p: 'G7', s: 'B' }, { p: 'I9', s: 'W' }, { p: 'F6', s: 'B' }, { p: 'E5', s: 'W' }],
-    scenes: [
-      { title: '白2直止：先压竖线', until: 2, marks: [{ p: 'H9', label: '直止', color: '#3a7fb5' }],
-        lines: [
-          { role: 'white', say: '黑棋天元 H8，我先下 H9 直止，压住它向上的方向。' },
-          { role: 'teacher', say: '防守从第一手就开始了。贴着下不是被动，而是让黑棋少一条顺畅的线。' }
-        ], text: '黑1 H8，白2 H9 直止：白棋第一手就限制黑棋竖向延伸。' },
-      { title: '白4挡横线：J8', until: 4, marks: [{ p: 'J8', label: '白挡右端', color: '#3a7fb5' }, { p: 'G8', label: '黑只剩左端', color: '#c99a2e' }],
-        lines: [
-          { role: 'white', say: '黑棋 I8 成横向活二，我下 J8 挡住右边。' },
-          { role: 'teacher', say: 'G8 还在，但黑棋从两头空变成只剩一头，活二被压成了眠二。' }
-        ], text: '黑3 I8 形成横向活二，白4 J8 封住右端；黑棋横向只剩 G8 一个方向，活二变眠二。' },
-      { title: '白6挡斜线：I9', until: 6, marks: [{ p: 'I9', label: '白挡斜线', color: '#3a7fb5' }, { p: 'F6', label: '黑只剩左端', color: '#c99a2e' }],
-        lines: [
-          { role: 'black', say: '我换斜线，下 G7 和 H8 连成两颗。' },
-          { role: 'white', say: '我下 I9，挡住斜线右边。' },
-          { role: 'teacher', say: '白棋每一步都让黑棋只剩一个延伸方向，黑棋的棋子越铺越窄。' }
-        ], text: '黑5 G7 与 H8 成斜线活二（F6 / I9 空），白6 I9 封住右端，斜线只剩 F6 一头。' },
-      { title: '白8补眠三：E5', until: 8, marks: [{ p: 'F6', label: '黑落子', color: '#c0392b' }, { p: 'E5', label: '白封唯一延伸', color: '#3a7fb5' }],
-        lines: [
-          { role: 'black', say: '我下 F6，斜线变成 F6、G7、H8 三颗。' },
-          { role: 'white', say: '我立刻下 E5，堵住斜线最后这个方向。' },
-          { role: 'teacher', say: '这时候再看棋盘：黑棋横线只剩 G8，斜线被 E5 封死，已经很难形成有效威胁。' }
-        ], text: '黑7 F6 形成单端三连（I9 被白占），白8 E5 封住最后延伸点，斜线完全被封死。' },
-      { title: '防守总结：先堵五，再压四三', until: 8, marks: [{ p: 'H9', label: '直止', color: '#3a7fb5' }, { p: 'J8', label: '挡活二', color: '#3a7fb5' }, { p: 'I9', label: '挡斜线', color: '#3a7fb5' }, { p: 'E5', label: '封眠三', color: '#3a7fb5' }],
-        lines: [
-          { role: 'teacher', say: '白棋防守的顺序要记牢：先堵对手成五，再挡冲四，再压活三和活二。' },
-          { role: 'narrator', say: '如果自己也有冲四或成五，可以抢先用反四交换先手。没有反击时，就老老实实让对手每次只能留一个方向。' }
-        ], text: '防守优先级：对手成五／冲四 > 活四 > 活三 > 活二。白2 H9、白4 J8、白6 I9、白8 E5 每一步都把黑棋从双向压成单向。' }
-    ]
-  },
-  {
-    id: 'forbidden_more', title: '四四与长连：黑棋禁手还有哪些', level: '进阶', tag: '规则', minutes: 3,
-    desc: '除了三三，黑棋在有禁手规则下还不能走四四和长连。看清禁手点和合法成五的区别。',
-    moves: [{ p: 'H8', s: 'B' }, { p: 'A1', s: 'W' }, { p: 'H7', s: 'B' }, { p: 'N1', s: 'W' }, { p: 'H6', s: 'B' }, { p: 'A15', s: 'W' }, { p: 'F9', s: 'B' }, { p: 'N15', s: 'W' }, { p: 'G9', s: 'B' }, { p: 'B15', s: 'W' }, { p: 'I9', s: 'B' }, { p: 'O15', s: 'W' }, { p: 'D2', s: 'B' }, { p: 'O1', s: 'W' }, { p: 'F2', s: 'B' }, { p: 'A4', s: 'W' }, { p: 'G2', s: 'B' }, { p: 'N4', s: 'W' }, { p: 'H2', s: 'B' }, { p: 'O4', s: 'W' }, { p: 'I2', s: 'B' }],
-    scenes: [
-      { title: '两条线在 H9 交汇', until: 9, marks: [{ p: 'H9', label: '交汇点', color: '#c0392b' }, { p: 'H5', label: '竖线一端', color: '#c99a2e' }, { p: 'H10', label: '竖线另一端', color: '#c99a2e' }, { p: 'E9', label: '横线一端', color: '#c99a2e' }, { p: 'J9', label: '横线另一端', color: '#c99a2e' }],
-        lines: [
-          { role: 'teacher', say: '先看 H9 这个点。黑棋竖向已有 H6、H7、H8 三颗，横向已有 F9、G9。' },
-          { role: 'black', say: '如果我在 H9 落子，会同时形成竖向四和横向四。' }
-        ], text: '黑1 H8、3 H7、5 H6 竖向三连，黑7 F9、9 G9 横向两子，H9 是两条线的交汇点。' },
-      { title: '黑若下 H9：四四禁手', until: 11, marks: [{ p: 'H9', label: '四四禁手', color: '#c0392b' }, { p: 'H5', label: '竖线成五点', color: '#c99a2e' }, { p: 'H10', label: '竖线成五点', color: '#c99a2e' }, { p: 'E9', label: '横线成五点', color: '#c99a2e' }, { p: 'J9', label: '横线成五点', color: '#c99a2e' }],
-        lines: [
-          { role: 'black', say: '我补了 I9，横向变成 F9、G9、空 H9、I9。' },
-          { role: 'teacher', say: '此时黑棋下 H9，竖向 H6 到 H9 是四，横向 F9 到 I9 也是四，一手同时成两个四，属于四四禁手。' },
-          { role: 'narrator', say: '四四禁手：同一手同时形成两个或更多四。注意，若这一手同时成五，则算成五获胜，不算禁手。' }
-        ], text: '黑11 I9 后，H9 空着。黑若下 H9：竖向 H6-H9 成四（H5/H10 可成五），横向 F9-I9 成四（E9/J9 可成五），构成四四禁手。' },
-      { title: '白12脱先，禁手点仍在', until: 12, marks: [{ p: 'H9', label: '黑不能下', color: '#c0392b' }],
-        lines: [
-          { role: 'white', say: '我走 O15，这个 H9 留给你自己看。' },
-          { role: 'teacher', say: '有禁手规则下，黑棋不能走 H9；如果强行走下去，直接判负。白棋反而可以合法地占 H9。' }
-        ], text: '白12 O15 脱先；H9 仍是黑棋四四禁手点，黑不可下，白棋无禁手限制可以下。' },
-      { title: '长连禁手：D2 到 I2 六连', until: 21, marks: [{ p: 'E2', label: '长连禁手（六连）', color: '#c0392b' }, { p: 'J2', label: '合法成五点', color: '#2e8b57' }],
-        lines: [
-          { role: 'black', say: '换个地方看。我在第二路摆了 D2、F2、G2、H2、I2，中间 E2 空着。' },
-          { role: 'teacher', say: '如果黑棋下 E2，D2 到 I2 会连成六颗。超过五颗叫长连，黑棋下 E2 是长连禁手。' },
-          { role: 'narrator', say: '但黑棋如果下 J2，F2 到 J2 正好五颗，这是合法的成五获胜。多一颗不行，少一颗不对。' }
-        ], text: '黑13 D2、15 F2、17 G2、19 H2、21 I2：若黑下 E2，D2-E2-F2-G2-H2-I2 六连，属长连禁手；若下 J2，F2-J2 正好五连，成五获胜。' },
-      { title: '总结：黑棋三类禁手', until: 21, marks: [{ p: 'H9', label: '四四禁手', color: '#c0392b' }, { p: 'E2', label: '长连禁手', color: '#c0392b' }, { p: 'J2', label: '合法成五', color: '#2e8b57' }],
-        lines: [
-          { role: 'teacher', say: '有禁手规则下，黑棋三类禁手：三三、四四、长连。' },
-          { role: 'black', say: '落子前我先数一数：这一手同时成几个三、几个四，会不会超过五颗。' },
-          { role: 'narrator', say: '白棋没有禁手，还可以利用黑棋的禁手点反制。无禁手规则下，这些限制都不生效。' }
-        ], text: '连珠有禁手：黑棋禁三三、四四、长连；恰好成五算胜。白棋无禁手。无禁手规则下不限制。' }
-    ]
-  },
-  {
-    id: 'opening_principles', title: '开局原则：占中心、留连接、别急冲', level: '基础', tag: '开局', minutes: 2,
-    desc: '开局不是背定式，而是每一步都让棋子保持联系、让对手顾不过来。看一子两用怎样建立优势。',
-    moves: [{ p: 'H8', s: 'B' }, { p: 'H9', s: 'W' }, { p: 'I9', s: 'B' }, { p: 'G7', s: 'W' }, { p: 'I8', s: 'B' }, { p: 'J8', s: 'W' }, { p: 'I10', s: 'B' }],
-    scenes: [
-      { title: '黑1天元，白2直止', until: 2, marks: [{ p: 'H8', label: '中心', color: '#c0392b' }, { p: 'H9', label: '白直止', color: '#3a7fb5' }],
-        lines: [
-          { role: 'teacher', say: '开局第一步，黑棋下天元 H8，白棋 H9 直止。' },
-          { role: 'black', say: '中心点向四个方向距离相等，下一步我要找能同时联系多条线的位置。' }
-        ], text: '黑1 H8 天元，白2 H9 直止；开局先占中心，再寻找多方向连接。' },
-      { title: '黑3斜线联系：I9', until: 3, marks: [{ p: 'H8', label: '黑1', color: '#c0392b' }, { p: 'I9', label: '黑3', color: '#c0392b' }, { p: 'G7', label: '斜线一端', color: '#2e8b57' }, { p: 'J10', label: '斜线另一端', color: '#2e8b57' }],
-        lines: [
-          { role: 'black', say: '我下 I9，和 H8 连成斜线活二。' },
-          { role: 'teacher', say: 'G7 和 J10 两头都空。直止压住竖线，黑棋就从斜线找发展。' }
-        ], text: '黑3 I9 与 H8 成斜线活二，G7 / J10 两端开口。' },
-      { title: '白4挡斜线：G7', until: 4, marks: [{ p: 'G7', label: '白挡一端', color: '#3a7fb5' }, { p: 'J10', label: '仍空', color: '#2e8b57' }],
-        lines: [
-          { role: 'white', say: '我下 G7，挡住斜线左端。' },
-          { role: 'teacher', say: '白棋依旧采用压单端的思路，但黑棋的中心位置还有别的连接点。' }
-        ], text: '白4 G7 封住斜线左端，黑棋仍有 J10 一端，但更需要一子多用的位置。' },
-      { title: '黑5一子两用：I8', until: 5, marks: [{ p: 'I8', label: '一子两用', color: '#c0392b' }, { p: 'H8', label: '横向连接', color: '#2e8b57' }, { p: 'I9', label: '竖向连接', color: '#2e8b57' }],
-        lines: [
-          { role: 'black', say: '我下 I8。它既和 H8 横连，又和 I9 竖连。' },
-          { role: 'teacher', say: '好棋不只看连成几个，而看一颗子同时照顾几条线。I8 让自己在横、竖、斜三个方向都保持联系。' },
-          { role: 'narrator', say: '开局阶段不要急着冲四。先占一子两用的点，空间和连接会一起变好。' }
-        ], text: '黑5 I8 一子两用：向左连 H8 成横向二，向上连 I9 成竖向二，同时保持 H8-I9 斜线联系。' },
-      { title: '白6压横线，黑7做活三', until: 7, marks: [{ p: 'J8', label: '白压右端', color: '#3a7fb5' }, { p: 'I7', label: '竖线活三端', color: '#2e8b57' }, { p: 'I11', label: '竖线活三端', color: '#2e8b57' }, { p: 'I10', label: '黑7', color: '#c0392b' }],
-        lines: [
-          { role: 'white', say: '我下 J8，压住黑棋横线右端。' },
-          { role: 'black', say: '我下 I10，竖向 I8、I9、I10 连成三颗。' },
-          { role: 'teacher', say: 'I7 和 I11 两头都空，这是活三。开局占中心、留连接，机会自然会出现。' }
-        ], text: '白6 J8 压住横向右端；黑7 I10：I8-I9-I10 竖向三连，I7 / I11 两端开口，形成活三。' }
-    ]
-  },
-  {
-    id: 'attack_order', title: '算杀顺序：先四后三，活四收网', level: '进阶', tag: '算杀', minutes: 2,
-    desc: '同样能赢的棋，也有先后顺序。看黑棋怎样先用冲四逼应，再把活三升级成活四收网。',
-    moves: [{ p: 'H8', s: 'B' }, { p: 'H11', s: 'W' }, { p: 'H9', s: 'B' }, { p: 'N1', s: 'W' }, { p: 'H10', s: 'B' }, { p: 'A15', s: 'W' }, { p: 'G7', s: 'B' }, { p: 'N15', s: 'W' }, { p: 'F6', s: 'B' }, { p: 'B15', s: 'W' }, { p: 'H7', s: 'B' }, { p: 'H6', s: 'W' }, { p: 'I9', s: 'B' }],
-    scenes: [
-      { title: '看清两条线：竖线与斜线', until: 10, marks: [{ p: 'H7', label: '冲四点', color: '#c0392b' }, { p: 'E5', label: '斜线一端', color: '#2e8b57' }, { p: 'I9', label: '斜线另一端', color: '#2e8b57' }],
-        lines: [
-          { role: 'teacher', say: '黑棋竖向 H8、H9、H10 三颗，上面 H11 被白棋占住，下面是 H7。' },
-          { role: 'black', say: '我还有斜线 F6、G7、H8 三颗，E5 和 I9 两头都空。' },
-          { role: 'teacher', say: '一边可以冲四，一边是活三。算杀时先走冲四，逼对手应手，再动活三。' }
-        ], text: '黑1 H8、3 H9、5 H10 竖向三连，白2 H11 提前占住上端，黑下端 H7 可冲四；黑7 G7、9 F6 与 H8 成斜线活三（E5 / I9 空）。' },
-      { title: '先冲四：黑11 H7', until: 11, marks: [{ p: 'H7', label: '冲四', color: '#c0392b' }, { p: 'H6', label: '唯一成五点', color: '#c99a2e' }],
-        lines: [
-          { role: 'black', say: '我先下 H7，H7 到 H10 连成四颗，H6 是唯一成五点。' },
-          { role: 'teacher', say: '白棋 H11 已经封住上端，所以这是冲四，白棋必须立刻挡 H6。' }
-        ], text: '黑11 H7 冲四：H7-H8-H9-H10 四连，上端 H11 白占，唯一成五点 H6，白棋必须应手。' },
-      { title: '白12被迫挡：H6', until: 12, marks: [{ p: 'H6', label: '白挡五', color: '#3a7fb5' }, { p: 'E5', label: '斜线仍活三', color: '#2e8b57' }, { p: 'I9', label: '斜线仍活三', color: '#2e8b57' }],
-        lines: [
-          { role: 'white', say: '我只能下 H6，挡住竖线。' },
-          { role: 'teacher', say: '白棋这一手是被迫的。黑棋的斜线 F6-G7-H8 还在，E5 和 I9 两个方向都空。' }
-        ], text: '白12 H6 封堵竖向成五点；黑棋斜线活三 F6-G7-H8 保持完整，两端 E5 / I9 仍然空着。' },
-      { title: '再活四：黑13 I9', until: 13, marks: [{ p: 'I9', label: '黑13', color: '#c0392b' }, { p: 'E5', label: '成五点', color: '#c99a2e' }, { p: 'J10', label: '成五点', color: '#c99a2e' }],
-        lines: [
-          { role: 'black', say: '我下 I9，斜线 F6、G7、H8、I9 连成四颗。' },
-          { role: 'teacher', say: 'E5 和 J10 两头都空，这是活四。白棋一手只能挡一个点，黑棋下一手必成五。' }
-        ], text: '黑13 I9：F6-G7-H8-I9 斜线四连，E5 / J10 两个成五点都空，形成活四，白棋无法同时封堵。' },
-      { title: '顺序总结：先四后三', until: 13, marks: [{ p: 'H7', label: '①冲四', color: '#c0392b' }, { p: 'H6', label: '②白应', color: '#3a7fb5' }, { p: 'I9', label: '③活四', color: '#c0392b' }, { p: 'E5', label: '④成五点', color: '#c99a2e' }, { p: 'J10', label: '④成五点', color: '#c99a2e' }],
-        lines: [
-          { role: 'teacher', say: '复盘这条线：先冲四逼白挡 H6，再走 I9 把斜线活三变成活四。每一步都带着先手。' },
-          { role: 'narrator', say: '口诀：有四先冲四，无四做活三；冲四要算清对手唯一应手，活三要保留两个延伸点。' }
-        ], text: '算杀顺序：黑11 H7 冲四 → 白12 H6 唯一挡 → 黑13 I9 斜线活四（E5 / J10 双成五点）。先四后三，步步先手。' }
-    ]
-  },
-  {
-    id: 'common_mistakes', title: '复盘五问：业余棋手最常见的失误', level: '实战', tag: '复盘', minutes: 2,
-    desc: '用一盘棋的五个关键时刻，教你落子前和复盘时的五个自检问题，把“看不出问题”变成“知道查什么”。',
-    moves: [{ p: 'H8', s: 'B' }, { p: 'H11', s: 'W' }, { p: 'H9', s: 'B' }, { p: 'N1', s: 'W' }, { p: 'H10', s: 'B' }, { p: 'A15', s: 'W' }, { p: 'G7', s: 'B' }, { p: 'N15', s: 'W' }, { p: 'F6', s: 'B' }, { p: 'B15', s: 'W' }, { p: 'H7', s: 'B' }, { p: 'H6', s: 'W' }, { p: 'I9', s: 'B' }],
-    scenes: [
-      { title: '自检一：对手的活三，我防了吗？', until: 10, marks: [{ p: 'E5', label: '对手活三延伸点', color: '#c0392b' }, { p: 'I9', label: '对手活三延伸点', color: '#c0392b' }, { p: 'B15', label: '白10脱先', color: '#3a7fb5' }],
-        lines: [
-          { role: 'teacher', say: '先看白棋第10手。黑棋斜线 F6、G7、H8 已经是活三，白棋却走到 B15 占边角。' },
-          { role: 'white', say: '我当时只想着自己围地，没注意对手斜线两头都空。' },
-          { role: 'narrator', say: '复盘第一问：对手有没有活三、冲四？有活三，必须马上挡一端或堵中间。' }
-        ], text: '黑7 G7、9 F6 与 H8 形成斜线活三（E5 / I9 空），白10 B15 脱先漏防，是全局最关键失误。' },
-      { title: '自检二：我有冲四，为什么先做别的？', until: 11, marks: [{ p: 'H7', label: '黑11冲四', color: '#c0392b' }, { p: 'H6', label: '唯一防点', color: '#c99a2e' }],
-        lines: [
-          { role: 'black', say: '黑棋下 H7，竖线 H7 到 H10 冲四，逼白棋挡 H6。' },
-          { role: 'teacher', say: '第二问：如果有冲四，能不能先冲四？冲四是强制手，对手没有选择，节奏就在你手里。' }
-        ], text: '黑11 H7 冲四：H7-H10 四连，H11 白占，H6 唯一成五点，白必须应。' },
-      { title: '自检三：被迫应手时，有没有别的反击？', until: 12, marks: [{ p: 'H6', label: '白12唯一挡', color: '#3a7fb5' }, { p: 'E5', label: '白若有反四可抢', color: '#2e8b57' }],
-        lines: [
-          { role: 'white', say: '我下 H6 挡住冲四。' },
-          { role: 'teacher', say: '第三问：对手冲四时，先看能不能成五获胜，再看有没有反四；都没有，就必须老老实实堵成五点。' }
-        ], text: '白12 H6 封堵黑棋成五点，这是唯一正确应手；若白棋自己有反四或成五，可以优先抢手。' },
-      { title: '自检四：算杀有没有算到最后一步？', until: 13, marks: [{ p: 'I9', label: '黑13活四', color: '#c0392b' }, { p: 'E5', label: '成五点', color: '#c99a2e' }, { p: 'J10', label: '成五点', color: '#c99a2e' }],
-        lines: [
-          { role: 'black', say: '白棋挡完，我下 I9，斜线变成活四，E5 和 J10 两头都能成五。' },
-          { role: 'teacher', say: '第四问：算杀不能只算到“我做出活三”，要一直算到活四、双成五点。看到两头空，才算真正算清。' }
-        ], text: '黑13 I9：F6-G7-H8-I9 活四，E5 / J10 双成五点，白棋无法兼顾，黑胜。' },
-      { title: '自检五：落子前查禁手了吗？', until: 13, marks: [{ p: 'H7', label: '本局黑棋无禁手', color: '#2e8b57' }, { p: 'H9', label: '若双三需避开', color: '#c99a2e' }],
-        lines: [
-          { role: 'teacher', say: '第五问：有禁手规则下，落子前数一数，这一手会不会同时形成两个三、两个四，或者六连以上。' },
-          { role: 'black', say: '本局黑棋 H7 冲四、I9 活四都是合法手，没有形成禁手。' },
-          { role: 'narrator', say: '复盘不是看输赢就结束，而是每局问自己五个问题：防活三了吗？先冲四了吗？应手对吗？算到底了吗？查禁手了吗？' }
-        ], text: '本局黑11 H7、黑13 I9 均为合法手，不构成禁手。实战中如有禁手规则，黑棋需避开三三、四四、长连。' }
-    ]
-  }
-]);
+  /* 课件数据（v338）：61 课，全部归一为 teacher / narrator 双声线。moves 为全局手顺，until 为本页摆到第几手。 */
+  var VC_COURSES = [{"id":"opening","title":"开局三手：中心与活二","level":"入门","tag":"开局","desc":"从天元开局到直止、活二与斜线联系，建立开局第一性原理：先占中心，再保持两端开口。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"I8","s":"B"},{"p":"J8","s":"W"},{"p":"G7","s":"B"},{"p":"I9","s":"W"}],"scenes":[{"title":"第一手：天元 H8","until":1,"marks":[{"p":"H8","label":"天元","color":"#c0392b"}],"lines":[{"role":"teacher","say":"欢迎来到棋间有声课件。第一课，我们从棋盘的中心开始。"},{"role":"narrator","say":"黑棋第一手落在天元 H8。中心点向四面八方距离相等，发展空间最大。"},{"role":"narrator","say":"记住第一句口诀：开局先占中心，不要一上来就贴着边线落子。"}],"text":"黑1 天元 H8。中心点对四个方向的延伸距离相等，是开局最稳的第一手。"},{"title":"白棋贴防：H9","until":2,"marks":[{"p":"H9","label":"直止","color":"#3a7fb5"}],"lines":[{"role":"narrator","say":"白棋落在 H9，紧贴黑棋上方。这一步叫直止，先限制黑棋向上的空间。"},{"role":"teacher","say":"白棋不急着抢中心，而是贴着黑棋下，让黑棋不能舒服地向两边展开。"}],"text":"白2 H9 直止：贴着黑棋落子，压缩对方一侧空间；白棋自己也要保持与黑棋的距离感。"},{"title":"活二：I8 两端开口","until":3,"marks":[{"p":"G8","label":"左端","color":"#2e8b57"},{"p":"J8","label":"右端","color":"#2e8b57"}],"lines":[{"role":"narrator","say":"黑棋下在 I8，和 H8 连成横向活二。"},{"role":"teacher","say":"注意看两头：G8 和 J8 都还是空的。两端都能继续延伸，这才叫活二。"},{"role":"narrator","say":"活二的价值，不在两子本身，而在它保留了左右两个方向的选择。"}],"text":"黑3 I8 与 H8 形成横向活二，G8 / J8 两个端点都空；活二的关键是“两端开口”。"},{"title":"白棋只挡一端：J8","until":4,"marks":[{"p":"G8","label":"仍可延伸","color":"#2e8b57"}],"lines":[{"role":"narrator","say":"白棋落在 J8，挡住黑棋右边的延伸。"},{"role":"teacher","say":"白棋只堵了一头，左边的 G8 仍然空着。这告诉我们：挡活二，要想清楚能不能同时兼顾两端。"}],"text":"白4 J8 只封住右端；左端 G8 仍空，黑棋还保留继续发展的余地。"},{"title":"斜线联系：G7","until":5,"marks":[{"p":"F6","label":"斜线一端","color":"#c99a2e"},{"p":"I9","label":"斜线另一端","color":"#c99a2e"}],"lines":[{"role":"narrator","say":"黑棋不急着冲三，改下 G7。"},{"role":"teacher","say":"G7 和 H8 又连成一条斜线，F6 和 I9 两端都空。横向被挡一头，就换一条线保持活力。"},{"role":"narrator","say":"这就是第一课的总结：占中心、留活二、保两端，一条线受阻就换另一条线。"}],"text":"黑5 G7 与 H8 形成斜线活二（F6 / I9 空）。不要把所有棋子押在一条线上，多线联系更灵活。"},{"title":"白棋堵斜线：I9","until":6,"marks":[{"p":"I9","label":"白堵斜线","color":"#3a7fb5"}],"lines":[{"role":"narrator","say":"白棋落在 I9，堵住斜线的一端。"},{"role":"teacher","say":"现在黑棋还有横向活二和斜线的另一头。开局不是背一个固定点，而是每一步都让棋子保持联系、让对手顾不过来。"},{"role":"narrator","say":"本课结束。下一课，我们看活三与冲四，学习怎样把威胁升级。"}],"text":"白6 I9 堵住斜线一端。开局阶段先保持多条线的联系，再寻找做三、做四的机会。"}],"category":"入门基础"},{"id":"threat","title":"活三与冲四：威胁升级","level":"基础","tag":"棋形","desc":"分清活三、冲四、活四的差别：什么时候必须防，什么时候能一击制胜。","moves":[{"p":"H8","s":"B"},{"p":"H7","s":"W"},{"p":"I8","s":"B"},{"p":"A1","s":"W"},{"p":"J8","s":"B"},{"p":"K8","s":"W"},{"p":"G8","s":"B"},{"p":"F8","s":"W"}],"scenes":[{"title":"摆出三连：H8-I8-J8","until":5,"marks":[{"p":"G8","label":"活三左端","color":"#2e8b57"},{"p":"K8","label":"活三右端","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"请看棋盘。黑棋在横线八路上，已经连成 H8、I8、J8 三颗子。"},{"role":"narrator","say":"三子连成一线，左右两头的 G8 和 K8 都是空的。"},{"role":"teacher","say":"这种两头都能走成活四的三，叫活三。它是进攻的起点，但不是立刻获胜。"}],"text":"黑棋 H8-I8-J8 横向三连，G8 / K8 两头空，形成活三。注意：白棋 H7 在相邻行，不挡横线。"},{"title":"白棋挡一端：K8","until":6,"marks":[{"p":"K8","label":"白挡右端","color":"#3a7fb5"},{"p":"G8","label":"只剩左端","color":"#c0392b"}],"lines":[{"role":"narrator","say":"白棋落在 K8，挡住活三的右端。"},{"role":"teacher","say":"现在三连只剩左端 G8 可以延伸。黑棋如果走 G8，会变成什么样的形状？我们下一页看。"}],"text":"白棋 K8 挡住右端，黑棋的三连变成单端可延伸；左端 G8 仍然存在威胁。"},{"title":"黑冲四：G8","until":7,"marks":[{"p":"F8","label":"唯一成五点","color":"#c0392b"}],"lines":[{"role":"narrator","say":"黑棋走 G8，形成 G8 到 J8 的四颗黑子。"},{"role":"teacher","say":"这叫冲四。因为右边 K8 已经被白棋占住，黑棋只有一个成五点 F8。"},{"role":"narrator","say":"冲四和活四的区别就在成五点的数量：一个成五点，对手只有一种挡法；两个成五点，就已经挡不住了。"}],"text":"黑7 G8 形成四连，但右端 K8 被白占，只剩 F8 一个成五点，属于冲四，白棋必须立即应手。"},{"title":"白棋唯一防：F8","until":8,"marks":[{"p":"F8","label":"白封堵","color":"#3a7fb5"}],"lines":[{"role":"narrator","say":"白棋只能下在 F8，堵住唯一的成五点。"},{"role":"teacher","say":"如果白棋不挡，黑棋下一手落在 F8 就直接成五获胜。所以冲四是强制手，对手没有选择。"}],"text":"白8 F8 封堵唯一成五点。面对冲四必须应手；如果白棋自己有反四或成五，也可以抢先把棋走完。"},{"title":"活四与冲四的区别","until":8,"marks":[{"p":"F8","label":"封堵点","color":"#3a7fb5"},{"p":"G8","label":"四连","color":"#c0392b"}],"lines":[{"role":"teacher","say":"我们回头比较一下：如果 K8 没有被白棋占住，黑棋走 G8 之后，F8 和 K8 两个点都能成五。"},{"role":"narrator","say":"两个成五点就是活四，白棋一次只能挡一个，黑棋下一手必胜。所以能做成活三时，要留意对手能不能反先；"},{"role":"narrator","say":"能直接做活四，就不要给对手喘息机会。"}],"text":"口诀：活三两头空，冲四一头封；活四两个成五点，对手只能挡一边。进攻前先算清对手有没有反四。"}],"category":"棋形布局"},{"id":"vcf","title":"VCF：连续冲四杀到成五","level":"进阶","tag":"VCF","desc":"用三条线的交叉点把连续冲四串起来：每次冲四都逼对手唯一应手，最后活四收尾。","moves":[{"p":"H8","s":"B"},{"p":"H7","s":"W"},{"p":"H9","s":"B"},{"p":"A1","s":"W"},{"p":"H10","s":"B"},{"p":"A2","s":"W"},{"p":"F10","s":"B"},{"p":"A3","s":"W"},{"p":"G10","s":"B"},{"p":"J10","s":"W"},{"p":"G9","s":"B"},{"p":"A4","s":"W"},{"p":"F8","s":"B"},{"p":"A5","s":"W"},{"p":"H11","s":"B"},{"p":"H12","s":"W"},{"p":"I10","s":"B"},{"p":"E10","s":"W"},{"p":"I11","s":"B"}],"scenes":[{"title":"寻找交叉点：H10","until":14,"marks":[{"p":"H10","label":"交叉点","color":"#c0392b"},{"p":"H12","label":"竖线成五点","color":"#c99a2e"},{"p":"E10","label":"横线成五点","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"这一课看黑棋怎样用连续冲四取胜。先看棋盘：黑棋有三条线值得注意。"},{"role":"narrator","say":"竖线 H 上我有 H8 到 H10；横线十路上有 F10、G10、H10；斜线 F8、G9、H10 也连起来了。"},{"role":"narrator","say":"三条线都经过 H10 附近。VCF 的核心，就是让每一次冲四都逼白棋挡，最后用交叉点转线。"}],"text":"当前轮到黑走。黑棋在 H 线、10 路横线和 F8-G9-H10 斜线形成交叉网络，白棋暂时没有直接威胁。"},{"title":"第一步冲四：H11","until":15,"marks":[{"p":"H12","label":"唯一防点","color":"#c0392b"}],"lines":[{"role":"narrator","say":"黑棋先走 H11，竖线 H8 到 H11 连成四颗。"},{"role":"teacher","say":"下方 H7 是白子，上方只剩 H12 一个成五点，所以这是冲四，白棋必须挡 H12。"}],"text":"黑15 H11 冲四：H 线下端被白 H7 封住，唯一成五点是 H12，白棋被迫应手。"},{"title":"白棋被迫：H12","until":16,"marks":[{"p":"H12","label":"白挡","color":"#3a7fb5"}],"lines":[{"role":"narrator","say":"白棋只能下 H12，挡住竖线。"},{"role":"teacher","say":"白棋这一手是被迫的。现在轮到黑棋，竖线已经被完全封死，黑棋必须换线。"}],"text":"白16 H12 唯一防点。竖线被封死后，黑棋立刻转向横线十路。"},{"title":"转线冲四：I10","until":17,"marks":[{"p":"E10","label":"唯一防点","color":"#c0392b"},{"p":"J10","label":"白已占","color":"#3a7fb5"}],"lines":[{"role":"narrator","say":"黑棋走 I10，横线 F10、G10、H10、I10 连成四颗。"},{"role":"teacher","say":"右边 J10 已经有白子，所以白棋只能挡左边的 E10。"},{"role":"narrator","say":"注意：H10 这个交叉点，在两条线里都发挥了作用。连续冲四就是不停利用对手必须应手这一点。"}],"text":"黑17 I10 横线冲四：J10 被白占，唯一成五点是 E10，白棋再次被迫应手。"},{"title":"白棋再挡：E10","until":18,"marks":[{"p":"E10","label":"白挡","color":"#3a7fb5"}],"lines":[{"role":"narrator","say":"白棋下 E10，堵住横线。"},{"role":"teacher","say":"横线也被封住了，但别急，黑棋还有第三条线：斜线。"}],"text":"白18 E10 封堵横线。白棋连续两手都被迫跟着黑棋走，节奏完全在黑棋手里。"},{"title":"斜线活四：I11 收网","until":19,"marks":[{"p":"E7","label":"成五点","color":"#c0392b"},{"p":"J12","label":"成五点","color":"#c0392b"}],"lines":[{"role":"narrator","say":"黑棋走 I11，斜线 F8、G9、H10、I11 连成四颗。"},{"role":"teacher","say":"这条斜线两头 E7 和 J12 都是空的，是活四。白棋一手只能挡一个点，下一手黑棋必定成五。"},{"role":"narrator","say":"这就是一次完整的三步连续冲四。复盘时先找能连续逼应的冲四点，再找最后的活四收尾。"}],"text":"黑19 I11 形成活四，E7 / J12 两个成五点。白棋无法同时封堵，黑棋下一手成五获胜。"}],"category":"攻防战术"},{"id":"fortythree","title":"四三杀：一子两用的交叉点","level":"进阶","tag":"做杀","desc":"学习四三杀：同一个落点同时形成冲四与活三，让对手防住四却挡不住三。","moves":[{"p":"H7","s":"B"},{"p":"H6","s":"W"},{"p":"H8","s":"B"},{"p":"A1","s":"W"},{"p":"H9","s":"B"},{"p":"A2","s":"W"},{"p":"G10","s":"B"},{"p":"A3","s":"W"},{"p":"I10","s":"B"},{"p":"A4","s":"W"},{"p":"H10","s":"B"},{"p":"H11","s":"W"},{"p":"F10","s":"B"}],"scenes":[{"title":"摆好两条线：等待 H10","until":10,"marks":[{"p":"H10","label":"关键点","color":"#c0392b"},{"p":"H11","label":"竖线成五点","color":"#c99a2e"},{"p":"F10","label":"横线延伸点","color":"#2e8b57"},{"p":"J10","label":"横线延伸点","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"四三杀，是用一颗子同时制造两种威胁：一个冲四，一个活三。"},{"role":"narrator","say":"我已经在竖线 H 摆了 H7、H8、H9，横线十路摆了 G10 和 I10，中间 H10 正好是交叉点。"},{"role":"narrator","say":"注意白棋 H6 占住了竖线下端，所以竖线只能向上做四；横线两边 F10、J10 都还空着。"}],"text":"黑棋 H7-H8-H9 竖三（下端 H6 被白占），横线 G10、I10 隔位相望；H10 是两条线的交叉点。"},{"title":"一子两用：H10","until":11,"marks":[{"p":"H11","label":"冲四点","color":"#c0392b"},{"p":"F10","label":"活三左端","color":"#2e8b57"},{"p":"J10","label":"活三右端","color":"#2e8b57"}],"lines":[{"role":"narrator","say":"黑棋落下 H10。"},{"role":"teacher","say":"看，竖线 H7 到 H10 变成四颗，H11 是唯一成五点，这是冲四。"},{"role":"teacher","say":"同时横线 G10、H10、I10 变成活三，F10 和 J10 两头都空。"},{"role":"narrator","say":"一子同时形成冲四和活三，就是四三杀。白棋现在最急的是堵冲四，但堵完四，活三还在。"}],"text":"黑11 H10：竖线冲四（唯一防点 H11）+ 横线活三（F10 / J10 两端开口），一子两用。"},{"title":"白棋只能先挡四：H11","until":12,"marks":[{"p":"H11","label":"白挡四","color":"#3a7fb5"},{"p":"F10","label":"黑下一手","color":"#2e8b57"}],"lines":[{"role":"narrator","say":"白棋必须下 H11，先挡住竖线的冲四。"},{"role":"teacher","say":"如果白棋不挡 H11，黑棋下一手直接成五。所以白棋没有余地，只能先应四。"}],"text":"白12 H11 封堵竖线冲四。白棋挡住了四，但横线活三仍然完整。"},{"title":"活三变活四：F10","until":13,"marks":[{"p":"E10","label":"成五点","color":"#c0392b"},{"p":"J10","label":"成五点","color":"#c0392b"}],"lines":[{"role":"narrator","say":"黑棋走 F10，横线 F10、G10、H10、I10 连成四颗。"},{"role":"teacher","say":"E10 和 J10 两头都空，这是活四。白棋一手只能挡一边，黑棋下一手就能成五。"},{"role":"narrator","say":"四三杀的口诀：先做冲四逼对手应手，再用活三升级成活四。找交叉点，永远比单纯的冲四更有杀伤力。"}],"text":"黑13 F10 将活三升级为活四，E10 / J10 两个成五点，白棋无法兼顾，黑棋下一手成五。"}],"category":"攻防战术"},{"id":"forbidden","title":"禁手与反利用：三三为什么不能下","level":"进阶","tag":"规则","desc":"在连珠有禁手规则下认识三三禁手，并学会白棋如何利用禁手点反制黑棋。","moves":[{"p":"F8","s":"B"},{"p":"A1","s":"W"},{"p":"G8","s":"B"},{"p":"A2","s":"W"},{"p":"H6","s":"B"},{"p":"A3","s":"W"},{"p":"H7","s":"B"},{"p":"A4","s":"W"},{"p":"E8","s":"B"},{"p":"H8","s":"W"}],"scenes":[{"title":"危险点：H8","until":8,"bad":["H8"],"marks":[{"p":"H8","label":"三三禁手","color":"#c0392b"},{"p":"E8","label":"横线活三端","color":"#c99a2e"},{"p":"I8","label":"横线活三端","color":"#c99a2e"},{"p":"H5","label":"竖线活三端","color":"#c99a2e"},{"p":"H9","label":"竖线活三端","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"最后一课讲禁手。连珠有禁手规则下，黑棋不能下某些会同时形成多个活三或四的点。"},{"role":"narrator","say":"我在横线有 F8、G8，在竖线有 H6、H7。如果下 H8，会怎么样？"},{"role":"teacher","say":"H8 会让横线和竖线同时变成活三，这就是三三禁手。黑棋下在这里会被直接判负。"}],"text":"黑棋 F8-G8 与 H6-H7 在 H8 形成交叉。黑若下 H8，同时形成横向活三与竖向活三，属于三三禁手（有禁手规则）。"},{"title":"黑棋改走：E8","until":9,"marks":[{"p":"E8","label":"合法的活三","color":"#2e8b57"},{"p":"D8","label":"左端","color":"#2e8b57"},{"p":"H8","label":"右端","color":"#2e8b57"}],"lines":[{"role":"narrator","say":"那我改下 E8。"},{"role":"teacher","say":"E8 和 F8、G8 连成三子，D8、H8 两头都空，只形成一条线的活三，没有第二个活三。"},{"role":"narrator","say":"所以这一步合法。黑棋要时刻注意：落子前数一数，这一步到底制造了几个活三、几个四。"}],"text":"黑9 E8 只形成横向活三（D8 / H8 开口），竖向仍是两子，不构成禁手。"},{"title":"白棋反占禁手点：H8","until":10,"marks":[{"p":"H8","label":"白可占","color":"#3a7fb5"}],"lines":[{"role":"narrator","say":"白棋下 H8，占据这个交叉点。"},{"role":"teacher","say":"禁手只限制黑棋，白棋可以下在黑棋的禁手点上。白棋占住 H8，既堵住横向活三，也堵住竖向的两子。"},{"role":"narrator","say":"这就是禁手战术的另一面：白棋可以故意制造一个黑棋的非下不可的禁手点，逼黑棋犯规。"}],"text":"白10 H8：禁手点只对黑棋生效，白棋可以落在 H8，同时封住黑棋横向活三的右端与竖向发展。"},{"title":"规则提醒","until":10,"marks":[{"p":"H8","label":"三三禁手","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"最后记住：三三、四四和长连，是黑棋在有禁手规则下的三类禁手。"},{"role":"narrator","say":"进攻前先看落点会不会同时形成两个活三或两个四，能避开就避开，能利用就让对手填进去。本课结束。"},{"role":"narrator","say":"你可以在棋谱库和拆棋分析里切换有禁手规则，继续实战练习。"}],"text":"连珠有禁手：黑棋禁三三、四四、长连；白棋没有禁手，可以占黑棋禁手点。无禁手规则下以上限制不生效。"}],"category":"禁手专题"},{"id":"straight_diag","title":"直止与斜止：白棋防守的方向","level":"入门","tag":"开局","desc":"白棋第二手贴着黑棋下，为什么分直止和斜止？看懂两种贴防的区别，以及黑棋怎样换方向展开。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"I8","s":"B"},{"p":"I9","s":"W"},{"p":"G8","s":"B"},{"p":"J8","s":"W"},{"p":"F8","s":"B"}],"scenes":[{"title":"直止：白2贴在同一条线","until":2,"marks":[{"p":"H9","label":"直止","color":"#3a7fb5"},{"p":"H8","label":"黑1","color":"#c0392b"}],"lines":[{"role":"teacher","say":"白棋第二手贴在黑棋同一条直线上，这叫直止。"},{"role":"narrator","say":"我下 H9，先压住黑棋向上的空间。直止距离最近，先封一个方向，但黑棋还可以向左右展开。"}],"text":"黑1 H8，白2 H9 直止：白棋紧贴黑棋上方，限制黑棋沿竖线继续延伸。"},{"title":"黑3横向展开：I8","until":3,"marks":[{"p":"G8","label":"左端","color":"#2e8b57"},{"p":"J8","label":"右端","color":"#2e8b57"}],"lines":[{"role":"narrator","say":"竖线被贴住，我就走 I8，和 H8 连成横向活二。"},{"role":"teacher","say":"看 G8 和 J8 两个端点都是空的，黑棋换一条线继续保持发展。"}],"text":"黑3 I8 与 H8 形成横向活二，G8 / J8 两端都空；直止只封竖线，黑棋立刻转向横线。"},{"title":"斜止：白4落在 I9","until":4,"marks":[{"p":"I9","label":"斜止","color":"#3a7fb5"},{"p":"I8","label":"同时压住 I8","color":"#c99a2e"}],"lines":[{"role":"narrator","say":"这次我下 I9，斜着贴住 H8，同时压在 I8 上方。"},{"role":"teacher","say":"和 H8 成对角线的贴防叫斜止。它既碰斜线，又能限制 I8 向上发展。"}],"text":"白4 I9 斜止：与黑1 H8 斜向相邻，同时贴住黑3 I8 的上方，兼顾斜线与竖线。"},{"title":"黑5做出活三：G8","until":5,"marks":[{"p":"F8","label":"活三左端","color":"#2e8b57"},{"p":"J8","label":"活三右端","color":"#2e8b57"}],"lines":[{"role":"narrator","say":"我下 G8，G8、H8、I8 连成三颗，F8 和 J8 两头都空。"},{"role":"teacher","say":"这是一个标准的连活三。白棋必须马上处理其中一头，不然黑棋走任一端都成活四。"}],"text":"黑5 G8：G8-H8-I8 横向三连，F8 / J8 两端开口，形成连活三。"},{"title":"白6挡右端：J8","until":6,"marks":[{"p":"J8","label":"白挡右端","color":"#3a7fb5"},{"p":"F8","label":"只剩左端","color":"#c0392b"}],"lines":[{"role":"narrator","say":"我挡 J8，封住右边。"},{"role":"teacher","say":"白棋挡了一头，黑棋的三连只剩左端 F8，变成了眠三。"}],"text":"白6 J8 封住活三右端，黑棋横向三连只剩 F8 一个延伸方向。"},{"title":"黑7冲四：F8","until":7,"marks":[{"p":"F8","label":"冲四","color":"#c0392b"},{"p":"E8","label":"唯一成五点","color":"#c99a2e"}],"lines":[{"role":"narrator","say":"我走 F8，F8 到 I8 连成四颗，右边 J8 已被白棋占住。"},{"role":"teacher","say":"只剩左边 E8 一个成五点，这叫冲四，白棋必须立刻挡 E8。"},{"role":"narrator","say":"记住：直止封直线，斜止贴对角；黑棋要随时换线，白棋要看清方向。"}],"text":"黑7 F8 冲四：F8-G8-H8-I8 四连，右端 J8 被白占，唯一成五点是 E8，白棋必须应手。"}],"category":"棋形布局"},{"id":"open_two","title":"活二与眠二：子力价值","level":"入门","tag":"棋形","desc":"同样是两颗子，活二有两个发展方向，眠二只剩一个。学会判断该保哪条线、该挡哪一头。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"I8","s":"B"},{"p":"J8","s":"W"},{"p":"G7","s":"B"},{"p":"I9","s":"W"}],"scenes":[{"title":"中心开局：H8 与 H9","until":2,"marks":[{"p":"H8","label":"天元","color":"#c0392b"},{"p":"H9","label":"白直止","color":"#3a7fb5"}],"lines":[{"role":"narrator","say":"黑棋第一手天元 H8，白棋贴防 H9。"},{"role":"teacher","say":"接下来黑棋要给自己制造有弹性的二连，也就是活二。"}],"text":"黑1 H8 天元，白2 H9 贴防；黑棋需要向横向寻找更有弹性的连接。"},{"title":"横向活二：H8-I8","until":3,"marks":[{"p":"G8","label":"左端空","color":"#2e8b57"},{"p":"J8","label":"右端空","color":"#2e8b57"}],"lines":[{"role":"narrator","say":"我下 I8，和 H8 连成两颗。左右 G8、J8 都是空的。"},{"role":"teacher","say":"这种两头都能继续延伸的二，叫活二。它下一手在任一端都能变成活三。"}],"text":"黑3 I8：H8-I8 横向二连，G8 / J8 两个端点都空，形成活二。"},{"title":"白4挡右端：J8","until":4,"marks":[{"p":"J8","label":"白挡右端","color":"#3a7fb5"},{"p":"G8","label":"只剩左端","color":"#c99a2e"}],"lines":[{"role":"narrator","say":"我下 J8，挡住右边。"},{"role":"teacher","say":"右端被占以后，G8 成了唯一延伸方向。这颗活二被压成了眠二。"}],"text":"白4 J8 封住右端；黑棋横向二连只剩 G8 一端可走，活二变成眠二。"},{"title":"换斜线：G7 再成活二","until":5,"marks":[{"p":"F6","label":"斜线左端空","color":"#2e8b57"},{"p":"I9","label":"斜线右端空","color":"#2e8b57"}],"lines":[{"role":"narrator","say":"横线被压住，我改下 G7，和 H8 连成斜线。"},{"role":"teacher","say":"G7 和 H8 这条斜线，两头的 F6 和 I9 都空，又是一个活二。"},{"role":"narrator","say":"活二的价值不在两颗子，而在它保留了两个方向的选择。"}],"text":"黑5 G7 与 H8 形成斜线活二，F6 / I9 两端都空；横线受阻就转到斜线保持弹性。"},{"title":"白6再挡一头：I9","until":6,"marks":[{"p":"I9","label":"白挡斜线","color":"#3a7fb5"},{"p":"F6","label":"眠二唯一延伸","color":"#c99a2e"}],"lines":[{"role":"narrator","say":"我继续挡 I9，把斜线也压成单端。"},{"role":"teacher","say":"现在黑棋两条线都只剩一个方向。判断棋形时，先数端点：两个空是活二，一个空是眠二。"},{"role":"narrator","say":"下一课我们看，三颗子连在一起时，直三和跳三又有什么不同。"}],"text":"白6 I9 封住斜线右端，斜线二连只剩 F6 一个方向。口诀：活二两头空，眠二一头封。"}],"category":"棋形布局"},{"id":"broken_three","title":"连活三与跳活三：两种三连","level":"基础","tag":"棋形","desc":"三颗子不一定连在一起才有威胁。分清连活三和跳活三，知道对手为什么必须马上处理。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"I8","s":"B"},{"p":"H7","s":"W"},{"p":"J8","s":"B"},{"p":"K8","s":"W"},{"p":"G6","s":"B"},{"p":"J10","s":"W"},{"p":"H6","s":"B"},{"p":"K9","s":"W"},{"p":"J6","s":"B"},{"p":"I6","s":"W"}],"scenes":[{"title":"先摆横向活二：H8-I8","until":3,"marks":[{"p":"G8","label":"左端空","color":"#2e8b57"},{"p":"J8","label":"右端空","color":"#2e8b57"}],"lines":[{"role":"narrator","say":"黑棋 H8、I8 横向连成两颗，G8 和 J8 都空着。"},{"role":"teacher","say":"这是活二。接下来黑棋想在 J8 落子，把它升级成三连。"}],"text":"黑1 H8、白2 H9、黑3 I8：黑棋形成横向活二，G8 / J8 两端开口（白4 H7 在下方相邻行）。"},{"title":"连活三：G8-H8-I8","until":5,"marks":[{"p":"G8","label":"活三左端","color":"#2e8b57"},{"p":"K8","label":"活三右端","color":"#2e8b57"},{"p":"H8","label":"三连","color":"#c0392b"}],"lines":[{"role":"narrator","say":"我走 J8，H8、I8、J8 三颗连成一条直线。"},{"role":"teacher","say":"左端 G8、右端 K8 都空，这是连活三。白棋如果脱先，黑棋走任一端就成活四。"}],"text":"黑5 J8：H8-I8-J8 横向三连，G8 / K8 两端开口，形成连活三，白棋必须立即应对。"},{"title":"白6挡右端：K8","until":6,"marks":[{"p":"K8","label":"白挡右端","color":"#3a7fb5"},{"p":"G8","label":"单端","color":"#c99a2e"}],"lines":[{"role":"narrator","say":"我走 K8，把右端封住。"},{"role":"teacher","say":"右端被堵，黑棋的三连只剩左端 G8 一个方向，威胁就降了一档。"}],"text":"白6 K8 挡住右端，黑棋横向三连只剩 G8 一个延伸点。"},{"title":"换个形状：跳活三 G6-H6-J6","until":11,"marks":[{"p":"I6","label":"中间跳点","color":"#c0392b"},{"p":"F6","label":"外端空","color":"#2e8b57"},{"p":"K6","label":"外端空","color":"#2e8b57"}],"lines":[{"role":"narrator","say":"我在第六路下 G6、H6、J6，中间隔着 I6。"},{"role":"teacher","say":"三颗子中间空一格，叫跳三。补上中间 I6 就成四连，而且 F6、K6 两头空，会变活四。"},{"role":"narrator","say":"跳活三的威胁点常常在中间那个跳点，对手必须先堵 I6，或者提前封外端。"}],"text":"黑7 G6、黑9 H6、黑11 J6：G6-H6-_-J6 是跳活三，跳点 I6 补上就成活四（F6 / K6 开口）。"},{"title":"白12堵跳点：I6","until":12,"marks":[{"p":"I6","label":"白堵跳点","color":"#3a7fb5"},{"p":"K8","label":"前一手挡连三","color":"#c99a2e"}],"lines":[{"role":"narrator","say":"我下 I6，把中间的跳点堵住。"},{"role":"teacher","say":"连活三看两头，跳活三看中间跳点。判断对手的三连，先看它是连着的，还是中间有跳点。"},{"role":"narrator","say":"本课口诀：连三看两头，跳三看中间；两头空是活三，一头封是眠三。"}],"text":"白12 I6 堵住跳点。连活三两头空、跳活三点在中间；无论哪种活三，都不能脱先。"}],"category":"棋形布局"},{"id":"counter_four","title":"反四与先手交换：防守也能抢节奏","level":"进阶","tag":"防守","desc":"对手做活三时，不一定要马上跟着挡。如果你有一手冲四可以逼对手应手，就能反过来抢回先手。","moves":[{"p":"H8","s":"B"},{"p":"D5","s":"W"},{"p":"H9","s":"B"},{"p":"E5","s":"W"},{"p":"C5","s":"B"},{"p":"F5","s":"W"},{"p":"H10","s":"B"},{"p":"G5","s":"W"},{"p":"H5","s":"B"},{"p":"H7","s":"W"}],"scenes":[{"title":"白棋先埋下冲四：D5-E5-F5","until":6,"marks":[{"p":"G5","label":"白棋冲四点","color":"#2e8b57"},{"p":"C5","label":"白线左端被黑占","color":"#3a7fb5"}],"lines":[{"role":"narrator","say":"我在 D5、E5、F5 连成三颗，左端 C5 被黑棋占住，右端 G5 还空。"},{"role":"teacher","say":"白棋这颗三连虽然只有一头，但随时可以走 G5 变成冲四，这就是反四的本钱。"}],"text":"白2 D5、4 E5、6 F5 三连，左端 C5 被黑5占住，右端 G5 空；白棋埋下冲四伏笔。"},{"title":"黑7做活三：H8-H9-H10","until":7,"marks":[{"p":"H7","label":"活三下端","color":"#c0392b"},{"p":"H11","label":"活三上端","color":"#c0392b"}],"lines":[{"role":"narrator","say":"我下 H10，H8、H9、H10 连成活三，H7 和 H11 两头都空。"},{"role":"teacher","say":"黑棋活三出现，按直觉白棋应该马上挡 H7 或 H11。但白棋有更好的应法。"}],"text":"黑7 H10：H8-H9-H10 竖向三连，H7 / H11 两端开口，黑棋形成活三。"},{"title":"白8反四：G5","until":8,"marks":[{"p":"G5","label":"反四","color":"#2e8b57"},{"p":"H5","label":"白唯一成五点","color":"#c0392b"}],"lines":[{"role":"narrator","say":"我不挡 H7，先走 G5，D5 到 G5 冲四，H5 是唯一成五点。"},{"role":"teacher","say":"白棋这手叫反四。黑棋如果不管，白棋下一手 H5 直接成五，所以黑棋必须先挡 H5。"}],"text":"白8 G5 反四：D5-E5-F5-G5 四连，左端 C5 被黑占，H5 是唯一成五点，逼黑棋立即应手。"},{"title":"黑9被迫挡：H5","until":9,"marks":[{"p":"H5","label":"黑被迫挡五","color":"#3a7fb5"}],"lines":[{"role":"narrator","say":"我只能下 H5，堵住白棋的成五点。"},{"role":"teacher","say":"现在轮到白棋了。黑棋原本的活三还摆在那里，但白棋已经抢到先手。"}],"text":"黑9 H5 被迫封堵白棋成五点；白棋用冲四争取到一先，接下来可以回头处理黑棋的活三。"},{"title":"白10回头补防：H7","until":10,"marks":[{"p":"H7","label":"白补防","color":"#3a7fb5"},{"p":"G5","label":"白多赚一颗","color":"#2e8b57"}],"lines":[{"role":"narrator","say":"现在我再下 H7，挡住黑棋的活三下端。"},{"role":"teacher","say":"白棋先反四、再补防，比直接挡 H7 多赚了一颗 G5。记住：反四必须真的能成五，对手才会被迫跟着走。"},{"role":"narrator","say":"总结：面对活三先看自己有没有冲四，能让对手先应手，就能把防守变成先手。"}],"text":"白10 H7 补防黑棋活三。反四节奏：白8 G5 冲四→黑9 H5 挡→白10 H7 防，白棋多抢到 G5 一子。"}],"category":"攻防战术"},{"id":"double_three","title":"双活三：一子两线，对手顾不过来","level":"进阶","tag":"做杀","desc":"同一手同时形成两条活三，对手一手只能挡一条线。按无禁手规则演示；有禁手规则下黑棋要避开三三禁手。","moves":[{"p":"H8","s":"B"},{"p":"A1","s":"W"},{"p":"H7","s":"B"},{"p":"N1","s":"W"},{"p":"G9","s":"B"},{"p":"A15","s":"W"},{"p":"I9","s":"B"},{"p":"N15","s":"W"},{"p":"H9","s":"B"},{"p":"H10","s":"W"},{"p":"F9","s":"B"},{"p":"J9","s":"W"},{"p":"E9","s":"B"}],"scenes":[{"title":"两条线都等着 H9","until":7,"marks":[{"p":"H9","label":"交叉点","color":"#c0392b"},{"p":"H6","label":"竖线一端","color":"#c99a2e"},{"p":"H10","label":"竖线另一端","color":"#c99a2e"},{"p":"F9","label":"横线一端","color":"#c99a2e"},{"p":"J9","label":"横线另一端","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"请把目光放到 H9。黑棋的竖线和横线，都在等这一个交叉点。"},{"role":"narrator","say":"竖线我有 H7、H8；横线我有 G9、I9。中间就差 H9。白棋前几手都在边角脱先，我们直接看黑棋的形状。"}],"text":"黑1 H8、3 H7 是竖向两子；黑5 G9、7 I9 是横向隔位两子。H9 是两条线的共同交叉点（白棋在四角脱先）。"},{"title":"关键一手：黑9 H9","until":9,"marks":[{"p":"H9","label":"双活三点","color":"#c0392b"},{"p":"H6","label":"竖线活三端","color":"#2e8b57"},{"p":"H10","label":"竖线活三端","color":"#2e8b57"},{"p":"F9","label":"横线活三端","color":"#2e8b57"},{"p":"J9","label":"横线活三端","color":"#2e8b57"}],"lines":[{"role":"narrator","say":"我落 H9。"},{"role":"teacher","say":"这一子同时形成竖向 H7-H8-H9 和横向 G9-H9-I9 两条活三，四个端点全空，这叫双活三。"},{"role":"narrator","say":"注意：按无禁手规则这手棋成立；有禁手规则下，黑棋下 H9 是三三禁手，不能这样走。"}],"text":"黑9 H9 同时形成竖向活三（H6/H10 空）与横向活三（F9/J9 空），双活三。无禁手规则成立；有禁手规则下黑棋属三三禁手。"},{"title":"白10只能挡一条：H10","until":10,"marks":[{"p":"H10","label":"白挡竖线","color":"#3a7fb5"},{"p":"F9","label":"横线仍活","color":"#2e8b57"},{"p":"J9","label":"横线仍活","color":"#2e8b57"}],"lines":[{"role":"narrator","say":"我只能先下 H10，挡住竖线上面这一头。"},{"role":"teacher","say":"白棋一手只能挡一条线。横向的 G9-H9-I9 还是活三，黑棋立刻可以动手。"}],"text":"白10 H10 封住竖向活三上端；横向活三 G9-H9-I9 仍然完整，F9 / J9 两端开口。"},{"title":"黑11活四：F9","until":11,"marks":[{"p":"F9","label":"黑成活四","color":"#c0392b"},{"p":"E9","label":"成五点","color":"#c99a2e"},{"p":"J9","label":"成五点","color":"#c99a2e"}],"lines":[{"role":"narrator","say":"我走 F9，横向 F9、G9、H9、I9 连成四颗。"},{"role":"teacher","say":"E9 和 J9 两头都空，这是活四。白棋一手只能挡一边，另一边就是黑棋的成五点。"}],"text":"黑11 F9：F9-G9-H9-I9 四连，E9 / J9 两个成五点都空，形成活四。"},{"title":"白12挡一边，黑13成五","until":13,"marks":[{"p":"E9","label":"黑成五","color":"#c0392b"},{"p":"J9","label":"白只挡一边","color":"#3a7fb5"}],"lines":[{"role":"narrator","say":"我挡 J9。我下 E9，E9 到 I9 正好五颗，成五获胜。"},{"role":"teacher","say":"双活三的核心，是一子同时让两条线都活起来。对手顾得了一边，顾不了两边。"}],"text":"白12 J9 只封住右端；黑13 E9 在左端成五（E9-F9-G9-H9-I9），黑胜。"}],"category":"攻防战术"},{"id":"white_defense","title":"白棋防守：每一手只让对手留一个方向","level":"基础","tag":"防守","desc":"白棋不一定要和黑棋对攻。连续压住活二、活三的延伸方向，让黑棋越走越窄，就是扎实的防守。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"I8","s":"B"},{"p":"J8","s":"W"},{"p":"G7","s":"B"},{"p":"I9","s":"W"},{"p":"F6","s":"B"},{"p":"E5","s":"W"}],"scenes":[{"title":"白2直止：先压竖线","until":2,"marks":[{"p":"H9","label":"直止","color":"#3a7fb5"}],"lines":[{"role":"narrator","say":"黑棋天元 H8，我先下 H9 直止，压住它向上的方向。"},{"role":"teacher","say":"防守从第一手就开始了。贴着下不是被动，而是让黑棋少一条顺畅的线。"}],"text":"黑1 H8，白2 H9 直止：白棋第一手就限制黑棋竖向延伸。"},{"title":"白4挡横线：J8","until":4,"marks":[{"p":"J8","label":"白挡右端","color":"#3a7fb5"},{"p":"G8","label":"黑只剩左端","color":"#c99a2e"}],"lines":[{"role":"narrator","say":"黑棋 I8 成横向活二，我下 J8 挡住右边。"},{"role":"teacher","say":"G8 还在，但黑棋从两头空变成只剩一头，活二被压成了眠二。"}],"text":"黑3 I8 形成横向活二，白4 J8 封住右端；黑棋横向只剩 G8 一个方向，活二变眠二。"},{"title":"白6挡斜线：I9","until":6,"marks":[{"p":"I9","label":"白挡斜线","color":"#3a7fb5"},{"p":"F6","label":"黑只剩左端","color":"#c99a2e"}],"lines":[{"role":"narrator","say":"我换斜线，下 G7 和 H8 连成两颗。我下 I9，挡住斜线右边。"},{"role":"teacher","say":"白棋每一步都让黑棋只剩一个延伸方向，黑棋的棋子越铺越窄。"}],"text":"黑5 G7 与 H8 成斜线活二（F6 / I9 空），白6 I9 封住右端，斜线只剩 F6 一头。"},{"title":"白8补眠三：E5","until":8,"marks":[{"p":"F6","label":"黑落子","color":"#c0392b"},{"p":"E5","label":"白封唯一延伸","color":"#3a7fb5"}],"lines":[{"role":"narrator","say":"我下 F6，斜线变成 F6、G7、H8 三颗。我立刻下 E5，堵住斜线最后这个方向。"},{"role":"teacher","say":"这时候再看棋盘：黑棋横线只剩 G8，斜线被 E5 封死，已经很难形成有效威胁。"}],"text":"黑7 F6 形成单端三连（I9 被白占），白8 E5 封住最后延伸点，斜线完全被封死。"},{"title":"防守总结：先堵五，再压四三","until":8,"marks":[{"p":"H9","label":"直止","color":"#3a7fb5"},{"p":"J8","label":"挡活二","color":"#3a7fb5"},{"p":"I9","label":"挡斜线","color":"#3a7fb5"},{"p":"E5","label":"封眠三","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"白棋防守的顺序要记牢：先堵对手成五，再挡冲四，再压活三和活二。"},{"role":"narrator","say":"如果自己也有冲四或成五，可以抢先用反四交换先手。没有反击时，就老老实实让对手每次只能留一个方向。"}],"text":"防守优先级：对手成五／冲四 > 活四 > 活三 > 活二。白2 H9、白4 J8、白6 I9、白8 E5 每一步都把黑棋从双向压成单向。"}],"category":"攻防战术"},{"id":"forbidden_more","title":"四四与长连：黑棋禁手还有哪些","level":"进阶","tag":"规则","desc":"除了三三，黑棋在有禁手规则下还不能走四四和长连。看清禁手点和合法成五的区别。","moves":[{"p":"H8","s":"B"},{"p":"A1","s":"W"},{"p":"H7","s":"B"},{"p":"N1","s":"W"},{"p":"H6","s":"B"},{"p":"A15","s":"W"},{"p":"F9","s":"B"},{"p":"N15","s":"W"},{"p":"G9","s":"B"},{"p":"B15","s":"W"},{"p":"I9","s":"B"},{"p":"O15","s":"W"},{"p":"D2","s":"B"},{"p":"O1","s":"W"},{"p":"F2","s":"B"},{"p":"A4","s":"W"},{"p":"G2","s":"B"},{"p":"N4","s":"W"},{"p":"H2","s":"B"},{"p":"O4","s":"W"},{"p":"I2","s":"B"}],"scenes":[{"title":"两条线在 H9 交汇","until":9,"marks":[{"p":"H9","label":"交汇点","color":"#c0392b"},{"p":"H5","label":"竖线一端","color":"#c99a2e"},{"p":"H10","label":"竖线另一端","color":"#c99a2e"},{"p":"E9","label":"横线一端","color":"#c99a2e"},{"p":"J9","label":"横线另一端","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"先看 H9 这个点。黑棋竖向已有 H6、H7、H8 三颗，横向已有 F9、G9。"},{"role":"narrator","say":"如果我在 H9 落子，会同时形成竖向四和横向四。"}],"text":"黑1 H8、3 H7、5 H6 竖向三连，黑7 F9、9 G9 横向两子，H9 是两条线的交汇点。"},{"title":"黑若下 H9：四四禁手","until":11,"marks":[{"p":"H9","label":"四四禁手","color":"#c0392b"},{"p":"H5","label":"竖线成五点","color":"#c99a2e"},{"p":"H10","label":"竖线成五点","color":"#c99a2e"},{"p":"E9","label":"横线成五点","color":"#c99a2e"},{"p":"J9","label":"横线成五点","color":"#c99a2e"}],"lines":[{"role":"narrator","say":"我补了 I9，横向变成 F9、G9、空 H9、I9。"},{"role":"teacher","say":"此时黑棋下 H9，竖向 H6 到 H9 是四，横向 F9 到 I9 也是四，一手同时成两个四，属于四四禁手。"},{"role":"narrator","say":"四四禁手：同一手同时形成两个或更多四。注意，若这一手同时成五，则算成五获胜，不算禁手。"}],"text":"黑11 I9 后，H9 空着。黑若下 H9：竖向 H6-H9 成四（H5/H10 可成五），横向 F9-I9 成四（E9/J9 可成五），构成四四禁手。"},{"title":"白12脱先，禁手点仍在","until":12,"marks":[{"p":"H9","label":"黑不能下","color":"#c0392b"}],"lines":[{"role":"narrator","say":"我走 O15，这个 H9 留给你自己看。"},{"role":"teacher","say":"有禁手规则下，黑棋不能走 H9；如果强行走下去，直接判负。白棋反而可以合法地占 H9。"}],"text":"白12 O15 脱先；H9 仍是黑棋四四禁手点，黑不可下，白棋无禁手限制可以下。"},{"title":"长连禁手：D2 到 I2 六连","until":21,"marks":[{"p":"E2","label":"长连禁手（六连）","color":"#c0392b"},{"p":"J2","label":"合法成五点","color":"#2e8b57"}],"lines":[{"role":"narrator","say":"换个地方看。我在第二路摆了 D2、F2、G2、H2、I2，中间 E2 空着。"},{"role":"teacher","say":"如果黑棋下 E2，D2 到 I2 会连成六颗。超过五颗叫长连，黑棋下 E2 是长连禁手。"},{"role":"narrator","say":"但黑棋如果下 J2，F2 到 J2 正好五颗，这是合法的成五获胜。多一颗不行，少一颗不对。"}],"text":"黑13 D2、15 F2、17 G2、19 H2、21 I2：若黑下 E2，D2-E2-F2-G2-H2-I2 六连，属长连禁手；若下 J2，F2-J2 正好五连，成五获胜。"},{"title":"总结：黑棋三类禁手","until":21,"marks":[{"p":"H9","label":"四四禁手","color":"#c0392b"},{"p":"E2","label":"长连禁手","color":"#c0392b"},{"p":"J2","label":"合法成五","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"有禁手规则下，黑棋三类禁手：三三、四四、长连。"},{"role":"narrator","say":"落子前我先数一数：这一手同时成几个三、几个四，会不会超过五颗。白棋没有禁手，还可以利用黑棋的禁手点反制。"},{"role":"narrator","say":"无禁手规则下，这些限制都不生效。"}],"text":"连珠有禁手：黑棋禁三三、四四、长连；恰好成五算胜。白棋无禁手。无禁手规则下不限制。"}],"category":"禁手专题"},{"id":"opening_principles","title":"开局原则：占中心、留连接、别急冲","level":"基础","tag":"开局","desc":"开局不是背定式，而是每一步都让棋子保持联系、让对手顾不过来。看一子两用怎样建立优势。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"I9","s":"B"},{"p":"G7","s":"W"},{"p":"I8","s":"B"},{"p":"J8","s":"W"},{"p":"I10","s":"B"}],"scenes":[{"title":"黑1天元，白2直止","until":2,"marks":[{"p":"H8","label":"中心","color":"#c0392b"},{"p":"H9","label":"白直止","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"开局第一步，黑棋下天元 H8，白棋 H9 直止。"},{"role":"narrator","say":"中心点向四个方向距离相等，下一步我要找能同时联系多条线的位置。"}],"text":"黑1 H8 天元，白2 H9 直止；开局先占中心，再寻找多方向连接。"},{"title":"黑3斜线联系：I9","until":3,"marks":[{"p":"H8","label":"黑1","color":"#c0392b"},{"p":"I9","label":"黑3","color":"#c0392b"},{"p":"G7","label":"斜线一端","color":"#2e8b57"},{"p":"J10","label":"斜线另一端","color":"#2e8b57"}],"lines":[{"role":"narrator","say":"我下 I9，和 H8 连成斜线活二。"},{"role":"teacher","say":"G7 和 J10 两头都空。直止压住竖线，黑棋就从斜线找发展。"}],"text":"黑3 I9 与 H8 成斜线活二，G7 / J10 两端开口。"},{"title":"白4挡斜线：G7","until":4,"marks":[{"p":"G7","label":"白挡一端","color":"#3a7fb5"},{"p":"J10","label":"仍空","color":"#2e8b57"}],"lines":[{"role":"narrator","say":"我下 G7，挡住斜线左端。"},{"role":"teacher","say":"白棋依旧采用压单端的思路，但黑棋的中心位置还有别的连接点。"}],"text":"白4 G7 封住斜线左端，黑棋仍有 J10 一端，但更需要一子多用的位置。"},{"title":"黑5一子两用：I8","until":5,"marks":[{"p":"I8","label":"一子两用","color":"#c0392b"},{"p":"H8","label":"横向连接","color":"#2e8b57"},{"p":"I9","label":"竖向连接","color":"#2e8b57"}],"lines":[{"role":"narrator","say":"我下 I8。它既和 H8 横连，又和 I9 竖连。"},{"role":"teacher","say":"好棋不只看连成几个，而看一颗子同时照顾几条线。I8 让自己在横、竖、斜三个方向都保持联系。"},{"role":"narrator","say":"开局阶段不要急着冲四。先占一子两用的点，空间和连接会一起变好。"}],"text":"黑5 I8 一子两用：向左连 H8 成横向二，向上连 I9 成竖向二，同时保持 H8-I9 斜线联系。"},{"title":"白6压横线，黑7做活三","until":7,"marks":[{"p":"J8","label":"白压右端","color":"#3a7fb5"},{"p":"I7","label":"竖线活三端","color":"#2e8b57"},{"p":"I11","label":"竖线活三端","color":"#2e8b57"},{"p":"I10","label":"黑7","color":"#c0392b"}],"lines":[{"role":"narrator","say":"我下 J8，压住黑棋横线右端。我下 I10，竖向 I8、I9、I10 连成三颗。"},{"role":"teacher","say":"I7 和 I11 两头都空，这是活三。开局占中心、留连接，机会自然会出现。"}],"text":"白6 J8 压住横向右端；黑7 I10：I8-I9-I10 竖向三连，I7 / I11 两端开口，形成活三。"}],"category":"开局定式"},{"id":"attack_order","title":"算杀顺序：先四后三，活四收网","level":"进阶","tag":"算杀","desc":"同样能赢的棋，也有先后顺序。看黑棋怎样先用冲四逼应，再把活三升级成活四收网。","moves":[{"p":"H8","s":"B"},{"p":"H11","s":"W"},{"p":"H9","s":"B"},{"p":"N1","s":"W"},{"p":"H10","s":"B"},{"p":"A15","s":"W"},{"p":"G7","s":"B"},{"p":"N15","s":"W"},{"p":"F6","s":"B"},{"p":"B15","s":"W"},{"p":"H7","s":"B"},{"p":"H6","s":"W"},{"p":"I9","s":"B"}],"scenes":[{"title":"看清两条线：竖线与斜线","until":10,"marks":[{"p":"H7","label":"冲四点","color":"#c0392b"},{"p":"E5","label":"斜线一端","color":"#2e8b57"},{"p":"I9","label":"斜线另一端","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"黑棋竖向 H8、H9、H10 三颗，上面 H11 被白棋占住，下面是 H7。"},{"role":"narrator","say":"我还有斜线 F6、G7、H8 三颗，E5 和 I9 两头都空。"},{"role":"teacher","say":"一边可以冲四，一边是活三。算杀时先走冲四，逼对手应手，再动活三。"}],"text":"黑1 H8、3 H9、5 H10 竖向三连，白2 H11 提前占住上端，黑下端 H7 可冲四；黑7 G7、9 F6 与 H8 成斜线活三（E5 / I9 空）。"},{"title":"先冲四：黑11 H7","until":11,"marks":[{"p":"H7","label":"冲四","color":"#c0392b"},{"p":"H6","label":"唯一成五点","color":"#c99a2e"}],"lines":[{"role":"narrator","say":"我先下 H7，H7 到 H10 连成四颗，H6 是唯一成五点。"},{"role":"teacher","say":"白棋 H11 已经封住上端，所以这是冲四，白棋必须立刻挡 H6。"}],"text":"黑11 H7 冲四：H7-H8-H9-H10 四连，上端 H11 白占，唯一成五点 H6，白棋必须应手。"},{"title":"白12被迫挡：H6","until":12,"marks":[{"p":"H6","label":"白挡五","color":"#3a7fb5"},{"p":"E5","label":"斜线仍活三","color":"#2e8b57"},{"p":"I9","label":"斜线仍活三","color":"#2e8b57"}],"lines":[{"role":"narrator","say":"我只能下 H6，挡住竖线。"},{"role":"teacher","say":"白棋这一手是被迫的。黑棋的斜线 F6-G7-H8 还在，E5 和 I9 两个方向都空。"}],"text":"白12 H6 封堵竖向成五点；黑棋斜线活三 F6-G7-H8 保持完整，两端 E5 / I9 仍然空着。"},{"title":"再活四：黑13 I9","until":13,"marks":[{"p":"I9","label":"黑13","color":"#c0392b"},{"p":"E5","label":"成五点","color":"#c99a2e"},{"p":"J10","label":"成五点","color":"#c99a2e"}],"lines":[{"role":"narrator","say":"我下 I9，斜线 F6、G7、H8、I9 连成四颗。"},{"role":"teacher","say":"E5 和 J10 两头都空，这是活四。白棋一手只能挡一个点，黑棋下一手必成五。"}],"text":"黑13 I9：F6-G7-H8-I9 斜线四连，E5 / J10 两个成五点都空，形成活四，白棋无法同时封堵。"},{"title":"顺序总结：先四后三","until":13,"marks":[{"p":"H7","label":"①冲四","color":"#c0392b"},{"p":"H6","label":"②白应","color":"#3a7fb5"},{"p":"I9","label":"③活四","color":"#c0392b"},{"p":"E5","label":"④成五点","color":"#c99a2e"},{"p":"J10","label":"④成五点","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"复盘这条线：先冲四逼白挡 H6，再走 I9 把斜线活三变成活四。每一步都带着先手。"},{"role":"narrator","say":"口诀：有四先冲四，无四做活三；冲四要算清对手唯一应手，活三要保留两个延伸点。"}],"text":"算杀顺序：黑11 H7 冲四 → 白12 H6 唯一挡 → 黑13 I9 斜线活四（E5 / J10 双成五点）。先四后三，步步先手。"}],"category":"攻防战术"},{"id":"common_mistakes","title":"复盘五问：业余棋手最常见的失误","level":"实战","tag":"复盘","desc":"用一盘棋的五个关键时刻，教你落子前和复盘时的五个自检问题，把“看不出问题”变成“知道查什么”。","moves":[{"p":"H8","s":"B"},{"p":"H11","s":"W"},{"p":"H9","s":"B"},{"p":"N1","s":"W"},{"p":"H10","s":"B"},{"p":"A15","s":"W"},{"p":"G7","s":"B"},{"p":"N15","s":"W"},{"p":"F6","s":"B"},{"p":"B15","s":"W"},{"p":"H7","s":"B"},{"p":"H6","s":"W"},{"p":"I9","s":"B"}],"scenes":[{"title":"自检一：对手的活三，我防了吗？","until":10,"marks":[{"p":"E5","label":"对手活三延伸点","color":"#c0392b"},{"p":"I9","label":"对手活三延伸点","color":"#c0392b"},{"p":"B15","label":"白10脱先","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"先看白棋第10手。黑棋斜线 F6、G7、H8 已经是活三，白棋却走到 B15 占边角。"},{"role":"narrator","say":"我当时只想着自己围地，没注意对手斜线两头都空。复盘第一问：对手有没有活三、冲四？有活三，必须马上挡一端或堵中间。"}],"text":"黑7 G7、9 F6 与 H8 形成斜线活三（E5 / I9 空），白10 B15 脱先漏防，是全局最关键失误。"},{"title":"自检二：我有冲四，为什么先做别的？","until":11,"marks":[{"p":"H7","label":"黑11冲四","color":"#c0392b"},{"p":"H6","label":"唯一防点","color":"#c99a2e"}],"lines":[{"role":"narrator","say":"黑棋下 H7，竖线 H7 到 H10 冲四，逼白棋挡 H6。"},{"role":"teacher","say":"第二问：如果有冲四，能不能先冲四？冲四是强制手，对手没有选择，节奏就在你手里。"}],"text":"黑11 H7 冲四：H7-H10 四连，H11 白占，H6 唯一成五点，白必须应。"},{"title":"自检三：被迫应手时，有没有别的反击？","until":12,"marks":[{"p":"H6","label":"白12唯一挡","color":"#3a7fb5"},{"p":"E5","label":"白若有反四可抢","color":"#2e8b57"}],"lines":[{"role":"narrator","say":"我下 H6 挡住冲四。"},{"role":"teacher","say":"第三问：对手冲四时，先看能不能成五获胜，再看有没有反四；都没有，就必须老老实实堵成五点。"}],"text":"白12 H6 封堵黑棋成五点，这是唯一正确应手；若白棋自己有反四或成五，可以优先抢手。"},{"title":"自检四：算杀有没有算到最后一步？","until":13,"marks":[{"p":"I9","label":"黑13活四","color":"#c0392b"},{"p":"E5","label":"成五点","color":"#c99a2e"},{"p":"J10","label":"成五点","color":"#c99a2e"}],"lines":[{"role":"narrator","say":"白棋挡完，我下 I9，斜线变成活四，E5 和 J10 两头都能成五。"},{"role":"teacher","say":"第四问：算杀不能只算到“我做出活三”，要一直算到活四、双成五点。看到两头空，才算真正算清。"}],"text":"黑13 I9：F6-G7-H8-I9 活四，E5 / J10 双成五点，白棋无法兼顾，黑胜。"},{"title":"自检五：落子前查禁手了吗？","until":13,"marks":[{"p":"H7","label":"本局黑棋无禁手","color":"#2e8b57"},{"p":"H9","label":"若双三需避开","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"第五问：有禁手规则下，落子前数一数，这一手会不会同时形成两个三、两个四，或者六连以上。"},{"role":"narrator","say":"本局黑棋 H7 冲四、I9 活四都是合法手，没有形成禁手。复盘不是看输赢就结束，而是每局问自己五个问题：防活三了吗？"},{"role":"narrator","say":"先冲四了吗？应手对吗？算到底了吗？查禁手了吗？"}],"text":"本局黑11 H7、黑13 I9 均为合法手，不构成禁手。实战中如有禁手规则，黑棋需避开三三、四四、长连。"}],"category":"实战复盘"},{"id":"open_hanxing","title":"开局定式：寒星（D1）","category":"开局定式","level":"开局","tag":"直止 D1","desc":"寒星是标准二十六开局之一，白2在 H9 直止，黑3落 H10。本课用三页看懂它的形状、联络点和基本应对。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"H10","s":"B"}],"scenes":[{"title":"前两手：直止 H9","until":2,"marks":[{"p":"H8","label":"黑1 天元","color":"#c0392b"},{"p":"H9","label":"白2 直止","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"黑1下在天元 H8，白2落在 H9，紧贴黑棋上方，这叫直止。"},{"role":"narrator","say":"直止：白2贴在黑1正上方，左右对称。二十六种标准开局，就是由白2的方向和黑3的位置共同决定的。"}],"text":"直止：白2贴在黑1正上方，左右对称。"},{"title":"黑3 H10：寒星（D1）","until":3,"marks":[{"p":"H10","label":"黑3 寒星","color":"#c0392b"}],"lines":[{"role":"teacher","say":"黑3落在 H10，这个形状就是寒星，国际编号 D1。"},{"role":"narrator","say":"黑1与黑3在同一条线或斜线上、中间隔一路，属于“间打”，所以名字以“星”结尾。"},{"role":"narrator","say":"记住规律：隔一路成星，贴身相连或马步成月。"}],"text":"黑1 H8、白2 H9、黑3 H10，构成直止开局寒星（D1）。黑1与黑3在同一条线或斜线上、中间隔一路，属于“间打”，所以名字以“星”结尾。"},{"title":"棋形要点：看联络与延伸","until":3,"marks":[{"p":"G9","label":"先看这里","color":"#c0392b"},{"p":"I9","label":"延伸点","color":"#2e8b57"},{"p":"F10","label":"延伸点","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"看棋盘上的标记：G9、I9、F10。这些点能让黑棋的两颗子互相照应，是后续发展的重点。"},{"role":"narrator","say":"开局不要只背坐标，要看懂两颗黑子在哪条线上有联系，哪些点能把它们连成面。"}],"text":"推荐先观察 G9、I9、F10 这些联络/延伸点。开局阶段优先占据能同时照顾两个方向的交叉点。"},{"title":"怎么下：评价与白棋应对","until":3,"marks":[{"p":"H10","label":"寒星 三手成形","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"寒星通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。"},{"role":"teacher","say":"白棋的思路是靠近黑棋、限制一侧，同时保持自己的连接，不要只看黑棋前面两颗子。"},{"role":"narrator","say":"记住：开局定式只是起点，真正决定胜负的是每一手有没有先手、有没有留下两个方向。"}],"text":"开局评价：寒星通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。 白棋以贴近限制、保持自身连接为主。"}]},{"id":"open_xiyue","title":"开局定式：溪月（D2）","category":"开局定式","level":"开局","tag":"直止 D2","desc":"溪月是标准二十六开局之一，白2在 H9 直止，黑3落 I10。本课用三页看懂它的形状、联络点和基本应对。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"I10","s":"B"}],"scenes":[{"title":"前两手：直止 H9","until":2,"marks":[{"p":"H8","label":"黑1 天元","color":"#c0392b"},{"p":"H9","label":"白2 直止","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"黑1下在天元 H8，白2落在 H9，紧贴黑棋上方，这叫直止。"},{"role":"narrator","say":"直止：白2贴在黑1正上方，左右对称。二十六种标准开局，就是由白2的方向和黑3的位置共同决定的。"}],"text":"直止：白2贴在黑1正上方，左右对称。"},{"title":"黑3 I10：溪月（D2）","until":3,"marks":[{"p":"I10","label":"黑3 溪月","color":"#c0392b"}],"lines":[{"role":"teacher","say":"黑3落在 I10，这个形状就是溪月，国际编号 D2。"},{"role":"narrator","say":"黑1与黑3错开成马步，属于“桂马打”，所以名字以“月”结尾。记住规律：隔一路成星，贴身相连或马步成月。"}],"text":"黑1 H8、白2 H9、黑3 I10，构成直止开局溪月（D2）。黑1与黑3错开成马步，属于“桂马打”，所以名字以“月”结尾。"},{"title":"棋形要点：看联络与延伸","until":3,"marks":[{"p":"I9","label":"先看这里","color":"#c0392b"},{"p":"H10","label":"延伸点","color":"#2e8b57"},{"p":"I8","label":"延伸点","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"看棋盘上的标记：I9、H10、I8。这些点能让黑棋的两颗子互相照应，是后续发展的重点。"},{"role":"narrator","say":"开局不要只背坐标，要看懂两颗黑子在哪条线上有联系，哪些点能把它们连成面。"}],"text":"推荐先观察 I9、H10、I8 这些联络/延伸点。开局阶段优先占据能同时照顾两个方向的交叉点。"},{"title":"怎么下：评价与白棋应对","until":3,"marks":[{"p":"I10","label":"溪月 三手成形","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"溪月通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。"},{"role":"teacher","say":"白棋的思路是靠近黑棋、限制一侧，同时保持自己的连接，不要只看黑棋前面两颗子。"},{"role":"narrator","say":"记住：开局定式只是起点，真正决定胜负的是每一手有没有先手、有没有留下两个方向。"}],"text":"开局评价：溪月通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。 白棋以贴近限制、保持自身连接为主。"}]},{"id":"open_shuxing","title":"开局定式：疏星（D3）","category":"开局定式","level":"开局","tag":"直止 D3","desc":"疏星是标准二十六开局之一，白2在 H9 直止，黑3落 J10。本课用三页看懂它的形状、联络点和基本应对。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"J10","s":"B"}],"scenes":[{"title":"前两手：直止 H9","until":2,"marks":[{"p":"H8","label":"黑1 天元","color":"#c0392b"},{"p":"H9","label":"白2 直止","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"黑1下在天元 H8，白2落在 H9，紧贴黑棋上方，这叫直止。"},{"role":"narrator","say":"直止：白2贴在黑1正上方，左右对称。二十六种标准开局，就是由白2的方向和黑3的位置共同决定的。"}],"text":"直止：白2贴在黑1正上方，左右对称。"},{"title":"黑3 J10：疏星（D3）","until":3,"marks":[{"p":"J10","label":"黑3 疏星","color":"#c0392b"}],"lines":[{"role":"teacher","say":"黑3落在 J10，这个形状就是疏星，国际编号 D3。"},{"role":"narrator","say":"黑1与黑3在同一条线或斜线上、中间隔一路，属于“间打”，所以名字以“星”结尾。"},{"role":"narrator","say":"记住规律：隔一路成星，贴身相连或马步成月。"}],"text":"黑1 H8、白2 H9、黑3 J10，构成直止开局疏星（D3）。黑1与黑3在同一条线或斜线上、中间隔一路，属于“间打”，所以名字以“星”结尾。"},{"title":"棋形要点：看联络与延伸","until":3,"marks":[{"p":"I9","label":"先看这里","color":"#c0392b"},{"p":"H10","label":"延伸点","color":"#2e8b57"},{"p":"J8","label":"延伸点","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"看棋盘上的标记：I9、H10、J8。这些点能让黑棋的两颗子互相照应，是后续发展的重点。"},{"role":"narrator","say":"开局不要只背坐标，要看懂两颗黑子在哪条线上有联系，哪些点能把它们连成面。"}],"text":"推荐先观察 I9、H10、J8 这些联络/延伸点。开局阶段优先占据能同时照顾两个方向的交叉点。"},{"title":"怎么下：评价与白棋应对","until":3,"marks":[{"p":"J10","label":"疏星 三手成形","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"疏星整体相对均衡，双方都能下，是练习开局和理解定式的常用选择。"},{"role":"teacher","say":"白棋的思路是靠近黑棋、限制一侧，同时保持自己的连接，不要只看黑棋前面两颗子。"},{"role":"narrator","say":"记住：开局定式只是起点，真正决定胜负的是每一手有没有先手、有没有留下两个方向。"}],"text":"开局评价：疏星整体相对均衡，双方都能下，是练习开局和理解定式的常用选择。 白棋以贴近限制、保持自身连接为主。"}]},{"id":"open_huayue","title":"开局定式：花月（D4）","category":"开局定式","level":"开局","tag":"直止 D4","desc":"花月是标准二十六开局之一，白2在 H9 直止，黑3落 I9。本课用三页看懂它的形状、联络点和基本应对。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"I9","s":"B"}],"scenes":[{"title":"前两手：直止 H9","until":2,"marks":[{"p":"H8","label":"黑1 天元","color":"#c0392b"},{"p":"H9","label":"白2 直止","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"黑1下在天元 H8，白2落在 H9，紧贴黑棋上方，这叫直止。"},{"role":"narrator","say":"直止：白2贴在黑1正上方，左右对称。二十六种标准开局，就是由白2的方向和黑3的位置共同决定的。"}],"text":"直止：白2贴在黑1正上方，左右对称。"},{"title":"黑3 I9：花月（D4）","until":3,"marks":[{"p":"I9","label":"黑3 花月","color":"#c0392b"}],"lines":[{"role":"teacher","say":"黑3落在 I9，这个形状就是花月，国际编号 D4。"},{"role":"narrator","say":"黑1与黑3紧贴相连，属于“连打”，所以名字以“月”结尾。记住规律：隔一路成星，贴身相连或马步成月。"}],"text":"黑1 H8、白2 H9、黑3 I9，构成直止开局花月（D4）。黑1与黑3紧贴相连，属于“连打”，所以名字以“月”结尾。"},{"title":"棋形要点：看联络与延伸","until":3,"marks":[{"p":"I8","label":"先看这里","color":"#c0392b"},{"p":"G9","label":"延伸点","color":"#2e8b57"},{"p":"H10","label":"延伸点","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"看棋盘上的标记：I8、G9、H10。这些点能让黑棋的两颗子互相照应，是后续发展的重点。"},{"role":"narrator","say":"开局不要只背坐标，要看懂两颗黑子在哪条线上有联系，哪些点能把它们连成面。"}],"text":"推荐先观察 I8、G9、H10 这些联络/延伸点。开局阶段优先占据能同时照顾两个方向的交叉点。"},{"title":"怎么下：评价与白棋应对","until":3,"marks":[{"p":"I9","label":"花月 三手成形","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"在连珠有禁手规则下，花月被研究为黑方必胜开局，正式比赛通常要配合开局交换或五手两打规则来平衡。"},{"role":"teacher","say":"白棋的思路是靠近黑棋、限制一侧，同时保持自己的连接，不要只看黑棋前面两颗子。"},{"role":"narrator","say":"记住：开局定式只是起点，真正决定胜负的是每一手有没有先手、有没有留下两个方向。"}],"text":"开局评价：在连珠有禁手规则下，花月被研究为黑方必胜开局，正式比赛通常要配合开局交换或五手两打规则来平衡。 白棋以贴近限制、保持自身连接为主。"}]},{"id":"open_canyue","title":"开局定式：残月（D5）","category":"开局定式","level":"开局","tag":"直止 D5","desc":"残月是标准二十六开局之一，白2在 H9 直止，黑3落 J9。本课用三页看懂它的形状、联络点和基本应对。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"J9","s":"B"}],"scenes":[{"title":"前两手：直止 H9","until":2,"marks":[{"p":"H8","label":"黑1 天元","color":"#c0392b"},{"p":"H9","label":"白2 直止","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"黑1下在天元 H8，白2落在 H9，紧贴黑棋上方，这叫直止。"},{"role":"narrator","say":"直止：白2贴在黑1正上方，左右对称。二十六种标准开局，就是由白2的方向和黑3的位置共同决定的。"}],"text":"直止：白2贴在黑1正上方，左右对称。"},{"title":"黑3 J9：残月（D5）","until":3,"marks":[{"p":"J9","label":"黑3 残月","color":"#c0392b"}],"lines":[{"role":"teacher","say":"黑3落在 J9，这个形状就是残月，国际编号 D5。"},{"role":"narrator","say":"黑1与黑3错开成马步，属于“桂马打”，所以名字以“月”结尾。记住规律：隔一路成星，贴身相连或马步成月。"}],"text":"黑1 H8、白2 H9、黑3 J9，构成直止开局残月（D5）。黑1与黑3错开成马步，属于“桂马打”，所以名字以“月”结尾。"},{"title":"棋形要点：看联络与延伸","until":3,"marks":[{"p":"I8","label":"先看这里","color":"#c0392b"},{"p":"I9","label":"延伸点","color":"#2e8b57"},{"p":"J8","label":"延伸点","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"看棋盘上的标记：I8、I9、J8。这些点能让黑棋的两颗子互相照应，是后续发展的重点。"},{"role":"narrator","say":"开局不要只背坐标，要看懂两颗黑子在哪条线上有联系，哪些点能把它们连成面。"}],"text":"推荐先观察 I8、I9、J8 这些联络/延伸点。开局阶段优先占据能同时照顾两个方向的交叉点。"},{"title":"怎么下：评价与白棋应对","until":3,"marks":[{"p":"J9","label":"残月 三手成形","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"残月通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。"},{"role":"teacher","say":"白棋的思路是靠近黑棋、限制一侧，同时保持自己的连接，不要只看黑棋前面两颗子。"},{"role":"narrator","say":"记住：开局定式只是起点，真正决定胜负的是每一手有没有先手、有没有留下两个方向。"}],"text":"开局评价：残月通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。 白棋以贴近限制、保持自身连接为主。"}]},{"id":"open_yuyue","title":"开局定式：雨月（D6）","category":"开局定式","level":"开局","tag":"直止 D6","desc":"雨月是标准二十六开局之一，白2在 H9 直止，黑3落 I8。本课用三页看懂它的形状、联络点和基本应对。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"I8","s":"B"}],"scenes":[{"title":"前两手：直止 H9","until":2,"marks":[{"p":"H8","label":"黑1 天元","color":"#c0392b"},{"p":"H9","label":"白2 直止","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"黑1下在天元 H8，白2落在 H9，紧贴黑棋上方，这叫直止。"},{"role":"narrator","say":"直止：白2贴在黑1正上方，左右对称。二十六种标准开局，就是由白2的方向和黑3的位置共同决定的。"}],"text":"直止：白2贴在黑1正上方，左右对称。"},{"title":"黑3 I8：雨月（D6）","until":3,"marks":[{"p":"I8","label":"黑3 雨月","color":"#c0392b"}],"lines":[{"role":"teacher","say":"黑3落在 I8，这个形状就是雨月，国际编号 D6。"},{"role":"narrator","say":"黑1与黑3紧贴相连，属于“连打”，所以名字以“月”结尾。记住规律：隔一路成星，贴身相连或马步成月。"}],"text":"黑1 H8、白2 H9、黑3 I8，构成直止开局雨月（D6）。黑1与黑3紧贴相连，属于“连打”，所以名字以“月”结尾。"},{"title":"棋形要点：看联络与延伸","until":3,"marks":[{"p":"G8","label":"先看这里","color":"#c0392b"},{"p":"H7","label":"延伸点","color":"#2e8b57"},{"p":"I7","label":"延伸点","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"看棋盘上的标记：G8、H7、I7。这些点能让黑棋的两颗子互相照应，是后续发展的重点。"},{"role":"narrator","say":"开局不要只背坐标，要看懂两颗黑子在哪条线上有联系，哪些点能把它们连成面。"}],"text":"推荐先观察 G8、H7、I7 这些联络/延伸点。开局阶段优先占据能同时照顾两个方向的交叉点。"},{"title":"怎么下：评价与白棋应对","until":3,"marks":[{"p":"I8","label":"雨月 三手成形","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"雨月通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。"},{"role":"teacher","say":"白棋的思路是靠近黑棋、限制一侧，同时保持自己的连接，不要只看黑棋前面两颗子。"},{"role":"narrator","say":"记住：开局定式只是起点，真正决定胜负的是每一手有没有先手、有没有留下两个方向。"}],"text":"开局评价：雨月通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。 白棋以贴近限制、保持自身连接为主。"}]},{"id":"open_jinxing","title":"开局定式：金星（D7）","category":"开局定式","level":"开局","tag":"直止 D7","desc":"金星是标准二十六开局之一，白2在 H9 直止，黑3落 J8。本课用三页看懂它的形状、联络点和基本应对。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"J8","s":"B"}],"scenes":[{"title":"前两手：直止 H9","until":2,"marks":[{"p":"H8","label":"黑1 天元","color":"#c0392b"},{"p":"H9","label":"白2 直止","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"黑1下在天元 H8，白2落在 H9，紧贴黑棋上方，这叫直止。"},{"role":"narrator","say":"直止：白2贴在黑1正上方，左右对称。二十六种标准开局，就是由白2的方向和黑3的位置共同决定的。"}],"text":"直止：白2贴在黑1正上方，左右对称。"},{"title":"黑3 J8：金星（D7）","until":3,"marks":[{"p":"J8","label":"黑3 金星","color":"#c0392b"}],"lines":[{"role":"teacher","say":"黑3落在 J8，这个形状就是金星，国际编号 D7。"},{"role":"narrator","say":"黑1与黑3在同一条线或斜线上、中间隔一路，属于“间打”，所以名字以“星”结尾。"},{"role":"narrator","say":"记住规律：隔一路成星，贴身相连或马步成月。"}],"text":"黑1 H8、白2 H9、黑3 J8，构成直止开局金星（D7）。黑1与黑3在同一条线或斜线上、中间隔一路，属于“间打”，所以名字以“星”结尾。"},{"title":"棋形要点：看联络与延伸","until":3,"marks":[{"p":"I8","label":"先看这里","color":"#c0392b"},{"p":"I7","label":"延伸点","color":"#2e8b57"},{"p":"I9","label":"延伸点","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"看棋盘上的标记：I8、I7、I9。这些点能让黑棋的两颗子互相照应，是后续发展的重点。"},{"role":"narrator","say":"开局不要只背坐标，要看懂两颗黑子在哪条线上有联系，哪些点能把它们连成面。"}],"text":"推荐先观察 I8、I7、I9 这些联络/延伸点。开局阶段优先占据能同时照顾两个方向的交叉点。"},{"title":"怎么下：评价与白棋应对","until":3,"marks":[{"p":"J8","label":"金星 三手成形","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"金星通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。"},{"role":"teacher","say":"白棋的思路是靠近黑棋、限制一侧，同时保持自己的连接，不要只看黑棋前面两颗子。"},{"role":"narrator","say":"记住：开局定式只是起点，真正决定胜负的是每一手有没有先手、有没有留下两个方向。"}],"text":"开局评价：金星通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。 白棋以贴近限制、保持自身连接为主。"}]},{"id":"open_songyue","title":"开局定式：松月（D8）","category":"开局定式","level":"开局","tag":"直止 D8","desc":"松月是标准二十六开局之一，白2在 H9 直止，黑3落 H7。本课用三页看懂它的形状、联络点和基本应对。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"H7","s":"B"}],"scenes":[{"title":"前两手：直止 H9","until":2,"marks":[{"p":"H8","label":"黑1 天元","color":"#c0392b"},{"p":"H9","label":"白2 直止","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"黑1下在天元 H8，白2落在 H9，紧贴黑棋上方，这叫直止。"},{"role":"narrator","say":"直止：白2贴在黑1正上方，左右对称。二十六种标准开局，就是由白2的方向和黑3的位置共同决定的。"}],"text":"直止：白2贴在黑1正上方，左右对称。"},{"title":"黑3 H7：松月（D8）","until":3,"marks":[{"p":"H7","label":"黑3 松月","color":"#c0392b"}],"lines":[{"role":"teacher","say":"黑3落在 H7，这个形状就是松月，国际编号 D8。"},{"role":"narrator","say":"黑1与黑3紧贴相连，属于“连打”，所以名字以“月”结尾。记住规律：隔一路成星，贴身相连或马步成月。"}],"text":"黑1 H8、白2 H9、黑3 H7，构成直止开局松月（D8）。黑1与黑3紧贴相连，属于“连打”，所以名字以“月”结尾。"},{"title":"棋形要点：看联络与延伸","until":3,"marks":[{"p":"G7","label":"先看这里","color":"#c0392b"},{"p":"G8","label":"延伸点","color":"#2e8b57"},{"p":"H6","label":"延伸点","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"看棋盘上的标记：G7、G8、H6。这些点能让黑棋的两颗子互相照应，是后续发展的重点。"},{"role":"narrator","say":"开局不要只背坐标，要看懂两颗黑子在哪条线上有联系，哪些点能把它们连成面。"}],"text":"推荐先观察 G7、G8、H6 这些联络/延伸点。开局阶段优先占据能同时照顾两个方向的交叉点。"},{"title":"怎么下：评价与白棋应对","until":3,"marks":[{"p":"H7","label":"松月 三手成形","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"松月通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。"},{"role":"teacher","say":"白棋的思路是靠近黑棋、限制一侧，同时保持自己的连接，不要只看黑棋前面两颗子。"},{"role":"narrator","say":"记住：开局定式只是起点，真正决定胜负的是每一手有没有先手、有没有留下两个方向。"}],"text":"开局评价：松月通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。 白棋以贴近限制、保持自身连接为主。"}]},{"id":"open_qiuyue","title":"开局定式：丘月（D9）","category":"开局定式","level":"开局","tag":"直止 D9","desc":"丘月是标准二十六开局之一，白2在 H9 直止，黑3落 I7。本课用三页看懂它的形状、联络点和基本应对。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"I7","s":"B"}],"scenes":[{"title":"前两手：直止 H9","until":2,"marks":[{"p":"H8","label":"黑1 天元","color":"#c0392b"},{"p":"H9","label":"白2 直止","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"黑1下在天元 H8，白2落在 H9，紧贴黑棋上方，这叫直止。"},{"role":"narrator","say":"直止：白2贴在黑1正上方，左右对称。二十六种标准开局，就是由白2的方向和黑3的位置共同决定的。"}],"text":"直止：白2贴在黑1正上方，左右对称。"},{"title":"黑3 I7：丘月（D9）","until":3,"marks":[{"p":"I7","label":"黑3 丘月","color":"#c0392b"}],"lines":[{"role":"teacher","say":"黑3落在 I7，这个形状就是丘月，国际编号 D9。"},{"role":"narrator","say":"黑1与黑3紧贴相连，属于“连打”，所以名字以“月”结尾。记住规律：隔一路成星，贴身相连或马步成月。"}],"text":"黑1 H8、白2 H9、黑3 I7，构成直止开局丘月（D9）。黑1与黑3紧贴相连，属于“连打”，所以名字以“月”结尾。"},{"title":"棋形要点：看联络与延伸","until":3,"marks":[{"p":"H7","label":"先看这里","color":"#c0392b"},{"p":"I8","label":"延伸点","color":"#2e8b57"},{"p":"G7","label":"延伸点","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"看棋盘上的标记：H7、I8、G7。这些点能让黑棋的两颗子互相照应，是后续发展的重点。"},{"role":"narrator","say":"开局不要只背坐标，要看懂两颗黑子在哪条线上有联系，哪些点能把它们连成面。"}],"text":"推荐先观察 H7、I8、G7 这些联络/延伸点。开局阶段优先占据能同时照顾两个方向的交叉点。"},{"title":"怎么下：评价与白棋应对","until":3,"marks":[{"p":"I7","label":"丘月 三手成形","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"丘月整体相对均衡，双方都能下，是练习开局和理解定式的常用选择。"},{"role":"teacher","say":"白棋的思路是靠近黑棋、限制一侧，同时保持自己的连接，不要只看黑棋前面两颗子。"},{"role":"narrator","say":"记住：开局定式只是起点，真正决定胜负的是每一手有没有先手、有没有留下两个方向。"}],"text":"开局评价：丘月整体相对均衡，双方都能下，是练习开局和理解定式的常用选择。 白棋以贴近限制、保持自身连接为主。"}]},{"id":"open_xinyue","title":"开局定式：新月（D10）","category":"开局定式","level":"开局","tag":"直止 D10","desc":"新月是标准二十六开局之一，白2在 H9 直止，黑3落 J7。本课用三页看懂它的形状、联络点和基本应对。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"J7","s":"B"}],"scenes":[{"title":"前两手：直止 H9","until":2,"marks":[{"p":"H8","label":"黑1 天元","color":"#c0392b"},{"p":"H9","label":"白2 直止","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"黑1下在天元 H8，白2落在 H9，紧贴黑棋上方，这叫直止。"},{"role":"narrator","say":"直止：白2贴在黑1正上方，左右对称。二十六种标准开局，就是由白2的方向和黑3的位置共同决定的。"}],"text":"直止：白2贴在黑1正上方，左右对称。"},{"title":"黑3 J7：新月（D10）","until":3,"marks":[{"p":"J7","label":"黑3 新月","color":"#c0392b"}],"lines":[{"role":"teacher","say":"黑3落在 J7，这个形状就是新月，国际编号 D10。"},{"role":"narrator","say":"黑1与黑3错开成马步，属于“桂马打”，所以名字以“月”结尾。记住规律：隔一路成星，贴身相连或马步成月。"}],"text":"黑1 H8、白2 H9、黑3 J7，构成直止开局新月（D10）。黑1与黑3错开成马步，属于“桂马打”，所以名字以“月”结尾。"},{"title":"棋形要点：看联络与延伸","until":3,"marks":[{"p":"I7","label":"先看这里","color":"#c0392b"},{"p":"I8","label":"延伸点","color":"#2e8b57"},{"p":"H7","label":"延伸点","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"看棋盘上的标记：I7、I8、H7。这些点能让黑棋的两颗子互相照应，是后续发展的重点。"},{"role":"narrator","say":"开局不要只背坐标，要看懂两颗黑子在哪条线上有联系，哪些点能把它们连成面。"}],"text":"推荐先观察 I7、I8、H7 这些联络/延伸点。开局阶段优先占据能同时照顾两个方向的交叉点。"},{"title":"怎么下：评价与白棋应对","until":3,"marks":[{"p":"J7","label":"新月 三手成形","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"新月通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。"},{"role":"teacher","say":"白棋的思路是靠近黑棋、限制一侧，同时保持自己的连接，不要只看黑棋前面两颗子。"},{"role":"narrator","say":"记住：开局定式只是起点，真正决定胜负的是每一手有没有先手、有没有留下两个方向。"}],"text":"开局评价：新月通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。 白棋以贴近限制、保持自身连接为主。"}]},{"id":"open_ruixing","title":"开局定式：瑞星（D11）","category":"开局定式","level":"开局","tag":"直止 D11","desc":"瑞星是标准二十六开局之一，白2在 H9 直止，黑3落 H6。本课用三页看懂它的形状、联络点和基本应对。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"H6","s":"B"}],"scenes":[{"title":"前两手：直止 H9","until":2,"marks":[{"p":"H8","label":"黑1 天元","color":"#c0392b"},{"p":"H9","label":"白2 直止","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"黑1下在天元 H8，白2落在 H9，紧贴黑棋上方，这叫直止。"},{"role":"narrator","say":"直止：白2贴在黑1正上方，左右对称。二十六种标准开局，就是由白2的方向和黑3的位置共同决定的。"}],"text":"直止：白2贴在黑1正上方，左右对称。"},{"title":"黑3 H6：瑞星（D11）","until":3,"marks":[{"p":"H6","label":"黑3 瑞星","color":"#c0392b"}],"lines":[{"role":"teacher","say":"黑3落在 H6，这个形状就是瑞星，国际编号 D11。"},{"role":"narrator","say":"黑1与黑3在同一条线或斜线上、中间隔一路，属于“间打”，所以名字以“星”结尾。"},{"role":"narrator","say":"记住规律：隔一路成星，贴身相连或马步成月。"}],"text":"黑1 H8、白2 H9、黑3 H6，构成直止开局瑞星（D11）。黑1与黑3在同一条线或斜线上、中间隔一路，属于“间打”，所以名字以“星”结尾。"},{"title":"棋形要点：看联络与延伸","until":3,"marks":[{"p":"H7","label":"先看这里","color":"#c0392b"},{"p":"G7","label":"延伸点","color":"#2e8b57"},{"p":"I7","label":"延伸点","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"看棋盘上的标记：H7、G7、I7。这些点能让黑棋的两颗子互相照应，是后续发展的重点。"},{"role":"narrator","say":"开局不要只背坐标，要看懂两颗黑子在哪条线上有联系，哪些点能把它们连成面。"}],"text":"推荐先观察 H7、G7、I7 这些联络/延伸点。开局阶段优先占据能同时照顾两个方向的交叉点。"},{"title":"怎么下：评价与白棋应对","until":3,"marks":[{"p":"H6","label":"瑞星 三手成形","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"瑞星整体相对均衡，双方都能下，是练习开局和理解定式的常用选择。"},{"role":"teacher","say":"白棋的思路是靠近黑棋、限制一侧，同时保持自己的连接，不要只看黑棋前面两颗子。"},{"role":"narrator","say":"记住：开局定式只是起点，真正决定胜负的是每一手有没有先手、有没有留下两个方向。"}],"text":"开局评价：瑞星整体相对均衡，双方都能下，是练习开局和理解定式的常用选择。 白棋以贴近限制、保持自身连接为主。"}]},{"id":"open_shanyue","title":"开局定式：山月（D12）","category":"开局定式","level":"开局","tag":"直止 D12","desc":"山月是标准二十六开局之一，白2在 H9 直止，黑3落 I6。本课用三页看懂它的形状、联络点和基本应对。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"I6","s":"B"}],"scenes":[{"title":"前两手：直止 H9","until":2,"marks":[{"p":"H8","label":"黑1 天元","color":"#c0392b"},{"p":"H9","label":"白2 直止","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"黑1下在天元 H8，白2落在 H9，紧贴黑棋上方，这叫直止。"},{"role":"narrator","say":"直止：白2贴在黑1正上方，左右对称。二十六种标准开局，就是由白2的方向和黑3的位置共同决定的。"}],"text":"直止：白2贴在黑1正上方，左右对称。"},{"title":"黑3 I6：山月（D12）","until":3,"marks":[{"p":"I6","label":"黑3 山月","color":"#c0392b"}],"lines":[{"role":"teacher","say":"黑3落在 I6，这个形状就是山月，国际编号 D12。"},{"role":"narrator","say":"黑1与黑3错开成马步，属于“桂马打”，所以名字以“月”结尾。记住规律：隔一路成星，贴身相连或马步成月。"}],"text":"黑1 H8、白2 H9、黑3 I6，构成直止开局山月（D12）。黑1与黑3错开成马步，属于“桂马打”，所以名字以“月”结尾。"},{"title":"棋形要点：看联络与延伸","until":3,"marks":[{"p":"H7","label":"先看这里","color":"#c0392b"},{"p":"I7","label":"延伸点","color":"#2e8b57"},{"p":"H6","label":"延伸点","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"看棋盘上的标记：H7、I7、H6。这些点能让黑棋的两颗子互相照应，是后续发展的重点。"},{"role":"narrator","say":"开局不要只背坐标，要看懂两颗黑子在哪条线上有联系，哪些点能把它们连成面。"}],"text":"推荐先观察 H7、I7、H6 这些联络/延伸点。开局阶段优先占据能同时照顾两个方向的交叉点。"},{"title":"怎么下：评价与白棋应对","until":3,"marks":[{"p":"I6","label":"山月 三手成形","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"山月通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。"},{"role":"teacher","say":"白棋的思路是靠近黑棋、限制一侧，同时保持自己的连接，不要只看黑棋前面两颗子。"},{"role":"narrator","say":"记住：开局定式只是起点，真正决定胜负的是每一手有没有先手、有没有留下两个方向。"}],"text":"开局评价：山月通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。 白棋以贴近限制、保持自身连接为主。"}]},{"id":"open_youxing","title":"开局定式：游星（D13）","category":"开局定式","level":"开局","tag":"直止 D13","desc":"游星是标准二十六开局之一，白2在 H9 直止，黑3落 J6。本课用三页看懂它的形状、联络点和基本应对。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"J6","s":"B"}],"scenes":[{"title":"前两手：直止 H9","until":2,"marks":[{"p":"H8","label":"黑1 天元","color":"#c0392b"},{"p":"H9","label":"白2 直止","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"黑1下在天元 H8，白2落在 H9，紧贴黑棋上方，这叫直止。"},{"role":"narrator","say":"直止：白2贴在黑1正上方，左右对称。二十六种标准开局，就是由白2的方向和黑3的位置共同决定的。"}],"text":"直止：白2贴在黑1正上方，左右对称。"},{"title":"黑3 J6：游星（D13）","until":3,"marks":[{"p":"J6","label":"黑3 游星","color":"#c0392b"}],"lines":[{"role":"teacher","say":"黑3落在 J6，这个形状就是游星，国际编号 D13。"},{"role":"narrator","say":"黑1与黑3在同一条线或斜线上、中间隔一路，属于“间打”，所以名字以“星”结尾。"},{"role":"narrator","say":"记住规律：隔一路成星，贴身相连或马步成月。"}],"text":"黑1 H8、白2 H9、黑3 J6，构成直止开局游星（D13）。黑1与黑3在同一条线或斜线上、中间隔一路，属于“间打”，所以名字以“星”结尾。"},{"title":"棋形要点：看联络与延伸","until":3,"marks":[{"p":"I7","label":"先看这里","color":"#c0392b"},{"p":"H6","label":"延伸点","color":"#2e8b57"},{"p":"J8","label":"延伸点","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"看棋盘上的标记：I7、H6、J8。这些点能让黑棋的两颗子互相照应，是后续发展的重点。"},{"role":"narrator","say":"开局不要只背坐标，要看懂两颗黑子在哪条线上有联系，哪些点能把它们连成面。"}],"text":"推荐先观察 I7、H6、J8 这些联络/延伸点。开局阶段优先占据能同时照顾两个方向的交叉点。"},{"title":"怎么下：评价与白棋应对","until":3,"marks":[{"p":"J6","label":"游星 三手成形","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"在连珠规则下，游星被研究为白方有利到白胜的开局。黑方开局选到它要格外小心，白方则乐于见到。"},{"role":"teacher","say":"白棋的思路是靠近黑棋、限制一侧，同时保持自己的连接，不要只看黑棋前面两颗子。"},{"role":"narrator","say":"记住：开局定式只是起点，真正决定胜负的是每一手有没有先手、有没有留下两个方向。"}],"text":"开局评价：在连珠规则下，游星被研究为白方有利到白胜的开局。黑方开局选到它要格外小心，白方则乐于见到。 白棋以贴近限制、保持自身连接为主。"}]},{"id":"open_changxing","title":"开局定式：长星（I1）","category":"开局定式","level":"开局","tag":"斜止 I1","desc":"长星是标准二十六开局之一，白2在 I9 斜止，黑3落 J10。本课用三页看懂它的形状、联络点和基本应对。","moves":[{"p":"H8","s":"B"},{"p":"I9","s":"W"},{"p":"J10","s":"B"}],"scenes":[{"title":"前两手：斜止 I9","until":2,"marks":[{"p":"H8","label":"黑1 天元","color":"#c0392b"},{"p":"I9","label":"白2 斜止","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"黑1下在天元 H8，白2落在 I9，贴在黑棋斜上方，这叫斜止。"},{"role":"narrator","say":"斜止：白2贴在黑1斜上方，沿对角线对称。二十六种标准开局，就是由白2的方向和黑3的位置共同决定的。"}],"text":"斜止：白2贴在黑1斜上方，沿对角线对称。"},{"title":"黑3 J10：长星（I1）","until":3,"marks":[{"p":"J10","label":"黑3 长星","color":"#c0392b"}],"lines":[{"role":"teacher","say":"黑3落在 J10，这个形状就是长星，国际编号 I1。"},{"role":"narrator","say":"黑1与黑3在同一条线或斜线上、中间隔一路，属于“间打”，所以名字以“星”结尾。"},{"role":"narrator","say":"记住规律：隔一路成星，贴身相连或马步成月。"}],"text":"黑1 H8、白2 I9、黑3 J10，构成斜止开局长星（I1）。黑1与黑3在同一条线或斜线上、中间隔一路，属于“间打”，所以名字以“星”结尾。"},{"title":"棋形要点：看联络与延伸","until":3,"marks":[{"p":"H10","label":"先看这里","color":"#c0392b"},{"p":"J8","label":"延伸点","color":"#2e8b57"},{"p":"H9","label":"延伸点","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"看棋盘上的标记：H10、J8、H9。这些点能让黑棋的两颗子互相照应，是后续发展的重点。"},{"role":"narrator","say":"开局不要只背坐标，要看懂两颗黑子在哪条线上有联系，哪些点能把它们连成面。"}],"text":"推荐先观察 H10、J8、H9 这些联络/延伸点。开局阶段优先占据能同时照顾两个方向的交叉点。"},{"title":"怎么下：评价与白棋应对","until":3,"marks":[{"p":"J10","label":"长星 三手成形","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"长星通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。"},{"role":"teacher","say":"白棋的思路是靠近黑棋、限制一侧，同时保持自己的连接，不要只看黑棋前面两颗子。"},{"role":"narrator","say":"记住：开局定式只是起点，真正决定胜负的是每一手有没有先手、有没有留下两个方向。"}],"text":"开局评价：长星通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。 白棋以贴近限制、保持自身连接为主。"}]},{"id":"open_xiayue","title":"开局定式：峡月（I2）","category":"开局定式","level":"开局","tag":"斜止 I2","desc":"峡月是标准二十六开局之一，白2在 I9 斜止，黑3落 J9。本课用三页看懂它的形状、联络点和基本应对。","moves":[{"p":"H8","s":"B"},{"p":"I9","s":"W"},{"p":"J9","s":"B"}],"scenes":[{"title":"前两手：斜止 I9","until":2,"marks":[{"p":"H8","label":"黑1 天元","color":"#c0392b"},{"p":"I9","label":"白2 斜止","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"黑1下在天元 H8，白2落在 I9，贴在黑棋斜上方，这叫斜止。"},{"role":"narrator","say":"斜止：白2贴在黑1斜上方，沿对角线对称。二十六种标准开局，就是由白2的方向和黑3的位置共同决定的。"}],"text":"斜止：白2贴在黑1斜上方，沿对角线对称。"},{"title":"黑3 J9：峡月（I2）","until":3,"marks":[{"p":"J9","label":"黑3 峡月","color":"#c0392b"}],"lines":[{"role":"teacher","say":"黑3落在 J9，这个形状就是峡月，国际编号 I2。"},{"role":"narrator","say":"黑1与黑3错开成马步，属于“桂马打”，所以名字以“月”结尾。记住规律：隔一路成星，贴身相连或马步成月。"}],"text":"黑1 H8、白2 I9、黑3 J9，构成斜止开局峡月（I2）。黑1与黑3错开成马步，属于“桂马打”，所以名字以“月”结尾。"},{"title":"棋形要点：看联络与延伸","until":3,"marks":[{"p":"I8","label":"先看这里","color":"#c0392b"},{"p":"H9","label":"延伸点","color":"#2e8b57"},{"p":"J8","label":"延伸点","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"看棋盘上的标记：I8、H9、J8。这些点能让黑棋的两颗子互相照应，是后续发展的重点。"},{"role":"narrator","say":"开局不要只背坐标，要看懂两颗黑子在哪条线上有联系，哪些点能把它们连成面。"}],"text":"推荐先观察 I8、H9、J8 这些联络/延伸点。开局阶段优先占据能同时照顾两个方向的交叉点。"},{"title":"怎么下：评价与白棋应对","until":3,"marks":[{"p":"J9","label":"峡月 三手成形","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"峡月通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。"},{"role":"teacher","say":"白棋的思路是靠近黑棋、限制一侧，同时保持自己的连接，不要只看黑棋前面两颗子。"},{"role":"narrator","say":"记住：开局定式只是起点，真正决定胜负的是每一手有没有先手、有没有留下两个方向。"}],"text":"开局评价：峡月通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。 白棋以贴近限制、保持自身连接为主。"}]},{"id":"open_hengxing","title":"开局定式：恒星（I3）","category":"开局定式","level":"开局","tag":"斜止 I3","desc":"恒星是标准二十六开局之一，白2在 I9 斜止，黑3落 J8。本课用三页看懂它的形状、联络点和基本应对。","moves":[{"p":"H8","s":"B"},{"p":"I9","s":"W"},{"p":"J8","s":"B"}],"scenes":[{"title":"前两手：斜止 I9","until":2,"marks":[{"p":"H8","label":"黑1 天元","color":"#c0392b"},{"p":"I9","label":"白2 斜止","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"黑1下在天元 H8，白2落在 I9，贴在黑棋斜上方，这叫斜止。"},{"role":"narrator","say":"斜止：白2贴在黑1斜上方，沿对角线对称。二十六种标准开局，就是由白2的方向和黑3的位置共同决定的。"}],"text":"斜止：白2贴在黑1斜上方，沿对角线对称。"},{"title":"黑3 J8：恒星（I3）","until":3,"marks":[{"p":"J8","label":"黑3 恒星","color":"#c0392b"}],"lines":[{"role":"teacher","say":"黑3落在 J8，这个形状就是恒星，国际编号 I3。"},{"role":"narrator","say":"黑1与黑3在同一条线或斜线上、中间隔一路，属于“间打”，所以名字以“星”结尾。"},{"role":"narrator","say":"记住规律：隔一路成星，贴身相连或马步成月。"}],"text":"黑1 H8、白2 I9、黑3 J8，构成斜止开局恒星（I3）。黑1与黑3在同一条线或斜线上、中间隔一路，属于“间打”，所以名字以“星”结尾。"},{"title":"棋形要点：看联络与延伸","until":3,"marks":[{"p":"I8","label":"先看这里","color":"#c0392b"},{"p":"I7","label":"延伸点","color":"#2e8b57"},{"p":"H10","label":"延伸点","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"看棋盘上的标记：I8、I7、H10。这些点能让黑棋的两颗子互相照应，是后续发展的重点。"},{"role":"narrator","say":"开局不要只背坐标，要看懂两颗黑子在哪条线上有联系，哪些点能把它们连成面。"}],"text":"推荐先观察 I8、I7、H10 这些联络/延伸点。开局阶段优先占据能同时照顾两个方向的交叉点。"},{"title":"怎么下：评价与白棋应对","until":3,"marks":[{"p":"J8","label":"恒星 三手成形","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"恒星通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。"},{"role":"teacher","say":"白棋的思路是靠近黑棋、限制一侧，同时保持自己的连接，不要只看黑棋前面两颗子。"},{"role":"narrator","say":"记住：开局定式只是起点，真正决定胜负的是每一手有没有先手、有没有留下两个方向。"}],"text":"开局评价：恒星通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。 白棋以贴近限制、保持自身连接为主。"}]},{"id":"open_shuiyue","title":"开局定式：水月（I4）","category":"开局定式","level":"开局","tag":"斜止 I4","desc":"水月是标准二十六开局之一，白2在 I9 斜止，黑3落 J7。本课用三页看懂它的形状、联络点和基本应对。","moves":[{"p":"H8","s":"B"},{"p":"I9","s":"W"},{"p":"J7","s":"B"}],"scenes":[{"title":"前两手：斜止 I9","until":2,"marks":[{"p":"H8","label":"黑1 天元","color":"#c0392b"},{"p":"I9","label":"白2 斜止","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"黑1下在天元 H8，白2落在 I9，贴在黑棋斜上方，这叫斜止。"},{"role":"narrator","say":"斜止：白2贴在黑1斜上方，沿对角线对称。二十六种标准开局，就是由白2的方向和黑3的位置共同决定的。"}],"text":"斜止：白2贴在黑1斜上方，沿对角线对称。"},{"title":"黑3 J7：水月（I4）","until":3,"marks":[{"p":"J7","label":"黑3 水月","color":"#c0392b"}],"lines":[{"role":"teacher","say":"黑3落在 J7，这个形状就是水月，国际编号 I4。"},{"role":"narrator","say":"黑1与黑3错开成马步，属于“桂马打”，所以名字以“月”结尾。记住规律：隔一路成星，贴身相连或马步成月。"}],"text":"黑1 H8、白2 I9、黑3 J7，构成斜止开局水月（I4）。黑1与黑3错开成马步，属于“桂马打”，所以名字以“月”结尾。"},{"title":"棋形要点：看联络与延伸","until":3,"marks":[{"p":"I7","label":"先看这里","color":"#c0392b"},{"p":"I8","label":"延伸点","color":"#2e8b57"},{"p":"H7","label":"延伸点","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"看棋盘上的标记：I7、I8、H7。这些点能让黑棋的两颗子互相照应，是后续发展的重点。"},{"role":"narrator","say":"开局不要只背坐标，要看懂两颗黑子在哪条线上有联系，哪些点能把它们连成面。"}],"text":"推荐先观察 I7、I8、H7 这些联络/延伸点。开局阶段优先占据能同时照顾两个方向的交叉点。"},{"title":"怎么下：评价与白棋应对","until":3,"marks":[{"p":"J7","label":"水月 三手成形","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"水月通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。"},{"role":"teacher","say":"白棋的思路是靠近黑棋、限制一侧，同时保持自己的连接，不要只看黑棋前面两颗子。"},{"role":"narrator","say":"记住：开局定式只是起点，真正决定胜负的是每一手有没有先手、有没有留下两个方向。"}],"text":"开局评价：水月通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。 白棋以贴近限制、保持自身连接为主。"}]},{"id":"open_liuxing","title":"开局定式：流星（I5）","category":"开局定式","level":"开局","tag":"斜止 I5","desc":"流星是标准二十六开局之一，白2在 I9 斜止，黑3落 J6。本课用三页看懂它的形状、联络点和基本应对。","moves":[{"p":"H8","s":"B"},{"p":"I9","s":"W"},{"p":"J6","s":"B"}],"scenes":[{"title":"前两手：斜止 I9","until":2,"marks":[{"p":"H8","label":"黑1 天元","color":"#c0392b"},{"p":"I9","label":"白2 斜止","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"黑1下在天元 H8，白2落在 I9，贴在黑棋斜上方，这叫斜止。"},{"role":"narrator","say":"斜止：白2贴在黑1斜上方，沿对角线对称。二十六种标准开局，就是由白2的方向和黑3的位置共同决定的。"}],"text":"斜止：白2贴在黑1斜上方，沿对角线对称。"},{"title":"黑3 J6：流星（I5）","until":3,"marks":[{"p":"J6","label":"黑3 流星","color":"#c0392b"}],"lines":[{"role":"teacher","say":"黑3落在 J6，这个形状就是流星，国际编号 I5。"},{"role":"narrator","say":"黑1与黑3在同一条线或斜线上、中间隔一路，属于“间打”，所以名字以“星”结尾。"},{"role":"narrator","say":"记住规律：隔一路成星，贴身相连或马步成月。"}],"text":"黑1 H8、白2 I9、黑3 J6，构成斜止开局流星（I5）。黑1与黑3在同一条线或斜线上、中间隔一路，属于“间打”，所以名字以“星”结尾。"},{"title":"棋形要点：看联络与延伸","until":3,"marks":[{"p":"I7","label":"先看这里","color":"#c0392b"},{"p":"H6","label":"延伸点","color":"#2e8b57"},{"p":"J8","label":"延伸点","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"看棋盘上的标记：I7、H6、J8。这些点能让黑棋的两颗子互相照应，是后续发展的重点。"},{"role":"narrator","say":"开局不要只背坐标，要看懂两颗黑子在哪条线上有联系，哪些点能把它们连成面。"}],"text":"推荐先观察 I7、H6、J8 这些联络/延伸点。开局阶段优先占据能同时照顾两个方向的交叉点。"},{"title":"怎么下：评价与白棋应对","until":3,"marks":[{"p":"J6","label":"流星 三手成形","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"流星通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。"},{"role":"teacher","say":"白棋的思路是靠近黑棋、限制一侧，同时保持自己的连接，不要只看黑棋前面两颗子。"},{"role":"narrator","say":"记住：开局定式只是起点，真正决定胜负的是每一手有没有先手、有没有留下两个方向。"}],"text":"开局评价：流星通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。 白棋以贴近限制、保持自身连接为主。"}]},{"id":"open_yunyue","title":"开局定式：云月（I6）","category":"开局定式","level":"开局","tag":"斜止 I6","desc":"云月是标准二十六开局之一，白2在 I9 斜止，黑3落 I8。本课用三页看懂它的形状、联络点和基本应对。","moves":[{"p":"H8","s":"B"},{"p":"I9","s":"W"},{"p":"I8","s":"B"}],"scenes":[{"title":"前两手：斜止 I9","until":2,"marks":[{"p":"H8","label":"黑1 天元","color":"#c0392b"},{"p":"I9","label":"白2 斜止","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"黑1下在天元 H8，白2落在 I9，贴在黑棋斜上方，这叫斜止。"},{"role":"narrator","say":"斜止：白2贴在黑1斜上方，沿对角线对称。二十六种标准开局，就是由白2的方向和黑3的位置共同决定的。"}],"text":"斜止：白2贴在黑1斜上方，沿对角线对称。"},{"title":"黑3 I8：云月（I6）","until":3,"marks":[{"p":"I8","label":"黑3 云月","color":"#c0392b"}],"lines":[{"role":"teacher","say":"黑3落在 I8，这个形状就是云月，国际编号 I6。"},{"role":"narrator","say":"黑1与黑3紧贴相连，属于“连打”，所以名字以“月”结尾。记住规律：隔一路成星，贴身相连或马步成月。"}],"text":"黑1 H8、白2 I9、黑3 I8，构成斜止开局云月（I6）。黑1与黑3紧贴相连，属于“连打”，所以名字以“月”结尾。"},{"title":"棋形要点：看联络与延伸","until":3,"marks":[{"p":"G8","label":"先看这里","color":"#c0392b"},{"p":"H7","label":"延伸点","color":"#2e8b57"},{"p":"H9","label":"延伸点","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"看棋盘上的标记：G8、H7、H9。这些点能让黑棋的两颗子互相照应，是后续发展的重点。"},{"role":"narrator","say":"开局不要只背坐标，要看懂两颗黑子在哪条线上有联系，哪些点能把它们连成面。"}],"text":"推荐先观察 G8、H7、H9 这些联络/延伸点。开局阶段优先占据能同时照顾两个方向的交叉点。"},{"title":"怎么下：评价与白棋应对","until":3,"marks":[{"p":"I8","label":"云月 三手成形","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"云月通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。"},{"role":"teacher","say":"白棋的思路是靠近黑棋、限制一侧，同时保持自己的连接，不要只看黑棋前面两颗子。"},{"role":"narrator","say":"记住：开局定式只是起点，真正决定胜负的是每一手有没有先手、有没有留下两个方向。"}],"text":"开局评价：云月通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。 白棋以贴近限制、保持自身连接为主。"}]},{"id":"open_puyue","title":"开局定式：浦月（I7）","category":"开局定式","level":"开局","tag":"斜止 I7","desc":"浦月是标准二十六开局之一，白2在 I9 斜止，黑3落 I7。本课用三页看懂它的形状、联络点和基本应对。","moves":[{"p":"H8","s":"B"},{"p":"I9","s":"W"},{"p":"I7","s":"B"}],"scenes":[{"title":"前两手：斜止 I9","until":2,"marks":[{"p":"H8","label":"黑1 天元","color":"#c0392b"},{"p":"I9","label":"白2 斜止","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"黑1下在天元 H8，白2落在 I9，贴在黑棋斜上方，这叫斜止。"},{"role":"narrator","say":"斜止：白2贴在黑1斜上方，沿对角线对称。二十六种标准开局，就是由白2的方向和黑3的位置共同决定的。"}],"text":"斜止：白2贴在黑1斜上方，沿对角线对称。"},{"title":"黑3 I7：浦月（I7）","until":3,"marks":[{"p":"I7","label":"黑3 浦月","color":"#c0392b"}],"lines":[{"role":"teacher","say":"黑3落在 I7，这个形状就是浦月，国际编号 I7。"},{"role":"narrator","say":"黑1与黑3紧贴相连，属于“连打”，所以名字以“月”结尾。记住规律：隔一路成星，贴身相连或马步成月。"}],"text":"黑1 H8、白2 I9、黑3 I7，构成斜止开局浦月（I7）。黑1与黑3紧贴相连，属于“连打”，所以名字以“月”结尾。"},{"title":"棋形要点：看联络与延伸","until":3,"marks":[{"p":"H7","label":"先看这里","color":"#c0392b"},{"p":"I8","label":"延伸点","color":"#2e8b57"},{"p":"G7","label":"延伸点","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"看棋盘上的标记：H7、I8、G7。这些点能让黑棋的两颗子互相照应，是后续发展的重点。"},{"role":"narrator","say":"开局不要只背坐标，要看懂两颗黑子在哪条线上有联系，哪些点能把它们连成面。"}],"text":"推荐先观察 H7、I8、G7 这些联络/延伸点。开局阶段优先占据能同时照顾两个方向的交叉点。"},{"title":"怎么下：评价与白棋应对","until":3,"marks":[{"p":"I7","label":"浦月 三手成形","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"在连珠有禁手规则下，浦月被研究为黑方必胜开局，正式比赛通常要配合开局交换或五手两打规则来平衡。"},{"role":"teacher","say":"白棋的思路是靠近黑棋、限制一侧，同时保持自己的连接，不要只看黑棋前面两颗子。"},{"role":"narrator","say":"记住：开局定式只是起点，真正决定胜负的是每一手有没有先手、有没有留下两个方向。"}],"text":"开局评价：在连珠有禁手规则下，浦月被研究为黑方必胜开局，正式比赛通常要配合开局交换或五手两打规则来平衡。 白棋以贴近限制、保持自身连接为主。"}]},{"id":"open_lanyue","title":"开局定式：岚月（I8）","category":"开局定式","level":"开局","tag":"斜止 I8","desc":"岚月是标准二十六开局之一，白2在 I9 斜止，黑3落 I6。本课用三页看懂它的形状、联络点和基本应对。","moves":[{"p":"H8","s":"B"},{"p":"I9","s":"W"},{"p":"I6","s":"B"}],"scenes":[{"title":"前两手：斜止 I9","until":2,"marks":[{"p":"H8","label":"黑1 天元","color":"#c0392b"},{"p":"I9","label":"白2 斜止","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"黑1下在天元 H8，白2落在 I9，贴在黑棋斜上方，这叫斜止。"},{"role":"narrator","say":"斜止：白2贴在黑1斜上方，沿对角线对称。二十六种标准开局，就是由白2的方向和黑3的位置共同决定的。"}],"text":"斜止：白2贴在黑1斜上方，沿对角线对称。"},{"title":"黑3 I6：岚月（I8）","until":3,"marks":[{"p":"I6","label":"黑3 岚月","color":"#c0392b"}],"lines":[{"role":"teacher","say":"黑3落在 I6，这个形状就是岚月，国际编号 I8。"},{"role":"narrator","say":"黑1与黑3错开成马步，属于“桂马打”，所以名字以“月”结尾。记住规律：隔一路成星，贴身相连或马步成月。"}],"text":"黑1 H8、白2 I9、黑3 I6，构成斜止开局岚月（I8）。黑1与黑3错开成马步，属于“桂马打”，所以名字以“月”结尾。"},{"title":"棋形要点：看联络与延伸","until":3,"marks":[{"p":"H7","label":"先看这里","color":"#c0392b"},{"p":"I7","label":"延伸点","color":"#2e8b57"},{"p":"H6","label":"延伸点","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"看棋盘上的标记：H7、I7、H6。这些点能让黑棋的两颗子互相照应，是后续发展的重点。"},{"role":"narrator","say":"开局不要只背坐标，要看懂两颗黑子在哪条线上有联系，哪些点能把它们连成面。"}],"text":"推荐先观察 H7、I7、H6 这些联络/延伸点。开局阶段优先占据能同时照顾两个方向的交叉点。"},{"title":"怎么下：评价与白棋应对","until":3,"marks":[{"p":"I6","label":"岚月 三手成形","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"岚月通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。"},{"role":"teacher","say":"白棋的思路是靠近黑棋、限制一侧，同时保持自己的连接，不要只看黑棋前面两颗子。"},{"role":"narrator","say":"记住：开局定式只是起点，真正决定胜负的是每一手有没有先手、有没有留下两个方向。"}],"text":"开局评价：岚月通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。 白棋以贴近限制、保持自身连接为主。"}]},{"id":"open_yinyue","title":"开局定式：银月（I9）","category":"开局定式","level":"开局","tag":"斜止 I9","desc":"银月是标准二十六开局之一，白2在 I9 斜止，黑3落 H7。本课用三页看懂它的形状、联络点和基本应对。","moves":[{"p":"H8","s":"B"},{"p":"I9","s":"W"},{"p":"H7","s":"B"}],"scenes":[{"title":"前两手：斜止 I9","until":2,"marks":[{"p":"H8","label":"黑1 天元","color":"#c0392b"},{"p":"I9","label":"白2 斜止","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"黑1下在天元 H8，白2落在 I9，贴在黑棋斜上方，这叫斜止。"},{"role":"narrator","say":"斜止：白2贴在黑1斜上方，沿对角线对称。二十六种标准开局，就是由白2的方向和黑3的位置共同决定的。"}],"text":"斜止：白2贴在黑1斜上方，沿对角线对称。"},{"title":"黑3 H7：银月（I9）","until":3,"marks":[{"p":"H7","label":"黑3 银月","color":"#c0392b"}],"lines":[{"role":"teacher","say":"黑3落在 H7，这个形状就是银月，国际编号 I9。"},{"role":"narrator","say":"黑1与黑3紧贴相连，属于“连打”，所以名字以“月”结尾。记住规律：隔一路成星，贴身相连或马步成月。"}],"text":"黑1 H8、白2 I9、黑3 H7，构成斜止开局银月（I9）。黑1与黑3紧贴相连，属于“连打”，所以名字以“月”结尾。"},{"title":"棋形要点：看联络与延伸","until":3,"marks":[{"p":"G7","label":"先看这里","color":"#c0392b"},{"p":"G8","label":"延伸点","color":"#2e8b57"},{"p":"H6","label":"延伸点","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"看棋盘上的标记：G7、G8、H6。这些点能让黑棋的两颗子互相照应，是后续发展的重点。"},{"role":"narrator","say":"开局不要只背坐标，要看懂两颗黑子在哪条线上有联系，哪些点能把它们连成面。"}],"text":"推荐先观察 G7、G8、H6 这些联络/延伸点。开局阶段优先占据能同时照顾两个方向的交叉点。"},{"title":"怎么下：评价与白棋应对","until":3,"marks":[{"p":"H7","label":"银月 三手成形","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"银月通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。"},{"role":"teacher","say":"白棋的思路是靠近黑棋、限制一侧，同时保持自己的连接，不要只看黑棋前面两颗子。"},{"role":"narrator","say":"记住：开局定式只是起点，真正决定胜负的是每一手有没有先手、有没有留下两个方向。"}],"text":"开局评价：银月通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。 白棋以贴近限制、保持自身连接为主。"}]},{"id":"open_mingxing","title":"开局定式：明星（I10）","category":"开局定式","level":"开局","tag":"斜止 I10","desc":"明星是标准二十六开局之一，白2在 I9 斜止，黑3落 H6。本课用三页看懂它的形状、联络点和基本应对。","moves":[{"p":"H8","s":"B"},{"p":"I9","s":"W"},{"p":"H6","s":"B"}],"scenes":[{"title":"前两手：斜止 I9","until":2,"marks":[{"p":"H8","label":"黑1 天元","color":"#c0392b"},{"p":"I9","label":"白2 斜止","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"黑1下在天元 H8，白2落在 I9，贴在黑棋斜上方，这叫斜止。"},{"role":"narrator","say":"斜止：白2贴在黑1斜上方，沿对角线对称。二十六种标准开局，就是由白2的方向和黑3的位置共同决定的。"}],"text":"斜止：白2贴在黑1斜上方，沿对角线对称。"},{"title":"黑3 H6：明星（I10）","until":3,"marks":[{"p":"H6","label":"黑3 明星","color":"#c0392b"}],"lines":[{"role":"teacher","say":"黑3落在 H6，这个形状就是明星，国际编号 I10。"},{"role":"narrator","say":"黑1与黑3在同一条线或斜线上、中间隔一路，属于“间打”，所以名字以“星”结尾。"},{"role":"narrator","say":"记住规律：隔一路成星，贴身相连或马步成月。"}],"text":"黑1 H8、白2 I9、黑3 H6，构成斜止开局明星（I10）。黑1与黑3在同一条线或斜线上、中间隔一路，属于“间打”，所以名字以“星”结尾。"},{"title":"棋形要点：看联络与延伸","until":3,"marks":[{"p":"H7","label":"先看这里","color":"#c0392b"},{"p":"G7","label":"延伸点","color":"#2e8b57"},{"p":"I7","label":"延伸点","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"看棋盘上的标记：H7、G7、I7。这些点能让黑棋的两颗子互相照应，是后续发展的重点。"},{"role":"narrator","say":"开局不要只背坐标，要看懂两颗黑子在哪条线上有联系，哪些点能把它们连成面。"}],"text":"推荐先观察 H7、G7、I7 这些联络/延伸点。开局阶段优先占据能同时照顾两个方向的交叉点。"},{"title":"怎么下：评价与白棋应对","until":3,"marks":[{"p":"H6","label":"明星 三手成形","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"明星通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。"},{"role":"teacher","say":"白棋的思路是靠近黑棋、限制一侧，同时保持自己的连接，不要只看黑棋前面两颗子。"},{"role":"narrator","say":"记住：开局定式只是起点，真正决定胜负的是每一手有没有先手、有没有留下两个方向。"}],"text":"开局评价：明星通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。 白棋以贴近限制、保持自身连接为主。"}]},{"id":"open_xieyue","title":"开局定式：斜月（I11）","category":"开局定式","level":"开局","tag":"斜止 I11","desc":"斜月是标准二十六开局之一，白2在 I9 斜止，黑3落 G7。本课用三页看懂它的形状、联络点和基本应对。","moves":[{"p":"H8","s":"B"},{"p":"I9","s":"W"},{"p":"G7","s":"B"}],"scenes":[{"title":"前两手：斜止 I9","until":2,"marks":[{"p":"H8","label":"黑1 天元","color":"#c0392b"},{"p":"I9","label":"白2 斜止","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"黑1下在天元 H8，白2落在 I9，贴在黑棋斜上方，这叫斜止。"},{"role":"narrator","say":"斜止：白2贴在黑1斜上方，沿对角线对称。二十六种标准开局，就是由白2的方向和黑3的位置共同决定的。"}],"text":"斜止：白2贴在黑1斜上方，沿对角线对称。"},{"title":"黑3 G7：斜月（I11）","until":3,"marks":[{"p":"G7","label":"黑3 斜月","color":"#c0392b"}],"lines":[{"role":"teacher","say":"黑3落在 G7，这个形状就是斜月，国际编号 I11。"},{"role":"narrator","say":"黑1与黑3紧贴相连，属于“连打”，所以名字以“月”结尾。记住规律：隔一路成星，贴身相连或马步成月。"}],"text":"黑1 H8、白2 I9、黑3 G7，构成斜止开局斜月（I11）。黑1与黑3紧贴相连，属于“连打”，所以名字以“月”结尾。"},{"title":"棋形要点：看联络与延伸","until":3,"marks":[{"p":"G8","label":"先看这里","color":"#c0392b"},{"p":"H7","label":"延伸点","color":"#2e8b57"},{"p":"F8","label":"延伸点","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"看棋盘上的标记：G8、H7、F8。这些点能让黑棋的两颗子互相照应，是后续发展的重点。"},{"role":"narrator","say":"开局不要只背坐标，要看懂两颗黑子在哪条线上有联系，哪些点能把它们连成面。"}],"text":"推荐先观察 G8、H7、F8 这些联络/延伸点。开局阶段优先占据能同时照顾两个方向的交叉点。"},{"title":"怎么下：评价与白棋应对","until":3,"marks":[{"p":"G7","label":"斜月 三手成形","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"斜月整体相对均衡，双方都能下，是练习开局和理解定式的常用选择。"},{"role":"teacher","say":"白棋的思路是靠近黑棋、限制一侧，同时保持自己的连接，不要只看黑棋前面两颗子。"},{"role":"narrator","say":"记住：开局定式只是起点，真正决定胜负的是每一手有没有先手、有没有留下两个方向。"}],"text":"开局评价：斜月整体相对均衡，双方都能下，是练习开局和理解定式的常用选择。 白棋以贴近限制、保持自身连接为主。"}]},{"id":"open_mingyue","title":"开局定式：名月（I12）","category":"开局定式","level":"开局","tag":"斜止 I12","desc":"名月是标准二十六开局之一，白2在 I9 斜止，黑3落 G6。本课用三页看懂它的形状、联络点和基本应对。","moves":[{"p":"H8","s":"B"},{"p":"I9","s":"W"},{"p":"G6","s":"B"}],"scenes":[{"title":"前两手：斜止 I9","until":2,"marks":[{"p":"H8","label":"黑1 天元","color":"#c0392b"},{"p":"I9","label":"白2 斜止","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"黑1下在天元 H8，白2落在 I9，贴在黑棋斜上方，这叫斜止。"},{"role":"narrator","say":"斜止：白2贴在黑1斜上方，沿对角线对称。二十六种标准开局，就是由白2的方向和黑3的位置共同决定的。"}],"text":"斜止：白2贴在黑1斜上方，沿对角线对称。"},{"title":"黑3 G6：名月（I12）","until":3,"marks":[{"p":"G6","label":"黑3 名月","color":"#c0392b"}],"lines":[{"role":"teacher","say":"黑3落在 G6，这个形状就是名月，国际编号 I12。"},{"role":"narrator","say":"黑1与黑3错开成马步，属于“桂马打”，所以名字以“月”结尾。记住规律：隔一路成星，贴身相连或马步成月。"}],"text":"黑1 H8、白2 I9、黑3 G6，构成斜止开局名月（I12）。黑1与黑3错开成马步，属于“桂马打”，所以名字以“月”结尾。"},{"title":"棋形要点：看联络与延伸","until":3,"marks":[{"p":"G7","label":"先看这里","color":"#c0392b"},{"p":"H7","label":"延伸点","color":"#2e8b57"},{"p":"G8","label":"延伸点","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"看棋盘上的标记：G7、H7、G8。这些点能让黑棋的两颗子互相照应，是后续发展的重点。"},{"role":"narrator","say":"开局不要只背坐标，要看懂两颗黑子在哪条线上有联系，哪些点能把它们连成面。"}],"text":"推荐先观察 G7、H7、G8 这些联络/延伸点。开局阶段优先占据能同时照顾两个方向的交叉点。"},{"title":"怎么下：评价与白棋应对","until":3,"marks":[{"p":"G6","label":"名月 三手成形","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"名月通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。"},{"role":"teacher","say":"白棋的思路是靠近黑棋、限制一侧，同时保持自己的连接，不要只看黑棋前面两颗子。"},{"role":"narrator","say":"记住：开局定式只是起点，真正决定胜负的是每一手有没有先手、有没有留下两个方向。"}],"text":"开局评价：名月通常被认为黑方稍占先手，但优势不等于必胜，后续连接和防守才是关键。 白棋以贴近限制、保持自身连接为主。"}]},{"id":"open_huixing","title":"开局定式：彗星（I13）","category":"开局定式","level":"开局","tag":"斜止 I13","desc":"彗星是标准二十六开局之一，白2在 I9 斜止，黑3落 F6。本课用三页看懂它的形状、联络点和基本应对。","moves":[{"p":"H8","s":"B"},{"p":"I9","s":"W"},{"p":"F6","s":"B"}],"scenes":[{"title":"前两手：斜止 I9","until":2,"marks":[{"p":"H8","label":"黑1 天元","color":"#c0392b"},{"p":"I9","label":"白2 斜止","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"黑1下在天元 H8，白2落在 I9，贴在黑棋斜上方，这叫斜止。"},{"role":"narrator","say":"斜止：白2贴在黑1斜上方，沿对角线对称。二十六种标准开局，就是由白2的方向和黑3的位置共同决定的。"}],"text":"斜止：白2贴在黑1斜上方，沿对角线对称。"},{"title":"黑3 F6：彗星（I13）","until":3,"marks":[{"p":"F6","label":"黑3 彗星","color":"#c0392b"}],"lines":[{"role":"teacher","say":"黑3落在 F6，这个形状就是彗星，国际编号 I13。"},{"role":"narrator","say":"黑1与黑3在同一条线或斜线上、中间隔一路，属于“间打”，所以名字以“星”结尾。"},{"role":"narrator","say":"记住规律：隔一路成星，贴身相连或马步成月。"}],"text":"黑1 H8、白2 I9、黑3 F6，构成斜止开局彗星（I13）。黑1与黑3在同一条线或斜线上、中间隔一路，属于“间打”，所以名字以“星”结尾。"},{"title":"棋形要点：看联络与延伸","until":3,"marks":[{"p":"G7","label":"先看这里","color":"#c0392b"},{"p":"F8","label":"延伸点","color":"#2e8b57"},{"p":"H6","label":"延伸点","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"看棋盘上的标记：G7、F8、H6。这些点能让黑棋的两颗子互相照应，是后续发展的重点。"},{"role":"narrator","say":"开局不要只背坐标，要看懂两颗黑子在哪条线上有联系，哪些点能把它们连成面。"}],"text":"推荐先观察 G7、F8、H6 这些联络/延伸点。开局阶段优先占据能同时照顾两个方向的交叉点。"},{"title":"怎么下：评价与白棋应对","until":3,"marks":[{"p":"F6","label":"彗星 三手成形","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"在连珠规则下，彗星被研究为白方有利到白胜的开局。黑方开局选到它要格外小心，白方则乐于见到。"},{"role":"teacher","say":"白棋的思路是靠近黑棋、限制一侧，同时保持自己的连接，不要只看黑棋前面两颗子。"},{"role":"narrator","say":"记住：开局定式只是起点，真正决定胜负的是每一手有没有先手、有没有留下两个方向。"}],"text":"开局评价：在连珠规则下，彗星被研究为白方有利到白胜的开局。黑方开局选到它要格外小心，白方则乐于见到。 白棋以贴近限制、保持自身连接为主。"}]},{"id":"point_analysis","title":"点的分析：一个点连几条线","category":"入门基础","level":"入门","tag":"棋理","desc":"从一颗子到一条线、再到一张网：理解棋盘上的“点、线、面”，知道为什么中心比边角值钱。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"I8","s":"B"},{"p":"A1","s":"W"},{"p":"G7","s":"B"}],"scenes":[{"title":"一个点：H8","until":1,"marks":[{"p":"H8","label":"天元","color":"#c0392b"}],"lines":[{"role":"teacher","say":"先看一颗子。黑1落在天元 H8，它落在横线八路和竖线 H 路的交叉点上。"},{"role":"narrator","say":"一个点往上下、左右、斜线一共能伸出八个方向，靠近中心时每个方向留出的空间都差不多。"}],"text":"一个点能向横、竖、两条斜线共八个方向延伸；H8 位于棋盘正中，向四边距离相等。"},{"title":"一条线：H8 与 I8","until":3,"marks":[{"p":"G8","label":"向左延伸","color":"#2e8b57"},{"p":"J8","label":"向右延伸","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"白2在 H9 贴防，黑3下 I8。现在 H8 和 I8 连成一条横线，左右两边 G8 和 J8 都空着。"},{"role":"narrator","say":"两颗子连成线，就产生了方向。两端都空，这条线以后还能继续长成三、长成四。"}],"text":"黑3 I8 与 H8 形成横向活二，左端 G8、右端 J8 都空；线的价值在于两端都能延伸。"},{"title":"一张网：G7 连接斜线","until":5,"marks":[{"p":"G7","label":"斜线联络","color":"#2e8b57"},{"p":"F6","label":"斜线一端","color":"#c99a2e"},{"p":"I9","label":"斜线另一端","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"黑5下 G7，这是一步“脱先示范”，白4先走到 A1。看黑棋：横线有 H8-I8，斜线有 G7-H8。"},{"role":"narrator","say":"两颗子连成线，三条线交叉就成面。点、线、面连起来，就是五子棋的整个空间感。"}],"text":"黑5 G7 让 G7-H8 与 H8-I8 在 H8 交叉，形成横线与斜线互相照应的“面”。"}]},{"id":"line_surface","title":"线与面：三颗子怎样成网","category":"入门基础","level":"入门","tag":"棋理","desc":"同样三颗子，排成一条直线和散成三角形，威力完全不同。学会用交叉点把棋子织成网。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"I8","s":"B"},{"p":"A1","s":"W"},{"p":"G7","s":"B"},{"p":"A2","s":"W"},{"p":"J8","s":"B"}],"scenes":[{"title":"先有两条线","until":5,"marks":[{"p":"G7","label":"斜线","color":"#2e8b57"},{"p":"G8","label":"横线左端","color":"#2e8b57"},{"p":"J8","label":"横线右端","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"黑棋现在有两组联系：H8-I8 的横线活二，还有 G7-H8 的斜线活二。两条线共用 H8 这个点。"},{"role":"narrator","say":"对手一次只能挡一条线，另一条线就能继续发展。这就是多线联系带来的好处。"}],"text":"黑5后，H8 同时连接横向活二 G8/J8 与斜线 F6/I9；两条线共用一子，更难被一手封死。"},{"title":"把线连成面：J8","until":7,"marks":[{"p":"J8","label":"横向活三","color":"#c0392b"},{"p":"G8","label":"左端","color":"#2e8b57"},{"p":"K8","label":"右端","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"白6走到 A2，黑7落在 J8。现在 H8、I8、J8 连成横向活三，G8 和 K8 两头都空。"},{"role":"narrator","say":"三颗子排成线，但背后的 G7 还在斜线上照应。线是兵的排列，面才是兵阵。"}],"text":"黑7 J8 将横向活二升级为活三（G8/K8 双端空），同时保留 G7 的斜线联系，形成线面配合。"},{"title":"记住三个字：点、线、面","until":7,"marks":[{"p":"H8","label":"交通枢纽","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"回头看 H8：它既是横线的中间点，也是斜线的连接点。一个点同时服务两条线，价值就翻倍。"},{"role":"narrator","say":"以后落子前问自己：这一手只连了一条线，还是能让两条线在一个点上会合？"}],"text":"核心口诀：先占点，再连线，最后用交叉点把线织成面。"}]},{"id":"basic_principles2","title":"基础棋理：先手、连接、空间","category":"入门基础","level":"入门","tag":"棋理","desc":"用一子三线的形状讲清三个关键词：先手、连接和空间，知道每一步该看什么。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"I8","s":"B"},{"p":"A1","s":"W"},{"p":"I7","s":"B"}],"scenes":[{"title":"先手：让对手必须应","until":3,"marks":[{"p":"G8","label":"活二一端","color":"#2e8b57"},{"p":"J8","label":"活二另一端","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"黑1 H8、白2 H9 贴防，黑3 I8 形成横向活二。白棋如果不理，黑棋下一步就能做活三。"},{"role":"narrator","say":"先手不一定是吃子，而是让对手不得不回应你的威胁。谁能让对手跟着自己的节奏走，谁就掌握主动。"}],"text":"黑3 I8 横向活二，威胁下一步在 G8 或 J8 做三；先手的本质是逼对手回应。"},{"title":"连接：一子三线","until":5,"marks":[{"p":"I7","label":"黑5 三线交汇","color":"#c0392b"},{"p":"I9","label":"竖线延伸","color":"#2e8b57"},{"p":"G9","label":"斜线延伸","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"白4走到 A1，黑5 下 I7。"},{"role":"teacher","say":"看 I7 这一手：它接上了横线 H8-I8、竖线 I8-I7，还连上斜线 H8-I7。"},{"role":"narrator","say":"一子同时照应三条线，连接越多，对手越难一手全部堵住，这就是“连接”的价值。"}],"text":"黑5 I7 同时形成横向、纵向、斜线三组联系，是“一子三线”的典型形状。"},{"title":"空间：别把棋子挤在边上","until":5,"marks":[{"p":"I7","label":"中心空间大","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"黑棋的棋子都集中在 H8、I8、I7 这一小片中心区域，向四周都还有很大空间。"},{"role":"narrator","say":"中心子能往八个方向长，边角子只有两三个方向。记住：先手、连接、空间，三者是一盘棋的基本功。"}],"text":"中心区域向四周延伸距离相等，空间最大；边角子方向少，容易过早被限制。"}]},{"id":"diagonal_power","title":"斜线的威力：别只盯横竖","category":"棋形布局","level":"基础","tag":"斜线","desc":"很多棋只盯横线和竖线，高手却常用斜线串起两个方向。看懂斜线活三的攻防。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"G7","s":"B"},{"p":"A1","s":"W"},{"p":"F6","s":"B"},{"p":"I9","s":"W"},{"p":"E5","s":"B"},{"p":"D4","s":"W"}],"scenes":[{"title":"斜线活三：F6-G7-H8","until":5,"marks":[{"p":"E5","label":"左端空","color":"#2e8b57"},{"p":"I9","label":"右端空","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"白2在 H9 贴防，黑3走 G7，黑5走 F6。现在 F6、G7、H8 连成一条斜线，两端 E5 和 I9 都空。"},{"role":"narrator","say":"这就是斜线活三。白棋如果不理，黑棋下一步就能在 E5 或 I9 做活四。"}],"text":"黑5 F6 后，F6-G7-H8 斜线三连，两端 E5 与 I9 均空，是斜线活三。"},{"title":"白棋必须挡：I9","until":6,"marks":[{"p":"I9","label":"白6 挡右端","color":"#3a7fb5"},{"p":"E5","label":"只剩左端","color":"#c0392b"}],"lines":[{"role":"teacher","say":"白6落在 I9，堵住斜线右端。现在黑棋只有 E5 一个方向可以延伸。"},{"role":"narrator","say":"面对活三，白棋至少挡一端。挡哪一端要看附近有没有自己的子，以及能不能顺便限制黑棋另一条线。"}],"text":"白6 I9 封堵斜线右端，黑棋只剩 E5 单端延伸；若白棋不挡，黑下 E5 即成活四。"},{"title":"黑冲四：E5","until":7,"marks":[{"p":"D4","label":"唯一成五点","color":"#c0392b"}],"lines":[{"role":"teacher","say":"黑7走 E5，斜线变成 E5-F6-G7-H8 四颗子。但 I9 被白占，只有 D4 一个成五点。"},{"role":"narrator","say":"这叫冲四，白8只能下 D4。斜线活三和横线一样，都是先把对手逼进唯一应手。"}],"text":"黑7 E5 形成冲四，I9 被白占，D4 是唯一成五点，白8 D4 必须封堵。"}]},{"id":"triangle_group","title":"团角：三颗子抱成团","category":"棋形布局","level":"基础","tag":"团角","desc":"三颗子围成一个小三角，彼此都有连接。看懂“团角”为什么又稳又有弹性。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"I8","s":"B"},{"p":"J10","s":"W"},{"p":"I7","s":"B"}],"scenes":[{"title":"先看两颗子：H8-I8","until":3,"marks":[{"p":"G8","label":"左端","color":"#2e8b57"},{"p":"J8","label":"右端","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"白2在 H9 贴着黑1，黑3走 I8，和 H8 连成横向活二。"},{"role":"narrator","say":"两颗子并排，左右两边都空。白棋要想限制这条线，只能先挡一头。"}],"text":"黑3 I8 与 H8 形成横向活二，G8/J8 两端开口。"},{"title":"黑5 I7：三角结构","until":5,"marks":[{"p":"I7","label":"三角第三子","color":"#c0392b"},{"p":"J8","label":"横向延伸","color":"#2e8b57"},{"p":"I9","label":"纵向延伸","color":"#2e8b57"},{"p":"G9","label":"斜线延伸","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"白4走到 J10，黑5落在 I7。现在 H8、I8、I7 三颗子围成一个小三角。"},{"role":"narrator","say":"这个小三角里，H8-I8 横线、I8-I7 竖线、H8-I7 斜线都有联系，对手很难一手同时封死。"}],"text":"黑5 I7 与 H8、I8 构成三角团角：横向 G8/J8、纵向 I6/I9、斜线 G9/J6 都保留延伸。"},{"title":"团角怎么用","until":5,"marks":[{"p":"I7","label":"相互保护","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"团角的优点是稳：三颗子互相照应，不管白棋挡哪一边，黑棋都还能从另外的方向发展。"},{"role":"narrator","say":"但团角也不是越快越好，落子前还要看对手有没有先手威胁。先站稳，再找机会把三角展开成三。"}],"text":"团角结构兼顾稳定与多方向延伸；实战中先确认对手没有活三或冲四，再补成团角。"}]},{"id":"jump_three","title":"跳三与跳四：空一格的威胁","category":"棋形布局","level":"基础","tag":"跳三","desc":"中间空一格的“跳三”更难防。学会看连接点，别把跳三当成普通两子。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"I8","s":"B"},{"p":"G8","s":"W"},{"p":"K8","s":"B"}],"scenes":[{"title":"先看形状：H8-I8-空-K8","until":5,"marks":[{"p":"J8","label":"中间连接点","color":"#c0392b"},{"p":"L8","label":"外侧延伸点","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"白4下 G8，堵住黑棋左边。黑5没有下 J8，而是下在 K8，形成 H8、I8、空一格、K8 的跳形。"},{"role":"narrator","say":"中间 J8 空着，这手叫跳三。它和普通活三不同，连接点在中间，对手容易看漏。"}],"text":"黑5 K8 后，H8-I8-(J8)-K8 形成跳三，中间 J8 是连接点，外侧 L8 可延伸；左端 G8 已被白占。"},{"title":"跳三的威胁：J8","until":5,"marks":[{"p":"J8","label":"补上就成冲四","color":"#c0392b"},{"p":"L8","label":"成五点","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"如果白棋不防，黑棋下一手补在 J8，就变成 H8-I8-J8-K8 四连，L8 是唯一成五点。"},{"role":"narrator","say":"注意：这手只是冲四不是活四，因为左边 G8 被白占了。但冲四也是强制手，白棋必须应。"}],"text":"黑若补 J8，形成四连 H8-I8-J8-K8，G8 白占、L8 唯一成五点，属于冲四。"},{"title":"白棋怎么防跳三","until":5,"marks":[{"p":"J8","label":"堵中间连接点","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"防跳三最直接的办法，是占住中间连接点 J8，让黑棋的跳形断成两截。"},{"role":"narrator","say":"如果选择挡外侧 L8，黑棋还有 J8 可以连接。防守前先数一数：对手有几个连接点？"}],"text":"防跳三优先占中间连接点 J8；若只挡外侧 L8，黑棋仍可补 J8 形成四连。"}]},{"id":"two_open_twos","title":"双活二：两条线同时开口","category":"棋形布局","level":"进阶","tag":"双活二","desc":"一子落下同时形成两组活二，对手挡哪边都难受。学习寻找“一子两用”的交叉点。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"I8","s":"B"},{"p":"A1","s":"W"},{"p":"I7","s":"B"}],"scenes":[{"title":"先摆一条活二","until":3,"marks":[{"p":"G8","label":"左端","color":"#2e8b57"},{"p":"J8","label":"右端","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"黑1 H8、白2 H9、黑3 I8，横向活二形成，G8 和 J8 两个端点都空。"},{"role":"narrator","say":"一条活二还不够吓人，白棋挡一头就只剩单端了。真正的关键是下一手能不能同时做出第二条线。"}],"text":"黑3 I8 横向活二，端点 G8/J8 均空。"},{"title":"黑5 I7：一子三线","until":5,"marks":[{"p":"I7","label":"黑5","color":"#c0392b"},{"p":"I9","label":"纵向延伸","color":"#2e8b57"},{"p":"G9","label":"斜线延伸","color":"#2e8b57"},{"p":"J8","label":"横向延伸","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"白4走到 A1，黑5落在 I7。这一子让黑棋同时出现三组活二：横向 H8-I8、纵向 I8-I7、斜线 H8-I7。"},{"role":"narrator","say":"白棋一次只能下一手，不可能把三组线的六个端点全部堵住，这就是多线开口的威力。"}],"text":"黑5 I7 同时形成横向、纵向、斜线三组活二，关键点是让一子成为多条线的公共端点。"},{"title":"找交叉点，而不是急着冲三","until":5,"marks":[{"p":"I9","label":"白棋关键防点","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"面对这种形状，白棋通常要先占 I9 这样的交叉点，既挡住竖向，又压制黑棋往中腹发展。"},{"role":"narrator","say":"黑棋的启示是：不要急着把活二冲成三，先找能让两条线同时活起来的交叉点。"}],"text":"多线开口时，交叉点价值最高；黑棋应优先寻找同时连接两条线的一子两用点。"}]},{"id":"tempo_battle","title":"先手交换：用冲四抢回节奏","category":"攻防战术","level":"进阶","tag":"先手","desc":"活三被挡后不要慌，冲四可以强迫对手回应，帮你抢回先手。看一段完整的强制手顺序。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"I8","s":"B"},{"p":"I9","s":"W"},{"p":"G8","s":"B"},{"p":"J8","s":"W"},{"p":"F8","s":"B"},{"p":"E8","s":"W"}],"scenes":[{"title":"黑5做活三：G8-H8-I8","until":5,"marks":[{"p":"F8","label":"左端空","color":"#2e8b57"},{"p":"J8","label":"右端空","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"白2 H9、白4 I9 连续贴防，黑5下 G8，和 H8、I8 形成活三，F8 与 J8 两头都空。"},{"role":"narrator","say":"白棋现在必须应对，否则黑棋下一手在 F8 或 J8 都能做活四。"}],"text":"黑5 G8 形成 G8-H8-I8 活三，F8/J8 两端空，白棋必须挡一端。"},{"title":"白6挡右端，黑7冲四","until":7,"marks":[{"p":"J8","label":"白6 挡右","color":"#3a7fb5"},{"p":"F8","label":"黑7 冲四","color":"#c0392b"},{"p":"E8","label":"唯一成五点","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"白6下 J8 挡住右边，黑7立刻走 F8，形成 F8-G8-H8-I8 四连，E8 是唯一成五点。"},{"role":"narrator","say":"这就是先手交换：白棋挡了一头，黑棋用冲四逼白棋再应一手，节奏重新回到黑棋手里。"}],"text":"白6 J8 挡右端后，黑7 F8 冲四，E8 唯一成五点，白8必须下 E8。"},{"title":"冲四之后怎么办","until":8,"marks":[{"p":"E8","label":"白8 唯一挡","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"白8下 E8 封堵。现在横向这条线已经被两头封死，黑棋不能再从这里成五。"},{"role":"narrator","say":"冲四只是抢节奏的手段，不是终点。冲完要立刻看另一条线有没有新的连接点，别在原地打转。"}],"text":"白8 E8 封堵后，横向四连成为死四；冲四的价值是抢回先手，后续要转向其他线路。"}]},{"id":"defense_choice","title":"防守选点：挡中间还是挡两头","category":"攻防战术","level":"基础","tag":"防守","desc":"对手做活三，挡左端还是挡右端？用同一局面比较不同防守点的后果。","moves":[{"p":"H8","s":"B"},{"p":"I9","s":"W"},{"p":"I8","s":"B"},{"p":"H9","s":"W"},{"p":"J8","s":"B"},{"p":"K8","s":"W"},{"p":"G8","s":"B"},{"p":"F8","s":"W"}],"scenes":[{"title":"黑5做成活三","until":5,"marks":[{"p":"G8","label":"左端空","color":"#2e8b57"},{"p":"K8","label":"右端空","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"白2在 I9 斜止，白4 H9 继续贴防。黑5下 J8，和 H8、I8 连成横向活三，G8 与 K8 都空。"},{"role":"narrator","say":"白棋必须马上处理。挡左边 G8 还是挡右边 K8，看起来差不多，其实要看周围配置。"}],"text":"黑5 J8 形成 H8-I8-J8 活三，G8/K8 两端空。"},{"title":"白6 K8 挡右端","until":6,"marks":[{"p":"K8","label":"白6 挡右","color":"#3a7fb5"},{"p":"G8","label":"只剩左端","color":"#c0392b"}],"lines":[{"role":"teacher","say":"白6选择 K8，挡住右端。黑棋只剩左端 G8 可以继续延伸，下一手最多形成冲四。"},{"role":"narrator","say":"挡哪一端，原则是：尽量让对手只剩一个方向，同时让自己的子靠近中心或已有棋子。"}],"text":"白6 K8 挡右端，黑棋只剩 G8 单端；若挡左端 G8 则黑棋从 K8 延伸，结果类似。"},{"title":"黑7冲四，白8唯一挡","until":8,"marks":[{"p":"G8","label":"黑7 冲四","color":"#c0392b"},{"p":"F8","label":"白8 唯一挡","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"黑7下 G8，形成 G8 到 J8 的四连。右端 K8 被白占，只剩 F8 一个成五点。"},{"role":"narrator","say":"白8下 F8 封死。记住：防活三先挡一头，逼对手只能冲四，再用唯一应手收掉威胁。"}],"text":"黑7 G8 冲四，K8 已白占，F8 唯一成五点，白8 F8 封堵。"}]},{"id":"transition","title":"中盘过渡：优势怎样变胜势","category":"攻防战术","level":"进阶","tag":"过渡","desc":"有活二不等于马上能赢。学会在进攻前先看对手反击点，把优势一步步转成胜势。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"I8","s":"B"},{"p":"A1","s":"W"},{"p":"I7","s":"B"}],"scenes":[{"title":"先看自己的资本","until":5,"marks":[{"p":"I7","label":"一子三线","color":"#c0392b"},{"p":"I9","label":"要点","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"黑5 I7 之后，黑棋在中心拥有横向、纵向、斜线三组活二，看起来优势很大。"},{"role":"narrator","say":"但先别急着冲三。先检查白棋有没有潜在大威胁，尤其是白棋的斜线和冲四可能。"}],"text":"黑5 I7 形成多线优势，但优势只是资本，转化前要先看对手反击。"},{"title":"过渡手：先占要点","until":5,"marks":[{"p":"I9","label":"白棋关键防点","color":"#3a7fb5"},{"p":"G8","label":"黑棋可扩展","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"这种局面白棋通常会抢 I9，既挡住纵向活二，又压住黑棋向右上的发展。"},{"role":"narrator","say":"黑棋的过渡思路是：不要把所有棋子押在一条线上，先占能连接两条线的新点，保持两个方向都能走。"}],"text":"优势转胜势的关键是“过渡手”：先占多线交叉点，保持选择，不急于把活二变成被对手封死的三。"},{"title":"从优势到胜势的三步","until":5,"marks":[],"lines":[{"role":"teacher","say":"第一步看对手有没有先手；第二步找一子两用的交叉点；第三步等对手露出空档，再用冲四和活三组合收网。"},{"role":"narrator","say":"记住：先手、连接、空间是基本功，过渡则是把基本功串成连续进攻的桥梁。"}],"text":"优势转胜势：先确认没有反手，再占交叉点扩大连接，最后用连续先手收束。"}]},{"id":"coordinate_notation","title":"坐标与记谱：一眼读懂 H8、I10","category":"入门基础","level":"入门","tag":"记谱","desc":"看懂棋谱、复盘和课件坐标：字母是列，数字是行，两位数要连读。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"I10","s":"B"}],"scenes":[{"title":"字母列、数字行","until":1,"marks":[{"p":"H8","label":"H列8行","color":"#c0392b"}],"lines":[{"role":"teacher","say":"棋盘横线用字母 A 到 O 表示，从左到右数；竖线用数字 1 到 15 表示，从下往上数。"},{"role":"narrator","say":"所以 H8 就是 H 列和第 8 行的交叉点，正好是天元，也是棋盘正中心。"}],"text":"横坐标 A–O 从左到右，纵坐标 1–15 从下到上；H8 为天元。"},{"title":"两位数字要连读","until":3,"marks":[{"p":"I10","label":"I列10行","color":"#c0392b"},{"p":"H9","label":"白2","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"白2下 H9，在 H8 的正上方；黑3下 I10，在 H 列右边的 I 列、第十行。"},{"role":"narrator","say":"注意：I10 是字母 I 加数字十，不是 I1 再加一个零。看棋谱时两位数一定要连起来读。"}],"text":"I10 表示 I 列第 10 行；黑1 H8、白2 H9、黑3 I10，三手构成斜止方向的形状。"},{"title":"课件里的数字标记","until":3,"marks":[{"p":"H8","label":"第1手","color":"#c0392b"},{"p":"H9","label":"第2手","color":"#3a7fb5"},{"p":"I10","label":"第3手","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"棋盘上棋子中心的小数字，表示这是第几手。黑棋先下，所以单数手是黑棋，双数手是白棋。"},{"role":"narrator","say":"以后在课程里听到老师说坐标，你就可以在棋盘上马上找到对应的点。"}],"text":"棋盘上手数标记：奇数手为黑、偶数手为白；可在棋盘下方开关“显示手数”。"}]},{"id":"opening_rules","title":"开局规则：直止、斜止与 26 开局","category":"开局定式","level":"基础","tag":"规则","desc":"为什么标准开局刚好是 26 种？理解直止、斜止，以及“星”和“月”的命名规律。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"I8","s":"B"},{"p":"I9","s":"W"}],"scenes":[{"title":"第一手天元，第二手贴身边","until":2,"marks":[{"p":"H8","label":"黑1 天元","color":"#c0392b"},{"p":"H9","label":"白2 直止","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"标准连珠开局规定：黑1必须下天元 H8；白2要下在天元周围三乘三区域内。"},{"role":"narrator","say":"白2如果贴在上下左右，叫直止；贴在斜角，叫斜止。旋转和镜像后，白2只分这两类。"}],"text":"黑1 H8；白2在中央3×3内，贴边为直止（如 H9），贴角为斜止（如 I9）。"},{"title":"黑3决定开局名字","until":3,"marks":[{"p":"I8","label":"黑3 雨月","color":"#c0392b"}],"lines":[{"role":"teacher","say":"黑3要下在以天元为中心的 5×5 区域内。直止有 13 种落点，斜止也有 13 种，一共 26 种标准开局。"},{"role":"narrator","say":"比如现在这手 I8：白2 H9 直止，黑3 I8 和 H8 紧贴成连打，这个开局就叫“雨月”，编号 D6。"}],"text":"黑3在中央5×5内；直止13种 + 斜止13种 = 26种标准开局。白2 H9、黑3 I8 为雨月（D6）。"},{"title":"星与月的命名规律","until":4,"marks":[{"p":"I9","label":"白4 可自由落子","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"名字也有规律：黑1和黑3在同一直线或斜线上、中间隔一路，就带“星”；紧贴相连或成马步，就带“月”。"},{"role":"narrator","say":"开局只是前三手的分类，不是胜负结论。白4以后可以自由落子，真正的较量才刚开始。"}],"text":"命名规律：隔一路成“星”，贴身相连/马步成“月”；前三手后白4可自由落子。"}]},{"id":"swap2_rules","title":"规则入门：RIF 与 Swap2","category":"开局定式","level":"基础","tag":"规则","desc":"正式比赛怎样平衡黑白先手？用三手局面讲清交换规则和 Swap2 的基本流程。","moves":[{"p":"H8","s":"B"},{"p":"I9","s":"W"},{"p":"I8","s":"B"}],"scenes":[{"title":"先手优势与交换","until":3,"marks":[{"p":"H8","label":"黑1","color":"#c0392b"},{"p":"I9","label":"白2","color":"#3a7fb5"},{"p":"I8","label":"黑3","color":"#c0392b"}],"lines":[{"role":"teacher","say":"五子棋黑棋先行，天然有先手优势。正式比赛为了公平，会加入交换规则：一方摆好开局后，另一方可以选择交换黑白。"},{"role":"narrator","say":"这样摆开局的人就不能只给自己选黑棋优势，而要摆出双方都能接受的变化。"}],"text":"交换规则：一方摆出开局后，另一方有权选择执黑或执白，用来平衡先手优势。"},{"title":"Swap2 的基本流程","until":3,"marks":[{"p":"H8","label":"黑1","color":"#c0392b"},{"p":"I9","label":"白2","color":"#3a7fb5"},{"p":"I8","label":"黑3","color":"#c0392b"}],"lines":[{"role":"teacher","say":"目前常见的是 Swap2：先手先在棋盘上摆两黑一白三颗子，像现在 H8、I9、I8 这样。"},{"role":"narrator","say":"然后后手可以选执黑、执白，或者再补一黑一白，把选择权交回先手。这样双方都有机会选到公平的局面。"}],"text":"Swap2：先手摆两黑一白三手，后手可选黑白、或再补一黑一白让先手选择。"},{"title":"普通对局怎么用","until":3,"marks":[{"p":"H8","label":"先占中心","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"和朋友随便下棋不一定要用比赛规则，但理解交换精神很有用：不要只想着拿黑棋占便宜，要练习把白棋也下好。"},{"role":"narrator","say":"棋间的对弈和拆棋里可以选择不同规则，初学时先用自由规则熟悉棋形，再接触禁手和开局规则。"}],"text":"日常对局可用自由规则；正式连珠规则包含禁手与开局交换，初学建议先掌握棋形再深入规则。"}]},{"id":"endgame_wrap","title":"终盘收束：别把冲四送成死四","category":"攻防战术","level":"进阶","tag":"收束","desc":"冲四不是越多越好。看一个把四颗子送进死路的例子，学会收束前先算退路。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"I8","s":"B"},{"p":"I9","s":"W"},{"p":"G8","s":"B"},{"p":"J8","s":"W"},{"p":"F8","s":"B"},{"p":"E8","s":"W"}],"scenes":[{"title":"先做活三","until":5,"marks":[{"p":"F8","label":"左端","color":"#2e8b57"},{"p":"J8","label":"右端","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"黑5下 G8，和 H8、I8 形成横向活三。此时 F8 和 J8 都空，黑棋看起来很主动。"},{"role":"narrator","say":"但注意白棋的两颗子 H9、I9 已经在附近，黑棋往两边发展都要小心白棋的反击。"}],"text":"黑5 G8 活三，F8/J8 两端空；进攻前要留意白棋周围配置。"},{"title":"黑7冲四：F8","until":7,"marks":[{"p":"F8","label":"黑7 冲四","color":"#c0392b"},{"p":"E8","label":"唯一成五点","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"白6 J8 挡住右端，黑7仍下 F8 冲四。现在 F8-G8-H8-I8 四连，但右端 J8 已经被白占。"},{"role":"narrator","say":"这一手冲四只能逼白棋下 E8，冲完之后黑棋这条线就没有后续了。"}],"text":"白6 J8 挡右后，黑7 F8 只是单端冲四，E8 为唯一成五点。"},{"title":"白8封堵，黑棋得到什么","until":8,"marks":[{"p":"E8","label":"白8 封死","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"白8下 E8，四颗黑子两头都被封死。黑棋虽然抢到一手先手，但这条线已经不能再成五。"},{"role":"narrator","say":"所以冲四前先问：冲完以后我还有别的线吗？如果没有，就不要把棋子送进死路，保留变化更重要。"}],"text":"白8 E8 后黑棋横向四连成为死四；冲四前要确认后续仍有其他线路可走。"}]},{"id":"review_method","title":"复盘方法：先找关键手","category":"实战复盘","level":"实战","tag":"复盘","desc":"复盘不是从头背棋谱，而是先找转折点。用一段简短变化示范“关键手三问”。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"G7","s":"B"},{"p":"A1","s":"W"},{"p":"F6","s":"B"},{"p":"I9","s":"W"},{"p":"E5","s":"B"},{"p":"D4","s":"W"}],"scenes":[{"title":"找第一个转折：黑5活三","until":5,"marks":[{"p":"F6","label":"黑5 活三","color":"#c0392b"},{"p":"E5","label":"左端","color":"#2e8b57"},{"p":"I9","label":"右端","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"复盘先找关键手。黑5下 F6，斜线 F6-G7-H8 成为活三，这是全盘第一个大转折。"},{"role":"narrator","say":"关键手三问：这一步创造了什么威胁？对手有哪些应手？如果对手不走这里会怎样？"}],"text":"关键手：黑5 F6 将斜线连成活三（E5/I9 两端空），白棋必须马上应对。"},{"title":"看白4的缓手","until":6,"marks":[{"p":"A1","label":"白4脱先","color":"#c99a2e"},{"p":"I9","label":"白6被迫补防","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"回头看白4走到 A1，远离战场，等于让黑棋舒服地做出活三。白6才来挡 I9，已经慢了一拍。"},{"role":"narrator","say":"复盘的第二个问题是：哪一步让对手拿到了先手？这里白4的脱先就是关键缓手。"}],"text":"白4 A1 远离主战场，让黑5轻松做活三；白6 I9 才补防，已经失去先手。"},{"title":"把结论写成一句话","until":8,"marks":[{"p":"D4","label":"白8 挡冲四","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"黑7冲四，白8挡 D4。这盘棋告诉我们：对手有活三时不能脱先，要先处理威胁。"},{"role":"narrator","say":"复盘不需要很长，每局写一句“下次遇到同样形状，我应该先下哪里”，就比背十盘棋更有用。"}],"text":"复盘结论：白4脱先导致黑5活三；下次遇到对手潜在活三，应先占关键防点。"}]},{"id":"space_count","title":"空间计算：中心外势与边角","category":"棋形布局","level":"基础","tag":"空间","desc":"为什么高手都爱往中间下？从发展方向和空间大小理解中心的价值。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"I8","s":"B"},{"p":"J10","s":"W"},{"p":"I7","s":"B"}],"scenes":[{"title":"中心子有几个方向","until":1,"marks":[{"p":"H8","label":"八个方向","color":"#c0392b"}],"lines":[{"role":"teacher","say":"天元 H8 在棋盘正中，向上、下、左、右和四条斜线都能延伸七格。"},{"role":"narrator","say":"而 A1 这样的角点，很多方向一步就出界了。开局先占中心，就是因为中心的选择最多。"}],"text":"中心点向八个方向都留有充足空间；边角点受棋盘边界限制，发展方向少。"},{"title":"中心团角：H8-I8-I7","until":5,"marks":[{"p":"I7","label":"中心团角","color":"#c0392b"},{"p":"J8","label":"外侧空间","color":"#2e8b57"},{"p":"I9","label":"中腹空间","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"黑3 I8、黑5 I7 在中心附近形成团角，三颗子互相连接，向外还有 J8、I9、G9 等许多空间。"},{"role":"narrator","say":"这就是中心外势：棋子没有贴边，不管对手挡哪边，都还能往另一边展开。"}],"text":"黑5 I7 在中心构成三角团角，外围 J8/I9/G9/J6 等点位保留大量发展空间。"},{"title":"边角什么时候下","until":5,"marks":[{"p":"A1","label":"边角价值低","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"边角不是永远不能下，但开局阶段下在 A1 这类地方，棋子离主战场太远，很难和中心子配合。"},{"role":"narrator","say":"记住：先占中心、再连成片、最后才向边上扩展。空间大的一边，永远比空间小的一边更值得投资。"}],"text":"开局优先中心；边角落子发展空间小、与中心联系弱，一般留到中后盘或特殊战术需要。"}]},{"id":"mistake_eye","title":"常见败因：只连一条线","category":"实战复盘","level":"基础","tag":"误区","desc":"很多初学者只顾把棋子排成一条直线，结果被对手一手封死。看一个典型误区。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"I8","s":"B"},{"p":"I9","s":"W"},{"p":"G8","s":"B"},{"p":"J8","s":"W"}],"scenes":[{"title":"一条线看起来很顺","until":5,"marks":[{"p":"F8","label":"左端","color":"#2e8b57"},{"p":"J8","label":"右端","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"黑棋连续在横线八路落子：H8、I8、G8，排成一条三连，看起来很有气势。"},{"role":"narrator","say":"但三颗子都在同一条线上，白棋只要挡住关键一端，这条线的威胁就会立刻下降。"}],"text":"黑棋 G8-H8-I8 三连，全部集中在同一条横线，容易被针对。"},{"title":"白6 J8 封住右端","until":6,"marks":[{"p":"J8","label":"白6 封右端","color":"#3a7fb5"},{"p":"F8","label":"只剩左端","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"白6下 J8，封住右端。现在黑棋这条线只剩 F8 一个方向，而且周围没有其他黑子接应。"},{"role":"narrator","say":"只连一条线的问题就在这里：对手花一手就能让你所有棋子挤在一起，效率变低。"}],"text":"白6 J8 封右端后，黑棋只剩 F8 单端延伸，且与中心其他方向缺少连接。"},{"title":"正确思路：让棋子分叉","until":6,"marks":[{"p":"G7","label":"斜线联络点","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"如果黑棋早一点下 G7 这样的斜线联络点，H8 就能同时连接横线和斜线，白棋一手堵不住两个方向。"},{"role":"narrator","say":"以后摆形状时提醒自己：不要把所有鸡蛋放在一条线上，横向和斜线都要留种子。"}],"text":"避免单线堆子：用 G7 这类斜线点让棋子分叉，形成横线与斜线互相照应的结构。"}]},{"id":"first_move_center","title":"第一手为什么下天元","category":"入门基础","level":"入门","tag":"开局","desc":"从棋盘几何解释天元的唯一性：为什么黑1几乎总是下在 H8？","moves":[{"p":"H8","s":"B"}],"scenes":[{"title":"棋盘的中心","until":1,"marks":[{"p":"H8","label":"天元","color":"#c0392b"}],"lines":[{"role":"teacher","say":"十五乘十五的棋盘，正中间是 H 列第八行，也就是 H8，我们叫它天元。"},{"role":"narrator","say":"天元到上下左右四条边的距离完全相等，向任何方向延伸都有七格空间。"}],"text":"十五路棋盘正中心为 H8 天元，到四边距离均为七格。"},{"title":"边角为什么吃亏","until":1,"marks":[{"p":"H8","label":"中心","color":"#c0392b"},{"p":"A1","label":"角落","color":"#c99a2e"},{"p":"O15","label":"角落","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"如果把第一手下在角上 A1，向上、向右、向右上都还空，但向左和向下已经出界，发展方向少了一半。"},{"role":"narrator","say":"所以正式连珠直接规定黑1必须下天元，既是礼仪，也是让开局更合理。"}],"text":"A1 角落受边界限制，只有少数方向可延伸；天元八个方向空间最大，故标准开局固定黑1 H8。"},{"title":"天元之后看连接","until":1,"marks":[{"p":"H8","label":"中心起点","color":"#c99a2e"},{"p":"H9","label":"直止示例","color":"#3a7fb5"},{"p":"I9","label":"斜止示例","color":"#3a7fb5"}],"lines":[{"role":"teacher","say":"黑1下天元后，白2可以贴在 H9 直止，也可以贴在 I9 斜止，这就引出后面的二十六种开局。"},{"role":"narrator","say":"记住第一句口诀：开局先占中心。后面的课程，我们会一步步展开。"}],"text":"黑1 H8 后，白2在 H9 为直止、在 I9 为斜止；由此展开标准26开局。"}]},{"id":"learning_path","title":"学习路线：从入门到实战","category":"入门基础","level":"入门","tag":"指南","desc":"面对几十门课不知从哪开始？这节课给出一条清晰学习顺序，照着学不迷路。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"I8","s":"B"}],"scenes":[{"title":"第一步：学棋形","until":3,"marks":[{"p":"H8","label":"天元","color":"#c0392b"},{"p":"H9","label":"白2","color":"#3a7fb5"},{"p":"I8","label":"活二","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"如果你是刚开始学，先看入门基础：点的分析、线与面、第一手为什么下天元，还有活二、活三、冲四这些基本棋形。"},{"role":"narrator","say":"这个阶段不用急，能说出活二、活三、冲四、活四的区别，就已经打下很好的基础。"}],"text":"入门阶段先学：点线面、天元、活二/活三/冲四/活四。"},{"title":"第二步：学攻防","until":3,"marks":[{"p":"F8","label":"攻防转换","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"基础棋形熟了以后，进入棋形布局和攻防战术：学跳三、双活二、先手交换、防守选点，还有 VCF 和四三杀。"},{"role":"narrator","say":"这一阶段最重要的是每下一手都问：对手有没有活三或冲四？我的这一手是先手还是后手？"}],"text":"进阶阶段学：跳三、双活二、先手交换、防守选点、VCF、四三杀。"},{"title":"第三步：学开局与复盘","until":3,"marks":[{"p":"H8","label":"26开局","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"最后再看开局定式里的二十六种开局，挑几种自己喜欢的反复下；每局结束用复盘方法找关键手，进步会很快。"},{"role":"narrator","say":"课程库里可以按分类筛选，也可以搜索关键词。一次不用学太多，每天听懂一页，坚持下来就很了不起。"}],"text":"学习顺序：入门基础 → 棋形布局 → 攻防战术 → 开局定式 → 实战复盘；每天一页即可。"}]},{"id":"board_shapes","title":"基本棋形速览：从活二到活四","category":"入门基础","level":"入门","tag":"棋形","desc":"用一条横线把活二、活三、活四的变化串起来，一眼看懂威胁怎样逐级升级。","moves":[{"p":"H8","s":"B"},{"p":"H9","s":"W"},{"p":"I8","s":"B"},{"p":"I9","s":"W"},{"p":"J8","s":"B"},{"p":"K8","s":"W"}],"scenes":[{"title":"活二：H8-I8","until":3,"marks":[{"p":"G8","label":"左端空","color":"#2e8b57"},{"p":"J8","label":"右端空","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"黑1 H8、白2 H9、黑3 I8，两颗黑子横着并排，左右 G8 和 J8 都空，这叫活二。"},{"role":"narrator","say":"活二的特点是两端都能继续延伸，虽然还不直接威胁成五，但它是所有进攻的起点。"}],"text":"活二：两颗同色子相连，两端均空（如 H8-I8，端点 G8/J8）。"},{"title":"活三：H8-I8-J8","until":5,"marks":[{"p":"G8","label":"左端空","color":"#2e8b57"},{"p":"K8","label":"右端空","color":"#2e8b57"}],"lines":[{"role":"teacher","say":"白4 I9 贴防，黑5下 J8，三颗子 H8、I8、J8 连成一线，G8 和 K8 两头都空，这叫活三。"},{"role":"narrator","say":"活三升级了：对手如果不挡，黑棋下一手在任一端都能做出活四，所以白棋必须马上应对。"}],"text":"活三：三颗同色子相连且两端空（G8/K8）。下一手可在任一端形成活四，对手必须防守。"},{"title":"挡掉一端就变眠三","until":6,"marks":[{"p":"K8","label":"白6挡右端","color":"#3a7fb5"},{"p":"G8","label":"只剩左端","color":"#c99a2e"}],"lines":[{"role":"teacher","say":"白6下 K8，挡住右端。现在黑棋三颗子虽然还在，但只剩 G8 一个方向，称为眠三。"},{"role":"narrator","say":"眠三只能再走成冲四，不再是活三。记住这条线：活二两端开口，活三必须应，活四两个成五点直接获胜。"}],"text":"白6 K8 挡右端后，黑棋只剩 G8 单端，成为眠三；活四则有两处成五点，无法防守。"}]}];
 
-  var vcState = { courseId: '', sceneIdx: 0, playing: false, paused: false, auto: true, rate: VC_DEFAULT_RATE, chunks: [], chunkIdx: 0, token: 0, nextTimer: null, watchdog: null, voiceMap: {}, voiceReady: false, speechInit: false, notice: '', lastVoicesKey: '', audioEl: null, audioUrl: '', audioMode: false, audioFailed: {}, resumePos: null, pendingStartTime: 0, preloadAudio: null };
+  var vcState = { courseId: '', sceneIdx: 0, playing: false, paused: false, auto: true, rate: VC_DEFAULT_RATE, chunks: [], chunkIdx: 0, token: 0, nextTimer: null, watchdog: null, voiceMap: {}, voiceReady: false, speechInit: false, notice: '', lastVoicesKey: '', audioEl: null, audioUrl: '', audioMode: false, audioFailed: {}, resumePos: null, pendingStartTime: 0, preloadAudio: null, showNumbers: true, libOpen: false, libQuery: '', libCat: '全部', tab: 'talk' };
 
   function vcEsc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
   function vcCourseById(id) { for (var i = 0; i < VC_COURSES.length; i++) if (VC_COURSES[i].id === id) return VC_COURSES[i]; return VC_COURSES[0]; }
@@ -16295,13 +15769,14 @@ window.__QJ_ENGINE_SRCS__ = {
     if (cur) out.push(cur);
     return out.filter(function (x) { return String(x).trim().length > 0; });
   }
+  function vcNormalizeRole(r) { return r === 'teacher' ? 'teacher' : 'narrator'; }
   function vcBuildChunks(scene) {
     var out = [];
     if (!scene || !scene.lines) return out;
     for (var li = 0; li < scene.lines.length; li++) {
       var line = scene.lines[li];
-      var segs = vcSplitSay(line.say);
-      for (var si = 0; si < segs.length; si++) out.push({ role: line.role, text: segs[si], lineIdx: li, segIdx: si });
+      var rk = vcNormalizeRole(line.role), text = String(line.say || '').trim();
+      if (text) out.push({ role: rk, text: text, lineIdx: li, segIdx: 0 });
     }
     return out;
   }
@@ -16367,7 +15842,7 @@ window.__QJ_ENGINE_SRCS__ = {
     setTimeout(function () { vcComputeVoiceMap(); vcUpdateUI(); }, 1200);
   }
   function vcAudioUrl(courseId, sceneIdx, chunkIdx) {
-    return 'audio/vc/' + courseId + '/s' + sceneIdx + '_' + chunkIdx + '.mp3';
+    return 'audio/vc/' + courseId + '/s' + sceneIdx + '_l' + chunkIdx + '.mp3';
   }
   function vcReleaseAudio() {
     var a = vcState.audioEl;
@@ -16446,7 +15921,7 @@ window.__QJ_ENGINE_SRCS__ = {
     vcMarkActive(vcState.chunkIdx); vcShowNotice('');
     function applyRate() {
       try {
-        a.playbackRate = Math.max(0.5, Math.min(2.4, vcState.rate));
+        a.playbackRate = Math.max(0.5, Math.min(VC_MAX_RATE, vcState.rate));
         a.preservesPitch = true;
         if ('webkitPreservesPitch' in a) a.webkitPreservesPitch = true;
         if ('mozPreservesPitch' in a) a.mozPreservesPitch = true;
@@ -16672,6 +16147,7 @@ window.__QJ_ENGINE_SRCS__ = {
     vcState.courseId = course.id; vcState.playing = false; vcState.paused = false; vcState.chunkIdx = 0;
     try { var prog = vcLoadProgress(), rec = vcCourseRec(prog, course.id); rec.last = 0; vcSaveProgress(prog); } catch (e) {}
     vcState.sceneIdx = 0;
+    vcState.libOpen = false;
     vcSavePref();
     vcRender(); vcDrawBoard();
     vcUpdateUI();
@@ -16684,7 +16160,7 @@ window.__QJ_ENGINE_SRCS__ = {
     var samples = { teacher: '你好，我是林老师，这页由我来讲棋理。', black: '我是黑方玄，落子之前先算清对手的反击。', white: '我是白方霜，防守也可以抢回先手。', narrator: '我是旁白棋间，陪你一页一页听懂五子棋。' };
     var u = new SpeechSynthesisUtterance(samples[rk] || role.name);
     u.lang = (voice && voice.lang) || 'zh-CN'; if (voice) u.voice = voice;
-    u.pitch = role.pitch; u.rate = Math.max(0.6, Math.min(2.0, vcState.rate * role.speed));
+    u.pitch = role.pitch; u.rate = Math.max(0.6, Math.min(2.5, vcState.rate * role.speed));
     var myTok = vcState.token;
     u.onstart = function () { vcShowNotice('正在试听：' + role.name + '（系统语音）'); vcUpdateUI(); };
     u.onend = function () { if (myTok === vcState.token) { vcShowNotice(''); vcUpdateUI(); } };
@@ -16704,7 +16180,7 @@ window.__QJ_ENGINE_SRCS__ = {
       var a = new Audio('audio/vc/audition_' + rk + '.mp3');
       window.__vcAuditionEl = a;
       try {
-        a.playbackRate = Math.max(1.0, Math.min(2.0, vcState.rate));
+        a.playbackRate = Math.max(1.0, Math.min(VC_MAX_RATE, vcState.rate));
         a.preservesPitch = true;
       } catch (e) {}
       a.onended = function () { try { if (window.__vcAuditionEl === a) window.__vcAuditionEl = null; } catch (e) {} vcShowNotice(''); vcUpdateUI(); };
@@ -16725,37 +16201,85 @@ window.__QJ_ENGINE_SRCS__ = {
   function vcCourseMinutes(c) {
     var total = 0;
     (c.scenes || []).forEach(function (sc) { (sc.lines || []).forEach(function (l) { total += String(l.say || '').length; }); });
-    return Math.max(1, Math.round(total / 360));
+    return Math.max(1, Math.round(total / 420));
   }
   function vcCourseListHTML() {
     return VC_COURSES.map(function (c, i) {
       var done = vcProgressCount(c), pct = Math.round(done / c.scenes.length * 100), on = c.id === vcState.courseId;
       return '<button type="button" class="vc-course-item' + (on ? ' active' : '') + '" data-vc-course="' + c.id + '">' +
         '<span class="vc-course-idx">' + (i + 1) + '</span>' +
-        '<span class="vc-course-info"><b>' + vcEsc(c.title) + '</b><em>' + vcEsc(c.level + ' · ' + c.tag + ' · 约 ' + vcCourseMinutes(c) + ' 分钟') + '</em>' +
+        '<span class="vc-course-info"><b>' + vcEsc(c.title) + '</b><em>' + vcEsc(c.category + ' · ' + c.tag + ' · 约 ' + vcCourseMinutes(c) + ' 分钟') + '</em>' +
         '<span class="vc-course-bar"><i style="width:' + pct + '%"></i></span></span>' +
         '<span class="vc-course-done">' + done + '/' + c.scenes.length + '</span></button>';
     }).join('');
   }
   function vcRolesHTML() {
-    return '<div class="vc-roles"><div class="vc-roles-head"><b>角色声线</b><span>点角色可试听</span></div>' +
-      VC_ROLE_ORDER.map(function (rk) {
-        var r = VC_ROLES[rk];
-        return '<button type="button" class="vc-role-btn vc-role-' + rk + '" data-vc-audition="' + rk + '" title="试听 ' + vcEsc(r.name) + '">' +
-          '<span class="vc-avatar ' + rk + '">' + r.avatar + '</span><span class="vc-role-txt"><b>' + vcEsc(r.name) + '</b><em>' + vcEsc(r.tag) + ' · 自然声线</em><small class="vc-role-voice" data-vc-voice-role="' + rk + '">' + vcEsc(vcVoiceLabel(rk)) + '</small></span></button>';
-      }).join('') + '</div>';
+    return '<div class="vc-voice-chips">' + VC_ROLE_ORDER.map(function (rk) {
+      var r = VC_ROLES[rk];
+      return '<button type="button" class="vc-voice-chip" data-vc-audition="' + rk + '" title="试听' + vcEsc(r.name) + '"><span class="vc-avatar ' + rk + '">' + r.avatar + '</span><span>' + vcEsc(r.name) + ' · ' + vcEsc(vcVoiceLabel(rk).split(' · ')[0]) + '</span></button>';
+    }).join('') + '</div>';
   }
   function vcTranscriptHTML(scene) {
     var gi = 0, html = '';
     (scene.lines || []).forEach(function (line, li) {
-      var role = VC_ROLES[line.role] || VC_ROLES.teacher;
-      var segs = vcSplitSay(line.say);
+      var rk = vcNormalizeRole(line.role), role = VC_ROLES[rk] || VC_ROLES.teacher;
       html += '<div class="vc-line vc-role-' + role.key + '" data-vc-line="' + li + '">' +
-        '<div class="vc-line-head"><span class="vc-avatar ' + role.key + '">' + role.avatar + '</span><b>' + vcEsc(role.name) + '</b><em>' + vcEsc(role.tag) + '</em></div><p>';
-      segs.forEach(function (seg) { html += '<span class="vc-seg" data-vc-chunk="' + (gi++) + '" title="点这一句从这句开始听">' + vcEsc(seg) + '</span>'; });
-      html += '</p></div>';
+        '<div class="vc-line-head"><span class="vc-avatar ' + role.key + '">' + role.avatar + '</span><b>' + vcEsc(role.name) + '</b><em>' + vcEsc(role.tag) + '</em><span class="vc-line-hint">点这一行重听</span></div><p>' +
+        '<span class="vc-seg" data-vc-chunk="' + (gi++) + '" title="点这一句从这句开始听">' + vcEsc(line.say) + '</span></p></div>';
     });
     return html;
+  }
+  function vcMarksChips(scene) {
+    var out = '';
+    (scene.marks || []).forEach(function (mk) {
+      var m = typeof mk === 'string' ? { p: mk } : mk;
+      out += '<span class="vc-mark-chip" style="color:' + (m.color || '#c0392b') + '">' + vcEsc(m.p + (m.label ? ' · ' + m.label : '')) + '</span>';
+    });
+    (scene.bad || []).forEach(function (p) { out += '<span class="vc-mark-chip" style="color:#c0392b">' + vcEsc(p + ' · 禁手点') + '</span>'; });
+    return out ? '<div class="vc-marks">' + out + '</div>' : '';
+  }
+  function vcEventsHTML(course, scene) {
+    var rows = [], until = Math.min(course.moves.length, scene.until || course.moves.length);
+    for (var i = 0; i < until; i++) {
+      var mv = course.moves[i];
+      rows.push('<div class="vc-event"><span>第 ' + (i + 1) + ' 手</span><b>' + vcEsc(mv.p) + ' · ' + (mv.s === 'W' ? '白' : '黑') + '</b><i>落子</i></div>');
+    }
+    (scene.marks || []).forEach(function (mk) {
+      var m = typeof mk === 'string' ? { p: mk } : mk;
+      rows.push('<div class="vc-event"><span>看点</span><b>' + vcEsc(m.p) + (m.label ? ' · ' + vcEsc(m.label) : '') + '</b><i>标记</i></div>');
+    });
+    (scene.bad || []).forEach(function (p) { rows.push('<div class="vc-event"><span>禁手</span><b>' + vcEsc(p) + '</b><i>黑棋不可落</i></div>'); });
+    rows.push('<div class="vc-event"><span>本页</span><b>' + vcEsc(scene.title) + '</b><i>第 ' + (vcState.sceneIdx + 1) + ' / ' + course.scenes.length + ' 页</i></div>');
+    return rows.join('');
+  }
+  function vcFilteredCourses() {
+    var q = String(vcState.libQuery || '').trim().toLowerCase();
+    return VC_COURSES.filter(function (c) {
+      if (vcState.libCat !== '全部' && c.category !== vcState.libCat) return false;
+      if (!q) return true;
+      return (c.title + ' ' + c.desc + ' ' + c.tag + ' ' + c.category + ' ' + c.id + ' ' + c.scenes.map(function (x) { return x.title + ' ' + x.text; }).join(' ')).toLowerCase().indexOf(q) >= 0;
+    });
+  }
+  function vcLibListHTML() {
+    var list = vcFilteredCourses();
+    if (!list.length) return '<div class="vc-empty">没有找到匹配的课程，换个关键词或分类试试。</div>';
+    return list.map(function (c) {
+      var done = vcProgressCount(c), on = c.id === vcState.courseId;
+      return '<button type="button" class="vc-lib-item' + (on ? ' active' : '') + '" data-vc-course="' + c.id + '">' +
+        '<span class="vc-lib-item-main"><span class="vc-lib-item-cat">' + vcEsc(c.category + ' · ' + c.tag) + '</span><b>' + vcEsc(c.title) + '</b><em>' + vcEsc(c.desc) + '</em></span>' +
+        '<span class="vc-lib-item-side"><strong>' + done + '/' + c.scenes.length + '</strong><span>约 ' + vcCourseMinutes(c) + ' 分钟</span></span></button>';
+    }).join('');
+  }
+  function vcLibCatsHTML() {
+    return VC_CATEGORIES.map(function (cat) {
+      var n = cat === '全部' ? VC_COURSES.length : VC_COURSES.filter(function (c) { return c.category === cat; }).length;
+      return '<button type="button" class="vc-lib-cat' + (vcState.libCat === cat ? ' active' : '') + '" data-vc-lib-cat="' + vcEsc(cat) + '">' + vcEsc(cat) + ' <em>' + n + '</em></button>';
+    }).join('');
+  }
+  function vcRenderLib() {
+    var cats = document.getElementById('vc-lib-cats'); if (cats) cats.innerHTML = vcLibCatsHTML();
+    var list = document.getElementById('vc-lib-list'); if (list) list.innerHTML = vcLibListHTML();
+    var cnt = document.getElementById('vc-lib-count'); if (cnt) cnt.textContent = '共 ' + VC_COURSES.length + ' 课';
   }
   function vcRender() {
     var root = document.getElementById('vc-root');
@@ -16765,45 +16289,71 @@ window.__QJ_ENGINE_SRCS__ = {
     if (vcState.sceneIdx < 0 || vcState.sceneIdx >= course.scenes.length) vcState.sceneIdx = 0;
     var scene = vcCurrentScene();
     var done = vcProgressCount(course);
-    var speedOpts = [1.0, 1.25, 1.5, 1.75, 2.0];
-    var sceneBtns = course.scenes.map(function (sc, i) {
-      var cnt = vcProgressCount(course); var pd = vcLoadProgress(); var isDone = !!(pd.courses[course.id] && pd.courses[course.id].scenes && pd.courses[course.id].scenes[i]);
-      return '<button type="button" class="vc-scene-btn' + (i === vcState.sceneIdx ? ' active' : '') + (isDone ? ' done' : '') + '" data-vc-scene="' + i + '" aria-current="' + (i === vcState.sceneIdx ? 'step' : 'false') + '"><i>' + (isDone ? '✓' : (i + 1)) + '</i><span>' + vcEsc(sc.title) + '</span></button>';
+    var speedOpts = [1.2, 1.5, 1.75, 2.0, 2.5];
+    if (speedOpts.every(function (v) { return Math.abs(v - vcState.rate) > 0.03; })) speedOpts.push(vcState.rate);
+    speedOpts.sort(function (a, b) { return a - b; });
+    var timeline = course.scenes.map(function (sc, i) {
+      var pd = vcLoadProgress(), isDone = !!(pd.courses[course.id] && pd.courses[course.id].scenes && pd.courses[course.id].scenes[i]);
+      return '<button type="button" class="vc-tl-seg' + (i === vcState.sceneIdx ? ' active' : '') + (isDone ? ' done' : '') + '" data-vc-scene="' + i + '" title="第 ' + (i + 1) + ' 页：' + vcEsc(sc.title) + '" aria-label="第 ' + (i + 1) + ' 页"></button>';
     }).join('');
+    var chips = course.scenes.map(function (sc, i) {
+      var pd = vcLoadProgress(), isDone = !!(pd.courses[course.id] && pd.courses[course.id].scenes && pd.courses[course.id].scenes[i]);
+      return '<button type="button" class="vc-page-chip' + (i === vcState.sceneIdx ? ' active' : '') + (isDone ? ' done' : '') + '" data-vc-scene="' + i + '"><i>' + (isDone ? '✓' : (i + 1)) + '</i><span>' + vcEsc(sc.title) + '</span></button>';
+    }).join('');
+    var libHidden = vcState.libOpen ? '' : ' hidden';
     root.innerHTML =
-      '<div class="vc-layout">' +
-        '<aside class="vc-side">' +
-          '<div class="vc-side-head"><b>课程目录</b><span>共 ' + VC_COURSES.length + ' 课 · 自然声线 · 短句速讲</span></div>' +
-          '<div class="vc-course-list">' + vcCourseListHTML() + '</div>' +
-          vcRolesHTML() +
-          '<div class="vc-side-tip"><b>怎么听更舒服？</b><p>四位角色使用神经网络真声预生成，不再是机器系统音；屏幕保留完整板书，朗读只念短句并逐句高亮。默认 1.25× 速讲，可调到 2.0×；点任意一句可重听，暂停后从当前句续播。</p></div>' +
-        '</aside>' +
-        '<div class="vc-main">' +
-          '<div class="vc-main-head"><div><span class="vc-course-tag">' + vcEsc(course.level + ' · ' + course.tag) + '</span><h2>' + vcEsc(course.title) + '</h2><p>' + vcEsc(course.desc) + '</p></div>' +
-            '<div class="vc-progress-pill"><b>' + done + '</b><span>/ ' + course.scenes.length + ' 页已学</span></div></div>' +
-          '<div class="vc-stage">' +
-            '<div class="vc-board-col">' +
-              '<div class="vc-board-frame"><canvas id="vc-board" role="img" aria-label="有声课件棋盘：' + vcEsc(course.title + ' · ' + scene.title) + '"></canvas></div>' +
-              '<div class="vc-board-meta"><span id="vc-scene-count">第 ' + (vcState.sceneIdx + 1) + ' / ' + course.scenes.length + ' 页</span><span id="vc-move-count">局面 ' + (scene.until || course.moves.length) + ' 手</span></div>' +
-              '<div class="vc-scene-title"><span>本页</span><h3>' + vcEsc(scene.title) + '</h3></div>' +
-              '<div class="vc-board-note"><b>棋盘看点</b><p>' + vcEsc(scene.text || '') + '</p>' + vcMarkHTML(scene.marks) + '</div>' +
-              '<div class="vc-scene-list" aria-label="本课页码">' + sceneBtns + '</div>' +
+      '<div class="vc-app">' +
+        '<div class="vc-topbar">' +
+          '<button type="button" class="vc-lib-open" id="vc-lib-open"><span>☰</span> 课程库 <em id="vc-lib-count">共 ' + VC_COURSES.length + ' 课</em></button>' +
+          '<div class="vc-crumb"><span>有声课件</span><i>/</i><b>' + vcEsc(course.title) + '</b></div>' +
+          '<div class="vc-progress-pill"><b>' + done + '</b><span>/ ' + course.scenes.length + ' 页已学</span></div>' +
+        '</div>' +
+        '<div class="vc-stage">' +
+          '<section class="vc-board-col">' +
+            '<div class="vc-board-frame"><canvas id="vc-board" role="img" aria-label="有声课件棋盘：' + vcEsc(course.title + ' · ' + scene.title) + '"></canvas></div>' +
+            '<div class="vc-board-bar">' +
+              '<span id="vc-scene-count">第 ' + (vcState.sceneIdx + 1) + ' / ' + course.scenes.length + ' 页</span>' +
+              '<span id="vc-move-count">局面 ' + Math.min(course.moves.length, scene.until || course.moves.length) + ' 手</span>' +
+              '<label class="vc-num-label"><input type="checkbox" id="vc-numbers"' + (vcState.showNumbers !== false ? ' checked' : '') + '> 显示手数</label>' +
+              '<span class="vc-board-btns"><button type="button" id="vc-board-prev">‹ 上一页</button><button type="button" id="vc-board-next">下一页 ›</button></span>' +
             '</div>' +
-            '<div class="vc-lesson-col">' +
-              '<div class="vc-transcript-head"><div><b>有声讲解</b><span id="vc-speech-state"></span></div><button type="button" class="vc-repeat-btn" id="vc-repeat">重听本页</button></div>' +
-              '<div class="vc-transcript" id="vc-transcript" aria-live="polite">' + vcTranscriptHTML(scene) + '</div>' +
-              '<div class="vc-voice-note hidden" id="vc-voice-note"></div>' +
-              '<div class="vc-controls">' +
+            '<div class="vc-board-note"><div class="vc-note-head"><b>棋盘看点</b><span>' + vcEsc(scene.title) + '</span></div><p>' + vcEsc(scene.text || '') + '</p>' + vcMarksChips(scene) + '</div>' +
+          '</section>' +
+          '<section class="vc-panel">' +
+            '<div class="vc-title-card">' +
+              '<div class="vc-title-top"><span class="vc-course-tag">' + vcEsc(course.category) + '</span><span class="vc-title-meta">' + vcEsc(course.level + ' · ' + course.tag + ' · 共 ' + course.scenes.length + ' 页 · 约 ' + vcCourseMinutes(course) + ' 分钟') + '</span></div>' +
+              '<h2>' + vcEsc(course.title) + '</h2><p>' + vcEsc(course.desc) + '</p>' +
+            '</div>' +
+            '<div class="vc-controls-card">' +
+              '<div class="vc-player-row">' +
                 '<button type="button" class="vc-play-btn" id="vc-play"><span id="vc-play-ico">▶</span><span id="vc-play-txt">播放讲解</span></button>' +
                 '<button type="button" class="vc-nav-btn" id="vc-prev">‹ 上一页</button>' +
                 '<button type="button" class="vc-nav-btn" id="vc-next">下一页 ›</button>' +
+                '<button type="button" class="vc-repeat-btn" id="vc-repeat">↻ 重听本页</button>' +
+                '<label class="vc-speed-label">语速 <select id="vc-speed">' + speedOpts.map(function (sp) { return '<option value="' + sp + '"' + (Math.abs(vcState.rate - sp) < 0.03 ? ' selected' : '') + '>' + sp.toFixed(2) + '×</option>'; }).join('') + '</select></label>' +
+                '<label class="vc-auto-label"><input type="checkbox" id="vc-auto"' + (vcState.auto ? ' checked' : '') + '> 自动翻页</label>' +
               '</div>' +
-              '<div class="vc-options">' +
-                '<label>语速 <select id="vc-speed">' + speedOpts.map(function (s) { return '<option value="' + s + '"' + (Math.abs(vcState.rate - s) < 0.03 ? ' selected' : '') + '>' + s.toFixed(2) + '×</option>'; }).join('') + '</select></label>' +
-                '<label class="vc-auto-label"><input type="checkbox" id="vc-auto"' + (vcState.auto ? ' checked' : '') + '> 讲完自动翻下一页</label>' +
-                '<span class="vc-voice-summary" id="vc-voice-summary">' + vcEsc(vcVoiceMapSummary()) + '</span>' +
-              '</div>' +
+              '<div class="vc-timeline" id="vc-timeline" aria-label="本课进度">' + timeline + '</div>' +
+              '<div class="vc-page-chips" id="vc-page-chips">' + chips + '</div>' +
             '</div>' +
+            '<div class="vc-panel-tabs">' +
+              '<div class="vc-tabs-left"><button type="button" class="vc-tab-btn' + (vcState.tab === 'talk' ? ' active' : '') + '" data-vc-tab="talk">讲解</button><button type="button" class="vc-tab-btn' + (vcState.tab === 'events' ? ' active' : '') + '" data-vc-tab="events">当前事件</button></div>' +
+              vcRolesHTML() +
+            '</div>' +
+            '<div class="vc-panel-body" id="vc-panel-body">' +
+              '<div class="vc-transcript' + (vcState.tab === 'talk' ? '' : ' hidden') + '" id="vc-transcript" aria-live="polite">' + vcTranscriptHTML(scene) + '</div>' +
+              '<div class="vc-events' + (vcState.tab === 'events' ? '' : ' hidden') + '" id="vc-events">' + vcEventsHTML(course, scene) + '</div>' +
+              '<div class="vc-voice-note hidden" id="vc-voice-note"></div>' +
+            '</div>' +
+            '<div class="vc-panel-foot"><span id="vc-speech-state"></span><span id="vc-voice-summary">' + vcEsc(vcVoiceMapSummary()) + '</span></div>' +
+          '</section>' +
+        '</div>' +
+        '<div class="vc-lib-overlay' + libHidden + '" id="vc-lib-overlay">' +
+          '<div class="vc-lib-sheet" role="dialog" aria-modal="true" aria-label="课程库">' +
+            '<div class="vc-lib-head"><div><b>课程库</b><span>共 ' + VC_COURSES.length + ' 课 · 老师 + 旁白双声线</span></div><button type="button" id="vc-lib-close" aria-label="关闭课程库">×</button></div>' +
+            '<div class="vc-lib-tools"><input id="vc-lib-search" type="search" placeholder="搜索：开局名 / 棋形 / 关键词，如 寒星、VCF、禁手" value="' + vcEsc(vcState.libQuery || '') + '"><button type="button" id="vc-lib-reset">清空</button></div>' +
+            '<div class="vc-lib-cats" id="vc-lib-cats">' + vcLibCatsHTML() + '</div>' +
+            '<div class="vc-lib-list" id="vc-lib-list">' + vcLibListHTML() + '</div>' +
           '</div>' +
         '</div>' +
       '</div>';
@@ -16817,18 +16367,19 @@ window.__QJ_ENGINE_SRCS__ = {
     var pill = root.querySelector('.vc-progress-pill');
     if (pill) pill.innerHTML = '<b>' + done + '</b><span>/ ' + course.scenes.length + ' 页已学</span>';
     for (var i = 0; i < course.scenes.length; i++) {
-      var b = root.querySelector('.vc-scene-btn[data-vc-scene="' + i + '"]');
-      if (!b) continue;
       var isDone = !!(rec && rec.scenes && rec.scenes[i]);
-      b.classList.toggle('done', isDone);
-      var ic = b.querySelector('i'); if (ic) ic.textContent = isDone ? '✓' : String(i + 1);
+      var b = root.querySelector('.vc-tl-seg[data-vc-scene="' + i + '"]');
+      if (b) b.classList.toggle('done', isDone);
+      var chip = root.querySelector('.vc-page-chip[data-vc-scene="' + i + '"]');
+      if (chip) { chip.classList.toggle('done', isDone); var ic = chip.querySelector('i'); if (ic) ic.textContent = isDone ? '✓' : String(i + 1); }
+      var oldB = root.querySelector('.vc-scene-btn[data-vc-scene="' + i + '"]');
+      if (oldB) { oldB.classList.toggle('done', isDone); var oic = oldB.querySelector('i'); if (oic) oic.textContent = isDone ? '✓' : String(i + 1); }
     }
-    var items = root.querySelectorAll('.vc-course-item');
+    var items = root.querySelectorAll('.vc-lib-item[data-vc-course]');
     for (var j = 0; j < items.length; j++) {
       var c = vcCourseById(items[j].getAttribute('data-vc-course'));
-      var d = vcProgressCount(c), pct = Math.round(d / c.scenes.length * 100);
-      var bar = items[j].querySelector('.vc-course-bar i'); if (bar) bar.style.width = pct + '%';
-      var dn = items[j].querySelector('.vc-course-done'); if (dn) dn.textContent = d + '/' + c.scenes.length;
+      var d = vcProgressCount(c);
+      var strong = items[j].querySelector('.vc-lib-item-side strong'); if (strong) strong.textContent = d + '/' + c.scenes.length;
     }
   }
   function vcUpdateUI() {
@@ -16841,11 +16392,14 @@ window.__QJ_ENGINE_SRCS__ = {
       else { txt.textContent = '播放讲解'; ico.textContent = '▶'; btn.classList.remove('paused'); }
     }
     var st = document.getElementById('vc-speech-state');
-    if (st) st.textContent = vcState.playing && vcState.paused ? '已暂停 · 点「继续讲解」接着听' : (vcState.playing ? '正在讲解 · 当前句已高亮' : '自然声线 · 点句可重听');
+    if (st) st.textContent = vcState.playing && vcState.paused ? '已暂停 · 点「继续讲解」接着听' : (vcState.playing ? '正在讲解 · 当前行已高亮' : '老师 + 旁白双声线 · 点任意一行可重听');
     var course = vcCurrentCourse();
     var prev = document.getElementById('vc-prev'), next = document.getElementById('vc-next');
     if (prev) prev.disabled = vcState.sceneIdx <= 0;
     if (next) next.disabled = vcState.sceneIdx >= course.scenes.length - 1;
+    var bp = document.getElementById('vc-board-prev'), bn = document.getElementById('vc-board-next');
+    if (bp) bp.disabled = vcState.sceneIdx <= 0;
+    if (bn) bn.disabled = vcState.sceneIdx >= course.scenes.length - 1;
     var sp = document.getElementById('vc-speed'); if (sp) sp.value = String(vcState.rate);
     var au = document.getElementById('vc-auto'); if (au) au.checked = !!vcState.auto;
     var sum = document.getElementById('vc-voice-summary'); if (sum) sum.textContent = vcVoiceMapSummary();
@@ -16915,11 +16469,17 @@ window.__QJ_ENGINE_SRCS__ = {
       ctx.restore();
       ctx.strokeStyle = mv.s === 'W' ? 'rgba(120,125,128,.55)' : 'rgba(0,0,0,.5)'; ctx.lineWidth = Math.max(0.7, cell * 0.025);
       ctx.beginPath(); ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2); ctx.stroke();
+      if (vcState.showNumbers !== false && size >= 300) {
+        ctx.fillStyle = mv.s === 'W' ? '#2c2c2c' : '#f8ead0';
+        ctx.font = '700 ' + Math.round(Math.max(9, cell * 0.34)) + 'px system-ui,sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(String(mi + 1), pt.x, pt.y + 0.5);
+      }
     }
-    // 最后一手标记
+    // 最后一手标记：红色外圈
     if (moves.length) {
       var last = xy(moves[moves.length - 1].p);
-      if (last) { ctx.fillStyle = '#d0442f'; ctx.beginPath(); ctx.arc(last.x, last.y, Math.max(2.5, cell * 0.11), 0, Math.PI * 2); ctx.fill(); }
+      if (last) { ctx.strokeStyle = '#d0442f'; ctx.lineWidth = Math.max(2, cell * 0.085); ctx.beginPath(); ctx.arc(last.x, last.y, r * 0.94, 0, Math.PI * 2); ctx.stroke(); }
     }
     // 禁手 / 红叉
     if (scene.bad && scene.bad.length) {
@@ -16962,6 +16522,7 @@ window.__QJ_ENGINE_SRCS__ = {
   }
   function vcEnter() {
     vcInitPrefsOnce();
+    vcInit();
     var root = document.getElementById('vc-root');
     if (!root) return;
     vcRender();
@@ -16983,6 +16544,22 @@ window.__QJ_ENGINE_SRCS__ = {
     root.addEventListener('click', function (ev) {
       var t = ev.target;
       if (!t || !t.closest) return;
+      if (t.closest('#vc-lib-open')) { ev.preventDefault(); vcState.libOpen = true; vcRenderLib(); var ov = document.getElementById('vc-lib-overlay'); if (ov) ov.classList.remove('hidden'); return; }
+      if (t.closest('#vc-lib-close')) { ev.preventDefault(); vcState.libOpen = false; var ov2 = document.getElementById('vc-lib-overlay'); if (ov2) ov2.classList.add('hidden'); return; }
+      if (t.closest('#vc-lib-reset')) { ev.preventDefault(); vcState.libQuery = ''; vcState.libCat = '全部'; var si0 = document.getElementById('vc-lib-search'); if (si0) si0.value = ''; vcRenderLib(); return; }
+      if (t.closest('#vc-lib-overlay') && t.id === 'vc-lib-overlay') { vcState.libOpen = false; t.classList.add('hidden'); return; }
+      var catBtn = t.closest('[data-vc-lib-cat]');
+      if (catBtn && root.contains(catBtn)) { vcState.libCat = catBtn.getAttribute('data-vc-lib-cat') || '全部'; vcRenderLib(); return; }
+      var tabBtn = t.closest('[data-vc-tab]');
+      if (tabBtn && root.contains(tabBtn)) {
+        var tb = tabBtn.getAttribute('data-vc-tab') === 'events' ? 'events' : 'talk';
+        vcState.tab = tb;
+        root.querySelectorAll('.vc-tab-btn').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-vc-tab') === tb); });
+        var tr = document.getElementById('vc-transcript'), evs = document.getElementById('vc-events');
+        if (tr) tr.classList.toggle('hidden', tb !== 'talk');
+        if (evs) evs.classList.toggle('hidden', tb !== 'events');
+        return;
+      }
       var courseBtn = t.closest('[data-vc-course]');
       if (courseBtn && root.contains(courseBtn)) { vcSelectCourse(courseBtn.getAttribute('data-vc-course')); return; }
       var sceneBtn = t.closest('[data-vc-scene]');
@@ -16990,15 +16567,21 @@ window.__QJ_ENGINE_SRCS__ = {
       var aud = t.closest('[data-vc-audition]');
       if (aud && root.contains(aud)) { vcAuditionRole(aud.getAttribute('data-vc-audition')); return; }
       var seg = t.closest('.vc-seg[data-vc-chunk]');
+      if (!seg) { var lnRow = t.closest('.vc-line'); if (lnRow) seg = lnRow.querySelector('.vc-seg[data-vc-chunk]'); }
       if (seg && root.contains(seg)) { vcGotoSceneFromChunk(Number(seg.getAttribute('data-vc-chunk'))); return; }
       if (t.closest('#vc-play')) { ev.preventDefault(); vcTogglePlay(); return; }
       if (t.closest('#vc-repeat')) { ev.preventDefault(); vcStartSceneSpeech(0); return; }
-      if (t.closest('#vc-prev')) { ev.preventDefault(); vcGotoScene(vcState.sceneIdx - 1, vcState.playing && !vcState.paused); return; }
-      if (t.closest('#vc-next')) { ev.preventDefault(); vcGotoScene(vcState.sceneIdx + 1, vcState.playing && !vcState.paused); return; }
+      if (t.closest('#vc-prev') || t.closest('#vc-board-prev')) { ev.preventDefault(); vcGotoScene(vcState.sceneIdx - 1, vcState.playing && !vcState.paused); return; }
+      if (t.closest('#vc-next') || t.closest('#vc-board-next')) { ev.preventDefault(); vcGotoScene(vcState.sceneIdx + 1, vcState.playing && !vcState.paused); return; }
+    });
+    root.addEventListener('input', function (ev) {
+      var t = ev.target;
+      if (t && t.id === 'vc-lib-search') { vcState.libQuery = t.value || ''; vcRenderLib(); }
     });
     root.addEventListener('change', function (ev) {
       var t = ev.target;
       if (!t) return;
+      if (t.id === 'vc-numbers') { vcState.showNumbers = !!t.checked; vcDrawBoard(); return; }
       if (t.id === 'vc-speed') {
         var r = Number(t.value);
         if (isFinite(r)) {
@@ -17014,8 +16597,8 @@ window.__QJ_ENGINE_SRCS__ = {
       } else if (t.id === 'vc-auto') { vcState.auto = !!t.checked; vcSavePref(); vcUpdateUI(); }
     });
     window.addEventListener('resize', function () {
-      var pane = document.getElementById('mine-pane-course');
-      if (pane && !pane.classList.contains('hidden')) { clearTimeout(vcState._rsz); vcState._rsz = setTimeout(vcDrawBoard, 80); }
+      var view = document.getElementById('view-course');
+      if (view && !view.classList.contains('hidden')) { clearTimeout(vcState._rsz); vcState._rsz = setTimeout(vcDrawBoard, 80); }
     });
   }
   try {

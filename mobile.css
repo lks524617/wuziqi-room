@@ -1,4 +1,4 @@
-/* QJ_CSS_BUILD=20261229-1340 */
+/* QJ_CSS_BUILD=20261229-1438 */
 /* =====================================================================
    棋间 · 手机端独立设计系统  (mobile.css)
    ---------------------------------------------------------------------
@@ -97,7 +97,7 @@ html.is-mobile .footer-dot{color:var(--m-line)}
 
 /* ---------- 底部标签栏（核心：桌面没有） ---------- */
 html.is-mobile .mobile-nav{
-  display:grid;grid-template-columns:repeat(7,minmax(0,1fr));
+  display:grid;grid-template-columns:repeat(8,minmax(0,1fr));
   position:fixed;left:0;right:0;bottom:var(--chrome-b);z-index:60;
   height:var(--m-nav-h);
   padding:2px 4px env(safe-area-inset-bottom,0px);
@@ -575,7 +575,7 @@ html.is-mobile .toast{
 /* ---------- 横屏：棋盘与侧栏左右分栏（不同于竖屏） ---------- */
 @media(max-width:900px) and (orientation:landscape) and (max-height:520px){
   html.is-mobile .site-header{height:calc(44px + env(safe-area-inset-top,0px))}
-  html.is-mobile .mobile-nav{height:calc(46px + env(safe-area-inset-bottom,0px));grid-template-columns:repeat(7,minmax(0,1fr));padding:2px 3px env(safe-area-inset-bottom,0px)}
+  html.is-mobile .mobile-nav{height:calc(46px + env(safe-area-inset-bottom,0px));grid-template-columns:repeat(8,minmax(0,1fr));padding:2px 3px env(safe-area-inset-bottom,0px)}
   html.is-mobile .mobile-nav a{min-height:40px;flex-direction:row;gap:4px;font-size:10px}
   html.is-mobile .mobile-nav a svg{width:15px;height:15px}
   html.is-mobile .view{padding:8px 12px 12px}
@@ -1874,3 +1874,44 @@ html.is-mobile .vc-side-tip b{color:var(--m-gold)}
 
 /* v337 voice course mobile */
 html.is-mobile .vc-course-list{max-height:none;overflow-y:visible;overflow-x:auto;padding-right:0}
+
+/* QJ_VC338_MOBILE_START */
+html.is-mobile .mobile-nav{gap:0}
+html.is-mobile .mobile-nav a{gap:2px;font-size:9px;padding:0 1px;letter-spacing:-.2px}
+html.is-mobile .mobile-nav a svg{width:15px;height:15px}
+html.is-mobile .mobile-nav a[data-nav="insight"] svg{width:38px;height:38px;padding:9px;margin-top:-18px}
+html.is-mobile .vc-topbar{gap:6px;padding:6px 8px;flex-wrap:wrap}
+html.is-mobile .vc-lib-open{padding:5px 8px;font-size:12px}
+html.is-mobile .vc-crumb{font-size:11.5px;flex-basis:100%;order:3}
+html.is-mobile .vc-stage{grid-template-columns:1fr;gap:10px}
+html.is-mobile .vc-board-col{position:static;padding:8px}
+html.is-mobile .vc-board-frame{max-width:100%}
+html.is-mobile .vc-board-bar{font-size:11px;gap:6px}
+html.is-mobile .vc-board-btns{margin-left:0;width:100%}
+html.is-mobile .vc-board-btns button{flex:1}
+html.is-mobile .vc-board-note{padding:8px 10px}
+html.is-mobile .vc-board-note p{font-size:12.5px}
+html.is-mobile .vc-title-card{padding:10px 12px}
+html.is-mobile .vc-title-card h2{font-size:17px}
+html.is-mobile .vc-title-card p{font-size:12px}
+html.is-mobile .vc-controls-card{padding:8px 10px}
+html.is-mobile .vc-player-row{gap:6px}
+html.is-mobile .vc-play-btn{flex:1;min-width:104px;padding:8px 10px}
+html.is-mobile .vc-nav-btn,html.is-mobile .vc-repeat-btn{padding:5px 8px;font-size:11.5px}
+html.is-mobile .vc-panel-body{min-height:160px;max-height:none;padding:8px 10px}
+html.is-mobile .vc-line{padding:7px 9px}
+html.is-mobile .vc-line p{font-size:13px}
+html.is-mobile .vc-line-head .vc-line-hint{display:none}
+html.is-mobile .vc-panel-foot{font-size:10.5px}
+html.is-mobile .vc-lib-overlay{padding:8px;align-items:flex-end}
+html.is-mobile .vc-lib-sheet{width:100%;max-height:90vh;border-radius:16px 16px 8px 8px;padding:10px}
+html.is-mobile .vc-lib-list{grid-template-columns:1fr}
+html.is-mobile .vc-lib-head span{display:none}
+html.is-mobile #view-course .page-head p{font-size:12px;line-height:1.55}
+html.is-mobile #view-course .page-head h1{font-size:22px}
+/* QJ_VC338_MOBILE_START */_END */
+
+/* QJ_VC338_FIX_MOBILE */
+html.is-mobile .vc-lib-overlay{overflow:hidden}
+html.is-mobile .vc-lib-sheet{width:100%;max-width:100vw;min-width:0}
+html.is-mobile .vc-lib-item{min-width:0}

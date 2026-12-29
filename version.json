@@ -1,7 +1,7 @@
 {
-  "build": "20261229-1340",
+  "build": "20261229-1438",
   "resources": {
-    "app.js": "336",
+    "app.js": "337",
     "peer-cloud.js": "1",
     "peerjs.min.js": "1",
     "local-cloud.js": "1",
@@ -10,14 +10,14 @@
     "renju-forbidden.js": "1",
     "puzzles-data.js": "2",
     "insight-worker.js": "106",
-    "styles.css": "114",
-    "mobile.css": "79",
+    "styles.css": "115",
+    "mobile.css": "80",
     "lizzie-assets.js": "4",
     "sabaki-assets.js": "1",
     "renju-search.js": "3",
     "renju-search-worker.js": "5",
     "renju-main-fallback.js": "3",
-    "note": "v337 (20261229-1340)：有声课件课程库由 5 课扩充到 15 课 / 76 页（新增直止斜止、活二眠二、连活三跳活三、反四、双活三、白棋防守、四四长连禁手、开局原则、算杀顺序、复盘五问），全部 299 段讲解 + 4 段试听预生成微软神经网络真人声 mp3（林老师晓晓、黑方云健、白方晓伊、旁白云扬，四种声线），不再依赖机器味系统 TTS；浏览器直接播放 mp3，默认 1.25× 速讲、可调 1.0~2.0×，短句间隔缩短、整页自动翻页更快，暂停从当前句续播，点句重听，离线/加载失败自动回退系统语音；课程目录可滚动（手机横滑），其余功能保持 v336；app v336 / styles v114 / mobile v79 / worker v106（未改）/ sw wzq-cache-20261229-1340a",
+    "note": "v338 (20261229-1438)：有声课件独立为一级板块（#/course），「我的」只保留学习中心 + 战绩（#/mine/course 兼容跳转）；课堂布局改为左大棋盘（手数序号可开关、看点标记）+ 右侧课程标题卡/播放控制条/可点击进度条/「讲解」「当前事件」页签/课程库抽屉（搜索 + 分类筛选）；声音精简为双声线：林老师（zh-CN-XiaoxiaoNeural 晓晓 · 自然女声）+ 旁白（zh-CN-YunyangNeural 云扬 · 沉稳男声），每行一句 mp3，默认 1.25×、最高 2.5×；课程由 15 课扩充到 61 课 / 240 页 / 548 行（覆盖 26 种开局全部 + 入门/棋形/攻防/禁手/规则/复盘共 6 大分类）；app v337 / styles v115 / mobile v80 / worker v106（未改）/ sw wzq-cache-20261229-1438a",
     "library-worker.js": "1",
     "renju-lib-loader.js": "1",
     "library-countries.js": "1"

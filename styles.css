@@ -1,4 +1,4 @@
-/* QJ_CSS_BUILD=20261229-1340 */
+/* QJ_CSS_BUILD=20261229-1438 */
 :root{
   /* --muted 原来 #8c8b84 在 --paper 上只有 3.11:1，小字达不到 WCAG AA 4.5:1；
      #6a6963 在 #f7f4ed / #f1eee7 / #fff 上分别是 5.01 / 4.75 / 5.51。 */
@@ -3392,3 +3392,124 @@ body.coach-open{overflow:hidden}
 .vc-course-list::-webkit-scrollbar{width:6px}
 .vc-course-list::-webkit-scrollbar-thumb{background:#d9b37c;border-radius:6px}
 .vc-course-list::-webkit-scrollbar-track{background:transparent}
+
+/* QJ_VC338_START */
+.vc-app{display:flex;flex-direction:column;gap:12px}
+.vc-topbar{display:flex;align-items:center;gap:12px;background:#fffaf0;border:1px solid #e6d8bf;border-radius:12px;padding:8px 12px}
+.vc-lib-open{display:inline-flex;align-items:center;gap:6px;border:1px solid #dcc9aa;background:#fff;border-radius:9px;padding:6px 10px;font-size:13px;font-weight:700;color:#4a3c2a;cursor:pointer}
+.vc-lib-open em{font-style:normal;font-weight:600;font-size:11px;color:#2e7d5b;background:#e9f5ee;border-radius:99px;padding:1px 7px}
+.vc-crumb{flex:1;min-width:0;font-size:13px;color:#8a7b66;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vc-crumb i{margin:0 6px;font-style:normal;color:#c9b799}
+.vc-crumb b{color:#3c3328}
+.vc-progress-pill{flex:none;font-size:12px;color:#6b5f4e;background:#fff;border:1px solid #eadbc1;border-radius:99px;padding:4px 10px}
+.vc-progress-pill b{color:#2e7d5b}
+.vc-stage{display:grid;grid-template-columns:minmax(320px,54%) minmax(340px,1fr);gap:14px;align-items:start}
+.vc-board-col{background:#fffaf0;border:1px solid #e6d8bf;border-radius:14px;padding:12px;position:sticky;top:8px}
+.vc-board-frame{width:100%;max-width:620px;margin:0 auto}
+.vc-board-frame canvas{display:block;width:100%;height:auto;border-radius:8px}
+.vc-board-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;color:#6b5f4e;margin-top:8px}
+.vc-num-label,.vc-speed-label,.vc-auto-label{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:#6b5f4e;white-space:nowrap}
+.vc-board-btns{margin-left:auto;display:flex;gap:6px}
+.vc-board-btns button,.vc-nav-btn,.vc-repeat-btn{border:1px solid #dcc9aa;background:#fff;border-radius:8px;padding:5px 9px;font-size:12px;color:#4a3c2a;cursor:pointer;white-space:nowrap}
+.vc-board-btns button:disabled,.vc-nav-btn:disabled{opacity:.42;cursor:not-allowed}
+.vc-board-note{margin-top:10px;padding:10px 12px;background:#fff;border:1px solid #eee2cc;border-radius:10px}
+.vc-note-head{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:4px}
+.vc-note-head b{font-size:12px;color:#2e7d5b}
+.vc-note-head span{font-size:11.5px;color:#8a7b66}
+.vc-board-note p{margin:0;font-size:13px;line-height:1.65;color:#4c4133}
+.vc-marks{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.vc-mark-chip{font-size:11px;padding:2px 8px;border-radius:99px;border:1px solid currentColor;background:#fff}
+.vc-panel{display:flex;flex-direction:column;gap:10px;min-width:0}
+.vc-title-card{background:#fffaf0;border:1px solid #e6d8bf;border-radius:14px;padding:12px 14px}
+.vc-title-card h2{margin:5px 0 6px;font-size:20px;line-height:1.3;color:#2f261c}
+.vc-title-card p{margin:0;font-size:13px;line-height:1.6;color:#6b5f4e}
+.vc-title-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.vc-course-tag{display:inline-block;background:#2e7d5b;color:#fff;font-size:11px;padding:2px 8px;border-radius:99px}
+.vc-title-meta{font-size:11.5px;color:#8a7b66}
+.vc-controls-card{background:#fffaf0;border:1px solid #e6d8bf;border-radius:14px;padding:10px 12px}
+.vc-player-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.vc-play-btn{display:inline-flex;align-items:center;gap:6px;border:0;background:#c0392b;color:#fff;border-radius:9px;padding:8px 14px;font-size:13px;font-weight:700;cursor:pointer;min-width:112px;justify-content:center}
+.vc-play-btn:hover{background:#a93226}
+.vc-play-btn.paused{background:#2e7d5b}
+.vc-player-row select{border:1px solid #dcc9aa;background:#fff;border-radius:7px;padding:4px 6px;font-size:12px;color:#4a3c2a}
+.vc-timeline{display:flex;gap:3px;margin-top:10px}
+.vc-tl-seg{flex:1;height:11px;border:0;border-radius:3px;background:#e8d9c0;cursor:pointer;padding:0;min-width:4px}
+.vc-tl-seg.done{background:#7cb89a}
+.vc-tl-seg.active{background:#c0392b;box-shadow:0 0 0 2px rgba(192,57,43,.2)}
+.vc-page-chips{display:flex;gap:6px;overflow-x:auto;padding:8px 0 2px}
+.vc-page-chip{flex:1 0 auto;max-width:200px;display:inline-flex;align-items:center;gap:5px;border:1px solid #e3d2b6;background:#fff;border-radius:8px;padding:5px 8px;font-size:11px;color:#6b5f4e;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vc-page-chip i{font-style:normal;font-weight:700;color:#b09c7f}
+.vc-page-chip.active{border-color:#c0392b;color:#c0392b;background:#fff6f2;font-weight:700}
+.vc-page-chip.active i{color:#c0392b}
+.vc-page-chip.done i{color:#2e7d5b}
+.vc-panel-tabs{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:2px}
+.vc-tabs-left{display:flex;gap:6px}
+.vc-tab-btn{border:1px solid #e3d2b6;background:#fff;border-radius:99px;padding:5px 14px;font-size:12.5px;font-weight:700;color:#6b5f4e;cursor:pointer}
+.vc-tab-btn.active{background:#2e7d5b;border-color:#2e7d5b;color:#fff}
+.vc-voice-chips{display:flex;gap:6px;flex-wrap:wrap}
+.vc-voice-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid #e3d2b6;background:#fffaf0;border-radius:99px;padding:3px 9px 3px 4px;font-size:11.5px;color:#5c4d3b;cursor:pointer}
+.vc-voice-chip:hover{border-color:#2e7d5b;background:#f2fbf6}
+.vc-avatar{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;font-size:11px;font-weight:700;color:#fff;background:#2e7d5b;flex:none}
+.vc-avatar.narrator{background:#8a6d3b}
+.vc-panel-body{background:#fffaf0;border:1px solid #e6d8bf;border-radius:14px;padding:10px 12px;min-height:240px;max-height:430px;overflow-y:auto}
+.vc-transcript{display:flex;flex-direction:column;gap:8px}
+.vc-transcript.hidden,.vc-events.hidden,.vc-voice-note.hidden{display:none}
+.vc-line{border:1px solid #eee0c8;background:#fff;border-radius:10px;padding:8px 10px;cursor:pointer;transition:border-color .15s,background .15s}
+.vc-line.on{border-color:#c0392b;background:#fff6f2;box-shadow:0 0 0 1px rgba(192,57,43,.15)}
+.vc-line-head{display:flex;align-items:center;gap:5px;font-size:11px;color:#8a7b66;margin-bottom:3px}
+.vc-line-head b{color:#3c3328}
+.vc-line-head em{font-style:normal;font-size:10.5px;border:1px solid #e3d2b6;border-radius:99px;padding:0 6px;background:#fffaf0}
+.vc-line-head .vc-line-hint{margin-left:auto;font-size:10.5px;color:#b09c7f}
+.vc-line p{margin:0;font-size:13.5px;line-height:1.7;color:#3c3328}
+.vc-seg{display:inline;border-radius:3px}
+.vc-seg.on{background:#ffe9a8;box-shadow:0 0 0 2px #ffe9a8}
+.vc-events{display:flex;flex-direction:column;gap:4px}
+.vc-event{display:flex;align-items:center;gap:8px;font-size:12px;padding:5px 8px;border-radius:6px;background:#fff;border:1px solid #f0e5d2}
+.vc-event span{color:#8a7b66;min-width:48px}
+.vc-event b{color:#3c3328}
+.vc-event i{margin-left:auto;color:#2e7d5b;font-style:normal;font-size:11px}
+.vc-voice-note{margin-top:8px;padding:7px 10px;border-radius:8px;background:#fff3d6;border:1px solid #f0d796;color:#7a5a1a;font-size:12px;line-height:1.5}
+.vc-panel-foot{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:11.5px;color:#8a7b66;padding:2px 4px}
+.vc-lib-overlay{position:fixed;inset:0;z-index:80;background:rgba(30,20,10,.42);display:flex;align-items:center;justify-content:center;padding:16px}
+.vc-lib-overlay.hidden{display:none}
+.vc-lib-sheet{width:min(960px,100%);max-height:88vh;background:#fffaf0;border:1px solid #e6d8bf;border-radius:16px;display:flex;flex-direction:column;padding:12px;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+.vc-lib-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+.vc-lib-head b{font-size:17px;color:#2f261c}
+.vc-lib-head span{font-size:12px;color:#8a7b66;margin-left:8px}
+.vc-lib-head button{border:0;background:#fff;border:1px solid #e3d2b6;border-radius:8px;width:32px;height:32px;font-size:20px;line-height:1;color:#6b5f4e;cursor:pointer}
+.vc-lib-tools{display:flex;gap:8px;margin-bottom:8px}
+.vc-lib-tools input{flex:1;min-width:0;border:1px solid #dcc9aa;background:#fff;border-radius:9px;padding:8px 10px;font-size:13px;color:#3c3328}
+.vc-lib-tools button{border:1px solid #dcc9aa;background:#fff;border-radius:9px;padding:0 12px;font-size:12px;color:#6b5f4e;cursor:pointer}
+.vc-lib-cats{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.vc-lib-cat{border:1px solid #e3d2b6;background:#fff;border-radius:99px;padding:4px 10px;font-size:12px;color:#5c4d3b;cursor:pointer}
+.vc-lib-cat em{font-style:normal;font-size:10.5px;color:#8a7b66;margin-left:2px}
+.vc-lib-cat.active{background:#2e7d5b;border-color:#2e7d5b;color:#fff}
+.vc-lib-cat.active em{color:#d9f2e5}
+.vc-lib-list{overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px;padding-right:2px}
+.vc-lib-item{display:flex;justify-content:space-between;gap:8px;text-align:left;border:1px solid #eadbc1;background:#fff;border-radius:10px;padding:9px 10px;cursor:pointer;min-height:82px}
+.vc-lib-item:hover{border-color:#b9d6c8}
+.vc-lib-item.active{border-color:#c0392b;background:#fff6f2}
+.vc-lib-item-main{min-width:0;display:flex;flex-direction:column;gap:2px}
+.vc-lib-item-cat{font-size:10.5px;color:#2e7d5b;font-weight:700}
+.vc-lib-item b{font-size:13px;color:#332a20}
+.vc-lib-item em{font-size:11px;color:#7b6e5c;font-style:normal;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.vc-lib-item-side{flex:none;text-align:right;font-size:10.5px;color:#8a7b66;display:flex;flex-direction:column;justify-content:space-between}
+.vc-lib-item-side strong{color:#2e7d5b}
+.vc-empty{grid-column:1/-1;padding:20px;text-align:center;color:#8a7b66;font-size:13px}
+@media(max-width:980px){
+  .vc-stage{grid-template-columns:1fr}
+  .vc-board-col{position:static}
+}
+/* QJ_VC338_END */
+
+/* QJ_VC338_FIX */
+.vc-lib-sheet{min-width:0;max-width:100%;overflow:hidden}
+.vc-lib-list{min-width:0}
+.vc-lib-cats{min-width:0}
+
+/* QJ_VC338_FIX2 */
+.vc-app{min-width:0;max-width:100%}
+.vc-app>*{min-width:0;max-width:100%}
+.vc-stage{min-width:0;max-width:100%}
+.vc-board-col,.vc-board-frame,.vc-panel,.vc-title-card,.vc-controls-card,.vc-panel-tabs,.vc-panel-body,.vc-transcript,.vc-line,.vc-player-row,.vc-page-chips,.vc-timeline,.vc-topbar{min-width:0;max-width:100%}
+.vc-page-chips{overflow-x:auto}
