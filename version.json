@@ -1,7 +1,7 @@
 {
-  "build": "20261228-2230",
+  "build": "20261229-1200",
   "resources": {
-    "app.js": "334",
+    "app.js": "335",
     "peer-cloud.js": "1",
     "peerjs.min.js": "1",
     "local-cloud.js": "1",
@@ -10,14 +10,14 @@
     "renju-forbidden.js": "1",
     "puzzles-data.js": "2",
     "insight-worker.js": "106",
-    "styles.css": "112",
-    "mobile.css": "77",
+    "styles.css": "113",
+    "mobile.css": "78",
     "lizzie-assets.js": "4",
     "sabaki-assets.js": "1",
     "renju-search.js": "3",
     "renju-search-worker.js": "5",
     "renju-main-fallback.js": "3",
-    "note": "v335 (20261228-2230)：AI 教练修复变长坐标解析（I10/O15 不再错位，moveLessons 兜底）、主变首项规范化与显式着色、损失统一显示原始胜率差（旧复盘自动迁移，54%→39% 显示损失 15%）、标签统一“不精确（缓手）”；棋风判定综合威胁频率/威胁时胜率兑现/攻防一体/好手率/漏防率（新增精准猎杀型/强攻压迫型/全面压制型，同步页面与 PDF 并扩展雷达）；手机端洞察逐手一览只显示已分析手数，固定约 6 行滚动窗口可上下回看，贴底自动跟随最新手；app v334 / worker v106（未改）/ styles v112 / mobile v77 / sw wzq-cache-20261228-2230a",
+    "note": "v336 (20261229-1200)：学习中心与战绩合并为「我的」板块（#/mine，内设 学习中心 / 有声课件 / 战绩 三页签，旧 #/learn、#/records 与 #/course 自动兼容；桌面与手机底部导航精简）；新增有声课件板块：5 套棋盘+文字同步互动课（开局/活三冲四/VCF/四三杀/禁手），讲师、黑方、白方、旁白独立声线（优先分配不同中文语音，不足时音高语速区分），朗读只念 ≤30 字短句、逐句高亮可点句重听、0.85~1.5 倍速、暂停续播、讲完自动翻页、学习进度本地保存；手机端课件满宽棋盘与易读排版；app v335 / worker v106（未改）/ styles v113 / mobile v78 / sw wzq-cache-20261229-1200a",
     "library-worker.js": "1",
     "renju-lib-loader.js": "1",
     "library-countries.js": "1"

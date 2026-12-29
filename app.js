@@ -15,7 +15,7 @@ window.__QJ_ENGINE_SRCS__ = {
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261228-2230';
+  const QJ_BUILD = '20261229-1200';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -3798,6 +3798,19 @@ window.__QJ_ENGINE_SRCS__ = {
     drawHero();
   }
 
+  /* ---------------- 我的（学习中心 / 有声课件 / 战绩） ---------------- */
+  var mineTab = 'learn';
+  function mineSetTab(tab) {
+    if (['learn', 'course', 'records'].indexOf(tab) < 0) tab = 'learn';
+    if (mineTab === 'course' && tab !== 'course') { try { vcStopSpeech(); } catch (e) {} }
+    mineTab = tab;
+    $$('.mine-tab').forEach(b => { const on = b.getAttribute('data-mine-tab') === tab; b.classList.toggle('active', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
+    ['learn', 'course', 'records'].forEach(t => { const p = $('#mine-pane-' + t); if (p) p.classList.toggle('hidden', t !== tab); });
+    if (tab === 'learn') { try { learnEnter(); } catch (e) {} }
+    else if (tab === 'course') { try { vcEnter(); } catch (e) {} }
+    else { try { loadRecords(); } catch (e) {} }
+  }
+
   /* ---------------- 路由 ---------------- */
   // 首次打开一律落首页：房间/对局/本地规则这类明确分享链接仍直达目标，
   // 但残留的 #/insight、#/records 等会把入口带偏，统一规范化为 #/home。
@@ -3806,7 +3819,7 @@ window.__QJ_ENGINE_SRCS__ = {
     const parts = String(location.hash || '').replace(/^#\/?/, '').split('/').filter(Boolean);
     const head = parts[0] || '';
     // analysis 也纳入深链白名单：拆棋页用户常刷新/分享当前局面，若被规范化回首页会丢失分析现场。
-    const keepDeepLink = ['room', 'game', 'local', 'ai', 'insight', 'analysis', 'library', 'puzzle', 'learn', 'watch'].includes(head);
+    const keepDeepLink = ['room', 'game', 'local', 'ai', 'insight', 'analysis', 'library', 'puzzle', 'learn', 'records', 'mine', 'course', 'watch'].includes(head);
     // 明确的分享/对局/拆棋深链：即使新标签首次打开也直达目标，不再被规范回首页；
     // 过去 analysis 没进这个名单，刷新/重开标签时会被 initialRoute 强制跳回首页并清空现场。
     const shareDeepLink = keepDeepLink;
@@ -3842,6 +3855,7 @@ window.__QJ_ENGINE_SRCS__ = {
     // v19 审计修复：离开/切到拆棋分析页都要停洞察并转成可继续的暂停态，
     // 不能让 insightBusy 停留在 true（返回后假进行、进度不动、暂停键禁用）。
     // 拆棋分析复用同一 worker，二者不能同时下发搜索命令，统一在这里串行化。
+    if (parts[0] !== 'mine' && parts[0] !== 'learn' && parts[0] !== 'records' && parts[0] !== 'course') { try { vcStopSpeech(); } catch (e) {} }
     if (parts[0] !== 'insight') {
       if (typeof insightSuspendOnLeave === 'function') insightSuspendOnLeave();
       else if (insightWorker) { insightWorker.postMessage({ cmd: 'halt' }); insightToken++; }
@@ -3865,10 +3879,12 @@ window.__QJ_ENGINE_SRCS__ = {
       showView('game'); startAI(rule); return;
     }
     if (parts[0] === 'rules') { showView('rules'); renderHome(); return; }
-    if (parts[0] === 'records') { showView('records'); loadRecords(); return; }
+    if (parts[0] === 'records') { showView('mine'); mineSetTab('records'); return; }
     if (parts[0] === 'library') { showView('library'); initLibrary(); return; }
     if (parts[0] === 'puzzle') { showView('puzzle'); puzzleEnter(); return; }
-    if (parts[0] === 'learn') { showView('learn'); learnEnter(); return; }
+    if (parts[0] === 'learn') { showView('mine'); mineSetTab('learn'); return; }
+    if (parts[0] === 'course') { showView('mine'); mineSetTab('course'); return; }
+    if (parts[0] === 'mine') { showView('mine'); mineSetTab(parts[1] === 'records' ? 'records' : parts[1] === 'course' ? 'course' : 'learn'); return; }
     if (parts[0] === 'insight') { showView('insight'); fillInsightRules(); fillInsightPerformance(); insightEnter(true); return; }
     if (parts[0] === 'analysis') {
       showView('analysis'); analysisEnter();
@@ -3901,7 +3917,7 @@ window.__QJ_ENGINE_SRCS__ = {
     showView('home'); renderHome(); anPrewarmHomeSoon();
   }
   function showView(name) {
-    ['home', 'rules', 'room', 'records', 'game', 'analysis', 'insight', 'puzzle', 'library', 'learn'].forEach(v => $('#view-' + v).classList.toggle('hidden', v !== name));
+    ['home', 'rules', 'room', 'game', 'analysis', 'insight', 'puzzle', 'library', 'mine'].forEach(v => { const el = $('#view-' + v); if (el) el.classList.toggle('hidden', v !== name); });
     // 人机对弈面板只在 AI 模式显示；离开对局页停掉引擎后台搜索。
     const aiPanel = $('#ai-panel');
     if (aiPanel) aiPanel.classList.toggle('hidden', !(name === 'game' && mode === 'ai'));
@@ -3917,7 +3933,6 @@ window.__QJ_ENGINE_SRCS__ = {
     requestAnimationFrame(() => { try { qjEnhanceSelects($('#view-' + name)); } catch (e) {} redraw(); });
     if (name === 'insight') requestAnimationFrame(() => requestAnimationFrame(insightDrawCurve));
     if (name === 'puzzle') requestAnimationFrame(() => requestAnimationFrame(puzzleRender));
-    if (name === 'learn') requestAnimationFrame(() => { try { learnRender(); } catch (e) {} });
     if (name === 'analysis') {
       try {
         // 从当前对局/棋谱进入拆棋（空盘）时自动继承对局规则，避免连珠局面被无禁手口径误算。
@@ -6021,7 +6036,7 @@ window.__QJ_ENGINE_SRCS__ = {
   }
   function signOut() {
     authUser = null; localStorage.removeItem('qj_auth'); updateAuthUI(); closeModal(); toast('已退出登录');
-    if (!$('#view-records').classList.contains('hidden')) loadRecords();
+    if (!$('#mine-pane-records').classList.contains('hidden')) loadRecords();
   }
 
   /* ---------------- 战绩 ---------------- */
@@ -7072,7 +7087,7 @@ window.__QJ_ENGINE_SRCS__ = {
   }
 
   async function loadRecords() {
-    if ($('#view-records').classList.contains('hidden')) return;
+    if ($('#mine-pane-records').classList.contains('hidden')) return;
     if (recordsTab === 'local') { renderRecords(); return; }
     renderRecords();
     if (!authUser) return;
@@ -14950,7 +14965,7 @@ window.__QJ_ENGINE_SRCS__ = {
       // 通知界面：洞察页的「计入成长」确认条 + 学习中心（若正在显示）
       try { learnSyncInsightConfirm(); } catch (e) {}
       try {
-        const lv = document.getElementById('view-learn');
+        const lv = document.getElementById('mine-pane-learn');
         if (lv && !lv.classList.contains('hidden')) learnRender();
       } catch (e) {}
     } catch (e) {
@@ -15001,7 +15016,7 @@ window.__QJ_ENGINE_SRCS__ = {
   function learnRefreshUI() {
     try { learnSyncInsightConfirm(); } catch (e) {}
     try {
-      const lv = document.getElementById('view-learn');
+      const lv = document.getElementById('mine-pane-learn');
       if (lv && !lv.classList.contains('hidden')) learnRender();
       else if (coachState && coachState.open) learnCoachRender();
     } catch (e) {}
@@ -15076,12 +15091,12 @@ window.__QJ_ENGINE_SRCS__ = {
     } else if (st === 'counted') {
       box.innerHTML = '<span class="ilc-ico ok">✓</span>' +
         '<div class="ilc-txt"><b>本局已计入成长曲线</b><span>可到学习中心查看段位变化、成长曲线与棋风雷达图；也可以保存到学习板块反复看逐手棋理。</span></div>' +
-        '<div class="ilc-actions"><a class="ghost-btn" href="#/learn">去学习中心</a>' + saveBtn + coachBtn + '</div>';
+        '<div class="ilc-actions"><a class="ghost-btn" href="#/mine">去学习中心</a>' + saveBtn + coachBtn + '</div>';
       box.hidden = false;
     } else if (st === 'ignored') {
       box.innerHTML = '<span class="ilc-ico">–</span>' +
         '<div class="ilc-txt"><b>本局选择不计入成长曲线</b><span>最近一次 AI 教练复盘仍然保留；保存到学习板块可长期收藏并逐手讲解棋理。</span></div>' +
-        '<div class="ilc-actions"><a class="ghost-btn" href="#/learn">去学习中心</a>' + saveBtn + coachBtn + '</div>';
+        '<div class="ilc-actions"><a class="ghost-btn" href="#/mine">去学习中心</a>' + saveBtn + coachBtn + '</div>';
       box.hidden = false;
     } else {
       box.hidden = true; box.innerHTML = '';
@@ -15669,6 +15684,838 @@ window.__QJ_ENGINE_SRCS__ = {
     if (el && el.scrollIntoView) { try { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { el.scrollIntoView(); } }
   }
 
+  /* ================= v336 · 有声课件（棋盘 + 短句语音 + 多角色声线） =================
+   * 设计目标：
+   *  1) 像 ku10 / 爱五子棋课程一样，棋盘与文字讲解同步；每一页是一个局面 + 一段讲解。
+   *  2) 每个角色使用独立声线：优先为本机中文语音按角色分配不同发音人；本机语音不足时用音高 / 语速区分。
+   *  3) 讲解词与屏幕文字分离：屏幕保留完整板书，语音只朗读 12~34 字的短句，逐句高亮、可点句重播、可调 0.85~1.5 倍速。
+   *  4) 语音中断不影响页面：自动翻页、暂停续播、逐句点播都带 token 防重入；离开页面立即停止朗读。
+   * ============================================================ */
+  var VC_ROLES = {
+    teacher: { key: 'teacher', name: '林老师', tag: '讲师', avatar: '师', pitch: 1.02, speed: 1.0, prefs: ['Xiaoxiao', 'Xiaoyi', 'Huihui', 'Yaoyao', 'Ting-Ting', 'Mei-Jia', 'Sinji'] },
+    black: { key: 'black', name: '黑方·玄', tag: '黑棋', avatar: '黑', pitch: 0.72, speed: 1.02, prefs: ['Yunxi', 'Yunjian', 'Yunyang', 'Kangkang', 'Danny'] },
+    white: { key: 'white', name: '白方·霜', tag: '白棋', avatar: '白', pitch: 1.26, speed: 1.1, prefs: ['Xiaoyi', 'Yaoyao', 'Ting-Ting', 'Mei-Jia', 'Huihui', 'Xiaoxiao', 'Meijia'] },
+    narrator: { key: 'narrator', name: '旁白·棋间', tag: '旁白', avatar: '旁', pitch: 0.94, speed: 1.05, prefs: ['Yunyang', 'Kangkang', 'Xiaoxiao', 'Huihui'] }
+  };
+  var VC_ROLE_ORDER = ['teacher', 'black', 'white', 'narrator'];
+  var VC_PROGRESS_KEY = 'qj_voice_course_progress_v1';
+  var VC_PREF_KEY = 'qj_voice_course_pref_v1';
+
+  /* 课件数据：moves 为全局手顺（B 黑先 / W 白），until 表示本页摆到第几手；marks 标注要点，bad 标注禁手点，arrow 画指示箭头。 */
+  var VC_COURSES = [
+    {
+      id: 'opening', title: '开局三手：中心与活二', level: '入门', tag: '开局', minutes: 4,
+      desc: '从天元开局到直止、活二与斜线联系，建立开局第一性原理：先占中心，再保持两端开口。',
+      moves: [{ p: 'H8', s: 'B' }, { p: 'H9', s: 'W' }, { p: 'I8', s: 'B' }, { p: 'J8', s: 'W' }, { p: 'G7', s: 'B' }, { p: 'I9', s: 'W' }],
+      scenes: [
+        { title: '第一手：天元 H8', until: 1, marks: [{ p: 'H8', label: '天元', color: '#c0392b' }],
+          lines: [
+            { role: 'teacher', say: '欢迎来到棋间有声课件。第一课，我们从棋盘的中心开始。' },
+            { role: 'black', say: '黑棋第一手落在天元 H8。中心点向四面八方距离相等，发展空间最大。' },
+            { role: 'narrator', say: '记住第一句口诀：开局先占中心，不要一上来就贴着边线落子。' }
+          ], text: '黑1 天元 H8。中心点对四个方向的延伸距离相等，是开局最稳的第一手。' },
+        { title: '白棋贴防：H9', until: 2, marks: [{ p: 'H9', label: '直止', color: '#3a7fb5' }],
+          lines: [
+            { role: 'white', say: '白棋落在 H9，紧贴黑棋上方。这一步叫直止，先限制黑棋向上的空间。' },
+            { role: 'teacher', say: '白棋不急着抢中心，而是贴着黑棋下，让黑棋不能舒服地向两边展开。' }
+          ], text: '白2 H9 直止：贴着黑棋落子，压缩对方一侧空间；白棋自己也要保持与黑棋的距离感。' },
+        { title: '活二：I8 两端开口', until: 3, marks: [{ p: 'G8', label: '左端', color: '#2e8b57' }, { p: 'J8', label: '右端', color: '#2e8b57' }],
+          lines: [
+            { role: 'black', say: '黑棋下在 I8，和 H8 连成横向活二。' },
+            { role: 'teacher', say: '注意看两头：G8 和 J8 都还是空的。两端都能继续延伸，这才叫活二。' },
+            { role: 'narrator', say: '活二的价值，不在两子本身，而在它保留了左右两个方向的选择。' }
+          ], text: '黑3 I8 与 H8 形成横向活二，G8 / J8 两个端点都空；活二的关键是“两端开口”。' },
+        { title: '白棋只挡一端：J8', until: 4, marks: [{ p: 'G8', label: '仍可延伸', color: '#2e8b57' }],
+          lines: [
+            { role: 'white', say: '白棋落在 J8，挡住黑棋右边的延伸。' },
+            { role: 'teacher', say: '白棋只堵了一头，左边的 G8 仍然空着。这告诉我们：挡活二，要想清楚能不能同时兼顾两端。' }
+          ], text: '白4 J8 只封住右端；左端 G8 仍空，黑棋还保留继续发展的余地。' },
+        { title: '斜线联系：G7', until: 5, marks: [{ p: 'F6', label: '斜线一端', color: '#c99a2e' }, { p: 'I9', label: '斜线另一端', color: '#c99a2e' }],
+          lines: [
+            { role: 'black', say: '黑棋不急着冲三，改下 G7。' },
+            { role: 'teacher', say: 'G7 和 H8 又连成一条斜线，F6 和 I9 两端都空。横向被挡一头，就换一条线保持活力。' },
+            { role: 'narrator', say: '这就是第一课的总结：占中心、留活二、保两端，一条线受阻就换另一条线。' }
+          ], text: '黑5 G7 与 H8 形成斜线活二（F6 / I9 空）。不要把所有棋子押在一条线上，多线联系更灵活。' },
+        { title: '白棋堵斜线：I9', until: 6, marks: [{ p: 'I9', label: '白堵斜线', color: '#3a7fb5' }],
+          lines: [
+            { role: 'white', say: '白棋落在 I9，堵住斜线的一端。' },
+            { role: 'teacher', say: '现在黑棋还有横向活二和斜线的另一头。开局不是背一个固定点，而是每一步都让棋子保持联系、让对手顾不过来。' },
+            { role: 'narrator', say: '本课结束。下一课，我们看活三与冲四，学习怎样把威胁升级。' }
+          ], text: '白6 I9 堵住斜线一端。开局阶段先保持多条线的联系，再寻找做三、做四的机会。' }
+      ]
+    },
+    {
+      id: 'threat', title: '活三与冲四：威胁升级', level: '基础', tag: '棋形', minutes: 4,
+      desc: '分清活三、冲四、活四的差别：什么时候必须防，什么时候能一击制胜。',
+      moves: [{ p: 'H8', s: 'B' }, { p: 'H7', s: 'W' }, { p: 'I8', s: 'B' }, { p: 'A1', s: 'W' }, { p: 'J8', s: 'B' }, { p: 'K8', s: 'W' }, { p: 'G8', s: 'B' }, { p: 'F8', s: 'W' }],
+      scenes: [
+        { title: '摆出三连：H8-I8-J8', until: 5, marks: [{ p: 'G8', label: '活三左端', color: '#2e8b57' }, { p: 'K8', label: '活三右端', color: '#2e8b57' }],
+          lines: [
+            { role: 'teacher', say: '请看棋盘。黑棋在横线八路上，已经连成 H8、I8、J8 三颗子。' },
+            { role: 'black', say: '三子连成一线，左右两头的 G8 和 K8 都是空的。' },
+            { role: 'teacher', say: '这种两头都能走成活四的三，叫活三。它是进攻的起点，但不是立刻获胜。' }
+          ], text: '黑棋 H8-I8-J8 横向三连，G8 / K8 两头空，形成活三。注意：白棋 H7 在相邻行，不挡横线。' },
+        { title: '白棋挡一端：K8', until: 6, marks: [{ p: 'K8', label: '白挡右端', color: '#3a7fb5' }, { p: 'G8', label: '只剩左端', color: '#c0392b' }],
+          lines: [
+            { role: 'white', say: '白棋落在 K8，挡住活三的右端。' },
+            { role: 'teacher', say: '现在三连只剩左端 G8 可以延伸。黑棋如果走 G8，会变成什么样的形状？我们下一页看。' }
+          ], text: '白棋 K8 挡住右端，黑棋的三连变成单端可延伸；左端 G8 仍然存在威胁。' },
+        { title: '黑冲四：G8', until: 7, marks: [{ p: 'F8', label: '唯一成五点', color: '#c0392b' }],
+          lines: [
+            { role: 'black', say: '黑棋走 G8，形成 G8 到 J8 的四颗黑子。' },
+            { role: 'teacher', say: '这叫冲四。因为右边 K8 已经被白棋占住，黑棋只有一个成五点 F8。' },
+            { role: 'narrator', say: '冲四和活四的区别就在成五点的数量：一个成五点，对手只有一种挡法；两个成五点，就已经挡不住了。' }
+          ], text: '黑7 G8 形成四连，但右端 K8 被白占，只剩 F8 一个成五点，属于冲四，白棋必须立即应手。' },
+        { title: '白棋唯一防：F8', until: 8, marks: [{ p: 'F8', label: '白封堵', color: '#3a7fb5' }],
+          lines: [
+            { role: 'white', say: '白棋只能下在 F8，堵住唯一的成五点。' },
+            { role: 'teacher', say: '如果白棋不挡，黑棋下一手落在 F8 就直接成五获胜。所以冲四是强制手，对手没有选择。' }
+          ], text: '白8 F8 封堵唯一成五点。面对冲四必须应手；如果白棋自己有反四或成五，也可以抢先把棋走完。' },
+        { title: '活四与冲四的区别', until: 8, marks: [{ p: 'F8', label: '封堵点', color: '#3a7fb5' }, { p: 'G8', label: '四连', color: '#c0392b' }],
+          lines: [
+            { role: 'teacher', say: '我们回头比较一下：如果 K8 没有被白棋占住，黑棋走 G8 之后，F8 和 K8 两个点都能成五。' },
+            { role: 'narrator', say: '两个成五点就是活四，白棋一次只能挡一个，黑棋下一手必胜。' },
+            { role: 'black', say: '所以能做成活三时，要留意对手能不能反先；能直接做活四，就不要给对手喘息机会。' }
+          ], text: '口诀：活三两头空，冲四一头封；活四两个成五点，对手只能挡一边。进攻前先算清对手有没有反四。' }
+      ]
+    },
+    {
+      id: 'vcf', title: 'VCF：连续冲四杀到成五', level: '进阶', tag: 'VCF', minutes: 5,
+      desc: '用三条线的交叉点把连续冲四串起来：每次冲四都逼对手唯一应手，最后活四收尾。',
+      moves: [{ p: 'H8', s: 'B' }, { p: 'H7', s: 'W' }, { p: 'H9', s: 'B' }, { p: 'A1', s: 'W' }, { p: 'H10', s: 'B' }, { p: 'A2', s: 'W' }, { p: 'F10', s: 'B' }, { p: 'A3', s: 'W' }, { p: 'G10', s: 'B' }, { p: 'J10', s: 'W' }, { p: 'G9', s: 'B' }, { p: 'A4', s: 'W' }, { p: 'F8', s: 'B' }, { p: 'A5', s: 'W' }, { p: 'H11', s: 'B' }, { p: 'H12', s: 'W' }, { p: 'I10', s: 'B' }, { p: 'E10', s: 'W' }, { p: 'I11', s: 'B' }],
+      scenes: [
+        { title: '寻找交叉点：H10', until: 14, marks: [{ p: 'H10', label: '交叉点', color: '#c0392b' }, { p: 'H12', label: '竖线成五点', color: '#c99a2e' }, { p: 'E10', label: '横线成五点', color: '#c99a2e' }],
+          lines: [
+            { role: 'teacher', say: '这一课看黑棋怎样用连续冲四取胜。先看棋盘：黑棋有三条线值得注意。' },
+            { role: 'black', say: '竖线 H 上我有 H8 到 H10；横线十路上有 F10、G10、H10；斜线 F8、G9、H10 也连起来了。' },
+            { role: 'narrator', say: '三条线都经过 H10 附近。VCF 的核心，就是让每一次冲四都逼白棋挡，最后用交叉点转线。' }
+          ], text: '当前轮到黑走。黑棋在 H 线、10 路横线和 F8-G9-H10 斜线形成交叉网络，白棋暂时没有直接威胁。' },
+        { title: '第一步冲四：H11', until: 15, marks: [{ p: 'H12', label: '唯一防点', color: '#c0392b' }],
+          lines: [
+            { role: 'black', say: '黑棋先走 H11，竖线 H8 到 H11 连成四颗。' },
+            { role: 'teacher', say: '下方 H7 是白子，上方只剩 H12 一个成五点，所以这是冲四，白棋必须挡 H12。' }
+          ], text: '黑15 H11 冲四：H 线下端被白 H7 封住，唯一成五点是 H12，白棋被迫应手。' },
+        { title: '白棋被迫：H12', until: 16, marks: [{ p: 'H12', label: '白挡', color: '#3a7fb5' }],
+          lines: [
+            { role: 'white', say: '白棋只能下 H12，挡住竖线。' },
+            { role: 'teacher', say: '白棋这一手是被迫的。现在轮到黑棋，竖线已经被完全封死，黑棋必须换线。' }
+          ], text: '白16 H12 唯一防点。竖线被封死后，黑棋立刻转向横线十路。' },
+        { title: '转线冲四：I10', until: 17, marks: [{ p: 'E10', label: '唯一防点', color: '#c0392b' }, { p: 'J10', label: '白已占', color: '#3a7fb5' }],
+          lines: [
+            { role: 'black', say: '黑棋走 I10，横线 F10、G10、H10、I10 连成四颗。' },
+            { role: 'teacher', say: '右边 J10 已经有白子，所以白棋只能挡左边的 E10。' },
+            { role: 'narrator', say: '注意：H10 这个交叉点，在两条线里都发挥了作用。连续冲四就是不停利用对手必须应手这一点。' }
+          ], text: '黑17 I10 横线冲四：J10 被白占，唯一成五点是 E10，白棋再次被迫应手。' },
+        { title: '白棋再挡：E10', until: 18, marks: [{ p: 'E10', label: '白挡', color: '#3a7fb5' }],
+          lines: [
+            { role: 'white', say: '白棋下 E10，堵住横线。' },
+            { role: 'teacher', say: '横线也被封住了，但别急，黑棋还有第三条线：斜线。' }
+          ], text: '白18 E10 封堵横线。白棋连续两手都被迫跟着黑棋走，节奏完全在黑棋手里。' },
+        { title: '斜线活四：I11 收网', until: 19, marks: [{ p: 'E7', label: '成五点', color: '#c0392b' }, { p: 'J12', label: '成五点', color: '#c0392b' }],
+          lines: [
+            { role: 'black', say: '黑棋走 I11，斜线 F8、G9、H10、I11 连成四颗。' },
+            { role: 'teacher', say: '这条斜线两头 E7 和 J12 都是空的，是活四。白棋一手只能挡一个点，下一手黑棋必定成五。' },
+            { role: 'narrator', say: '这就是一次完整的三步连续冲四。复盘时先找能连续逼应的冲四点，再找最后的活四收尾。' }
+          ], text: '黑19 I11 形成活四，E7 / J12 两个成五点。白棋无法同时封堵，黑棋下一手成五获胜。' }
+      ]
+    },
+    {
+      id: 'fortythree', title: '四三杀：一子两用的交叉点', level: '进阶', tag: '做杀', minutes: 4,
+      desc: '学习四三杀：同一个落点同时形成冲四与活三，让对手防住四却挡不住三。',
+      moves: [{ p: 'H7', s: 'B' }, { p: 'H6', s: 'W' }, { p: 'H8', s: 'B' }, { p: 'A1', s: 'W' }, { p: 'H9', s: 'B' }, { p: 'A2', s: 'W' }, { p: 'G10', s: 'B' }, { p: 'A3', s: 'W' }, { p: 'I10', s: 'B' }, { p: 'A4', s: 'W' }, { p: 'H10', s: 'B' }, { p: 'H11', s: 'W' }, { p: 'F10', s: 'B' }],
+      scenes: [
+        { title: '摆好两条线：等待 H10', until: 10, marks: [{ p: 'H10', label: '关键点', color: '#c0392b' }, { p: 'H11', label: '竖线成五点', color: '#c99a2e' }, { p: 'F10', label: '横线延伸点', color: '#2e8b57' }, { p: 'J10', label: '横线延伸点', color: '#2e8b57' }],
+          lines: [
+            { role: 'teacher', say: '四三杀，是用一颗子同时制造两种威胁：一个冲四，一个活三。' },
+            { role: 'black', say: '我已经在竖线 H 摆了 H7、H8、H9，横线十路摆了 G10 和 I10，中间 H10 正好是交叉点。' },
+            { role: 'narrator', say: '注意白棋 H6 占住了竖线下端，所以竖线只能向上做四；横线两边 F10、J10 都还空着。' }
+          ], text: '黑棋 H7-H8-H9 竖三（下端 H6 被白占），横线 G10、I10 隔位相望；H10 是两条线的交叉点。' },
+        { title: '一子两用：H10', until: 11, marks: [{ p: 'H11', label: '冲四点', color: '#c0392b' }, { p: 'F10', label: '活三左端', color: '#2e8b57' }, { p: 'J10', label: '活三右端', color: '#2e8b57' }],
+          lines: [
+            { role: 'black', say: '黑棋落下 H10。' },
+            { role: 'teacher', say: '看，竖线 H7 到 H10 变成四颗，H11 是唯一成五点，这是冲四。同时横线 G10、H10、I10 变成活三，F10 和 J10 两头都空。' },
+            { role: 'narrator', say: '一子同时形成冲四和活三，就是四三杀。白棋现在最急的是堵冲四，但堵完四，活三还在。' }
+          ], text: '黑11 H10：竖线冲四（唯一防点 H11）+ 横线活三（F10 / J10 两端开口），一子两用。' },
+        { title: '白棋只能先挡四：H11', until: 12, marks: [{ p: 'H11', label: '白挡四', color: '#3a7fb5' }, { p: 'F10', label: '黑下一手', color: '#2e8b57' }],
+          lines: [
+            { role: 'white', say: '白棋必须下 H11，先挡住竖线的冲四。' },
+            { role: 'teacher', say: '如果白棋不挡 H11，黑棋下一手直接成五。所以白棋没有余地，只能先应四。' }
+          ], text: '白12 H11 封堵竖线冲四。白棋挡住了四，但横线活三仍然完整。' },
+        { title: '活三变活四：F10', until: 13, marks: [{ p: 'E10', label: '成五点', color: '#c0392b' }, { p: 'J10', label: '成五点', color: '#c0392b' }],
+          lines: [
+            { role: 'black', say: '黑棋走 F10，横线 F10、G10、H10、I10 连成四颗。' },
+            { role: 'teacher', say: 'E10 和 J10 两头都空，这是活四。白棋一手只能挡一边，黑棋下一手就能成五。' },
+            { role: 'narrator', say: '四三杀的口诀：先做冲四逼对手应手，再用活三升级成活四。找交叉点，永远比单纯的冲四更有杀伤力。' }
+          ], text: '黑13 F10 将活三升级为活四，E10 / J10 两个成五点，白棋无法兼顾，黑棋下一手成五。' }
+      ]
+    },
+    {
+      id: 'forbidden', title: '禁手与反利用：三三为什么不能下', level: '进阶', tag: '规则', minutes: 4,
+      desc: '在连珠有禁手规则下认识三三禁手，并学会白棋如何利用禁手点反制黑棋。',
+      moves: [{ p: 'F8', s: 'B' }, { p: 'A1', s: 'W' }, { p: 'G8', s: 'B' }, { p: 'A2', s: 'W' }, { p: 'H6', s: 'B' }, { p: 'A3', s: 'W' }, { p: 'H7', s: 'B' }, { p: 'A4', s: 'W' }, { p: 'E8', s: 'B' }, { p: 'H8', s: 'W' }],
+      scenes: [
+        { title: '危险点：H8', until: 8, bad: ['H8'], marks: [{ p: 'H8', label: '三三禁手', color: '#c0392b' }, { p: 'E8', label: '横线活三端', color: '#c99a2e' }, { p: 'I8', label: '横线活三端', color: '#c99a2e' }, { p: 'H5', label: '竖线活三端', color: '#c99a2e' }, { p: 'H9', label: '竖线活三端', color: '#c99a2e' }],
+          lines: [
+            { role: 'teacher', say: '最后一课讲禁手。连珠有禁手规则下，黑棋不能下某些会同时形成多个活三或四的点。' },
+            { role: 'black', say: '我在横线有 F8、G8，在竖线有 H6、H7。如果下 H8，会怎么样？' },
+            { role: 'teacher', say: 'H8 会让横线和竖线同时变成活三，这就是三三禁手。黑棋下在这里会被直接判负。' }
+          ], text: '黑棋 F8-G8 与 H6-H7 在 H8 形成交叉。黑若下 H8，同时形成横向活三与竖向活三，属于三三禁手（有禁手规则）。' },
+        { title: '黑棋改走：E8', until: 9, marks: [{ p: 'E8', label: '合法的活三', color: '#2e8b57' }, { p: 'D8', label: '左端', color: '#2e8b57' }, { p: 'H8', label: '右端', color: '#2e8b57' }],
+          lines: [
+            { role: 'black', say: '那我改下 E8。' },
+            { role: 'teacher', say: 'E8 和 F8、G8 连成三子，D8、H8 两头都空，只形成一条线的活三，没有第二个活三。' },
+            { role: 'narrator', say: '所以这一步合法。黑棋要时刻注意：落子前数一数，这一步到底制造了几个活三、几个四。' }
+          ], text: '黑9 E8 只形成横向活三（D8 / H8 开口），竖向仍是两子，不构成禁手。' },
+        { title: '白棋反占禁手点：H8', until: 10, marks: [{ p: 'H8', label: '白可占', color: '#3a7fb5' }],
+          lines: [
+            { role: 'white', say: '白棋下 H8，占据这个交叉点。' },
+            { role: 'teacher', say: '禁手只限制黑棋，白棋可以下在黑棋的禁手点上。白棋占住 H8，既堵住横向活三，也堵住竖向的两子。' },
+            { role: 'narrator', say: '这就是禁手战术的另一面：白棋可以故意制造一个黑棋的非下不可的禁手点，逼黑棋犯规。' }
+          ], text: '白10 H8：禁手点只对黑棋生效，白棋可以落在 H8，同时封住黑棋横向活三的右端与竖向发展。' },
+        { title: '规则提醒', until: 10, marks: [{ p: 'H8', label: '三三禁手', color: '#3a7fb5' }],
+          lines: [
+            { role: 'teacher', say: '最后记住：三三、四四和长连，是黑棋在有禁手规则下的三类禁手。' },
+            { role: 'black', say: '进攻前先看落点会不会同时形成两个活三或两个四，能避开就避开，能利用就让对手填进去。' },
+            { role: 'narrator', say: '本课结束。你可以在棋谱库和拆棋分析里切换有禁手规则，继续实战练习。' }
+          ], text: '连珠有禁手：黑棋禁三三、四四、长连；白棋没有禁手，可以占黑棋禁手点。无禁手规则下以上限制不生效。' }
+      ]
+    }
+  ];
+
+  var vcState = { courseId: '', sceneIdx: 0, playing: false, paused: false, auto: true, rate: 1.0, chunks: [], chunkIdx: 0, token: 0, nextTimer: null, watchdog: null, voiceMap: {}, voiceReady: false, speechInit: false, notice: '', lastVoicesKey: '' };
+
+  function vcEsc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
+  function vcCourseById(id) { for (var i = 0; i < VC_COURSES.length; i++) if (VC_COURSES[i].id === id) return VC_COURSES[i]; return VC_COURSES[0]; }
+  function vcParsePoint(p) {
+    var m = /^\s*([A-Oa-o])\s*(1[0-5]|[1-9])\s*$/.exec(String(p || ''));
+    if (!m) return null;
+    var x = 'ABCDEFGHIJKLMNO'.indexOf(m[1].toUpperCase());
+    var y = 15 - Number(m[2]);
+    if (x < 0 || y < 0 || y > 14) return null;
+    return { x: x, y: y };
+  }
+  function vcLoadProgress() {
+    try {
+      var o = JSON.parse(localStorage.getItem(VC_PROGRESS_KEY) || 'null');
+      if (o && typeof o === 'object' && o.courses && typeof o.courses === 'object') return o;
+    } catch (e) {}
+    return { courses: {} };
+  }
+  function vcSaveProgress(o) { try { localStorage.setItem(VC_PROGRESS_KEY, JSON.stringify(o)); } catch (e) {} }
+  function vcCourseRec(prog, id) {
+    if (!prog.courses[id] || typeof prog.courses[id] !== 'object') prog.courses[id] = { scenes: {}, last: 0 };
+    if (!prog.courses[id].scenes || typeof prog.courses[id].scenes !== 'object') prog.courses[id].scenes = {};
+    return prog.courses[id];
+  }
+  function vcProgressCount(course) {
+    var prog = vcLoadProgress(), rec = prog.courses[course.id];
+    if (!rec || !rec.scenes) return 0;
+    var n = 0;
+    for (var i = 0; i < course.scenes.length; i++) if (rec.scenes[i]) n++;
+    return n;
+  }
+  function vcLoadPref() {
+    try {
+      var p = JSON.parse(localStorage.getItem(VC_PREF_KEY) || 'null');
+      if (p && typeof p === 'object') {
+        if (p.auto === false) vcState.auto = false;
+        if (p.rate && isFinite(p.rate)) vcState.rate = Math.max(0.85, Math.min(1.5, Number(p.rate)));
+        if (p.courseId && VC_COURSES.some(function (c) { return c.id === p.courseId; })) vcState.courseId = p.courseId;
+      }
+    } catch (e) {}
+  }
+  function vcSavePref() {
+    try {
+      localStorage.setItem(VC_PREF_KEY, JSON.stringify({ courseId: vcState.courseId, auto: vcState.auto, rate: vcState.rate }));
+    } catch (e) {}
+  }
+  function vcSplitSay(s) {
+    s = String(s || '').trim();
+    if (!s) return [];
+    var parts = s.match(/[^，。！？；：、]+[，。！？；：、]?/g) || [s];
+    var out = [], cur = '';
+    for (var i = 0; i < parts.length; i++) {
+      var pt = parts[i];
+      if ((cur + pt).length <= 30) cur += pt;
+      else {
+        if (cur) out.push(cur);
+        if (pt.length <= 30) cur = pt;
+        else { for (var j = 0; j < pt.length; j += 28) out.push(pt.slice(j, j + 28)); cur = ''; }
+      }
+    }
+    if (cur) out.push(cur);
+    return out.filter(function (x) { return String(x).trim().length > 0; });
+  }
+  function vcBuildChunks(scene) {
+    var out = [];
+    if (!scene || !scene.lines) return out;
+    for (var li = 0; li < scene.lines.length; li++) {
+      var line = scene.lines[li];
+      var segs = vcSplitSay(line.say);
+      for (var si = 0; si < segs.length; si++) out.push({ role: line.role, text: segs[si], lineIdx: li, segIdx: si });
+    }
+    return out;
+  }
+  function vcZhVoices() {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
+    var vs = [];
+    try { vs = speechSynthesis.getVoices() || []; } catch (e) { vs = []; }
+    var zh = vs.filter(function (v) { return /^(zh|cmn|yue)/i.test(String((v && (v.lang || v.language)) || '')); });
+    zh.sort(function (a, b) {
+      function rank(v) { var l = String(v.lang || ''); if (/^(zh[-_]?CN|cmn[-_]?CN)/i.test(l)) return 0; if (/^zh[-_]?(TW|HK)/i.test(l)) return 1; if (/^zh/i.test(l)) return 2; return 3; }
+      return rank(a) - rank(b);
+    });
+    return zh;
+  }
+  function vcComputeVoiceMap() {
+    var zh = vcZhVoices();
+    var key = zh.map(function (v) { return (v.name || '') + '|' + (v.voiceURI || '') + '|' + (v.lang || ''); }).join('~');
+    if (key !== vcState.lastVoicesKey) { vcState.lastVoicesKey = key; }
+    var used = {}, map = {};
+    for (var oi = 0; oi < VC_ROLE_ORDER.length; oi++) {
+      var rk = VC_ROLE_ORDER[oi], role = VC_ROLES[rk], pick = null, i, j;
+      for (i = 0; i < role.prefs.length && !pick; i++) {
+        var pref = role.prefs[i].toLowerCase();
+        for (j = 0; j < zh.length; j++) {
+          var v = zh[j], vid = v.voiceURI || v.name;
+          if (used[vid]) continue;
+          if (String(v.name || '').toLowerCase().indexOf(pref) >= 0) { pick = v; break; }
+        }
+      }
+      if (!pick) {
+        for (j = 0; j < zh.length; j++) { var v2 = zh[j], vid2 = v2.voiceURI || v2.name; if (!used[vid2]) { pick = v2; break; } }
+      }
+      if (!pick && zh.length) pick = zh[0];
+      if (pick) used[pick.voiceURI || pick.name] = 1;
+      map[rk] = pick || null;
+    }
+    vcState.voiceMap = map;
+    vcState.voiceReady = !!(zh.length && map.teacher);
+  }
+  function vcVoiceLabel(rk) {
+    var v = vcState.voiceMap && vcState.voiceMap[rk];
+    if (!v) return '系统默认（变调）';
+    var name = String(v.name || '').replace(/^Microsoft\s+/i, '').replace(/\s+Online.*$/i, '').trim() || '中文语音';
+    var same = 0;
+    for (var k in vcState.voiceMap) if (vcState.voiceMap[k] && (vcState.voiceMap[k].voiceURI || vcState.voiceMap[k].name) === (v.voiceURI || v.name)) same++;
+    return same > 1 ? name + ' · 变调' : name;
+  }
+  function vcVoiceMapSummary() {
+    return VC_ROLE_ORDER.map(function (rk) { return VC_ROLES[rk].name + '：' + vcVoiceLabel(rk); }).join(' · ');
+  }
+  function vcInitSpeech() {
+    if (vcState.speechInit) return;
+    vcState.speechInit = true;
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    vcComputeVoiceMap();
+    try {
+      if (typeof speechSynthesis.addEventListener === 'function') speechSynthesis.addEventListener('voiceschanged', function () { vcComputeVoiceMap(); vcUpdateUI(); });
+      else speechSynthesis.onvoiceschanged = function () { vcComputeVoiceMap(); vcUpdateUI(); };
+    } catch (e) {}
+    setTimeout(function () { vcComputeVoiceMap(); vcUpdateUI(); }, 250);
+    setTimeout(function () { vcComputeVoiceMap(); vcUpdateUI(); }, 1200);
+  }
+  function vcCancelAudioKeepState() {
+    vcState.token++;
+    clearTimeout(vcState.nextTimer); clearTimeout(vcState.watchdog);
+    vcState.nextTimer = null; vcState.watchdog = null;
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) {} }
+    vcClearActive();
+  }
+  function vcStopSpeech() {
+    vcCancelAudioKeepState();
+    vcState.playing = false; vcState.paused = false;
+    vcUpdateUI();
+  }
+  function vcClearActive() {
+    var segs = document.querySelectorAll('#vc-transcript .vc-seg.on');
+    for (var i = 0; i < segs.length; i++) segs[i].classList.remove('on');
+    var lines = document.querySelectorAll('#vc-transcript .vc-line.on');
+    for (var j = 0; j < lines.length; j++) lines[j].classList.remove('on');
+  }
+  function vcMarkActive(chunkIdx) {
+    vcClearActive();
+    var seg = document.querySelector('#vc-transcript .vc-seg[data-vc-chunk="' + chunkIdx + '"]');
+    if (!seg) return;
+    seg.classList.add('on');
+    var line = seg.closest ? seg.closest('.vc-line') : null;
+    if (line) line.classList.add('on');
+    var box = document.getElementById('vc-transcript');
+    if (box && box.scrollHeight > box.clientHeight + 4) {
+      var top = seg.offsetTop - box.offsetTop;
+      if (top < box.scrollTop + 6 || top + seg.offsetHeight > box.scrollTop + box.clientHeight - 6) {
+        box.scrollTop = Math.max(0, top - box.clientHeight * 0.35);
+      }
+    }
+  }
+  function vcShowNotice(msg) {
+    vcState.notice = msg || '';
+    var el = document.getElementById('vc-voice-note');
+    if (el) { el.textContent = vcState.notice; el.classList.toggle('hidden', !vcState.notice); }
+  }
+  function vcSpeakCurrent() {
+    if (!vcState.playing || vcState.paused) return;
+    var c = vcState.chunks[vcState.chunkIdx];
+    if (!c) { vcSceneSpeechEnd(); return; }
+    if (typeof window === 'undefined' || !('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
+      vcState.playing = false; vcState.paused = false;
+      vcShowNotice('当前浏览器不支持语音朗读，可阅读下方逐句文字；建议使用 Edge / Chrome / Safari 最新版。');
+      vcUpdateUI(); return;
+    }
+    var role = VC_ROLES[c.role] || VC_ROLES.teacher;
+    var voice = vcState.voiceMap && vcState.voiceMap[c.role];
+    var u = new SpeechSynthesisUtterance(c.text);
+    u.lang = (voice && voice.lang) || 'zh-CN';
+    if (voice) u.voice = voice;
+    u.pitch = role.pitch;
+    u.rate = Math.max(0.5, Math.min(2, vcState.rate * role.speed));
+    u.volume = 1;
+    var myTok = vcState.token;
+    vcMarkActive(vcState.chunkIdx);
+    vcShowNotice('');
+    u.onstart = function () { if (myTok !== vcState.token) return; vcUpdateUI(); };
+    u.onend = function () {
+      if (myTok !== vcState.token || !vcState.playing || vcState.paused) return;
+      clearTimeout(vcState.watchdog); vcState.watchdog = null;
+      vcState.chunkIdx++;
+      if (vcState.chunkIdx >= vcState.chunks.length) { vcSceneSpeechEnd(); return; }
+      vcState.nextTimer = setTimeout(function () { if (myTok === vcState.token && vcState.playing && !vcState.paused) vcSpeakCurrent(); }, 240);
+    };
+    u.onerror = function (ev) {
+      if (myTok !== vcState.token || !vcState.playing || vcState.paused) return;
+      clearTimeout(vcState.watchdog); vcState.watchdog = null;
+      var err = ev && ev.error;
+      if (err === 'interrupted' || err === 'canceled') return;
+      if (err === 'not-allowed') {
+        vcState.playing = false; vcState.paused = false;
+        vcShowNotice('浏览器拦截了语音播放，请再点一次「播放讲解」。');
+        vcUpdateUI(); return;
+      }
+      vcState.chunkIdx++;
+      if (vcState.chunkIdx >= vcState.chunks.length) vcSceneSpeechEnd();
+      else vcState.nextTimer = setTimeout(function () { if (myTok === vcState.token && vcState.playing && !vcState.paused) vcSpeakCurrent(); }, 180);
+    };
+    clearTimeout(vcState.watchdog);
+    var est = Math.max(4500, c.text.length * 360 / Math.max(0.5, vcState.rate) + 2600);
+    vcState.watchdog = setTimeout(function () {
+      if (myTok !== vcState.token || !vcState.playing || vcState.paused) return;
+      vcState.chunkIdx++;
+      if (vcState.chunkIdx >= vcState.chunks.length) vcSceneSpeechEnd();
+      else vcSpeakCurrent();
+    }, est);
+    try { speechSynthesis.speak(u); }
+    catch (e) {
+      clearTimeout(vcState.watchdog); vcState.watchdog = null;
+      vcState.chunkIdx++;
+      if (vcState.chunkIdx >= vcState.chunks.length) vcSceneSpeechEnd();
+      else vcState.nextTimer = setTimeout(function () { if (myTok === vcState.token && vcState.playing && !vcState.paused) vcSpeakCurrent(); }, 180);
+    }
+  }
+  function vcStartSceneSpeech(fromChunk) {
+    var course = vcCourseById(vcState.courseId);
+    var scene = course.scenes[vcState.sceneIdx];
+    if (!scene) return;
+    vcInitSpeech(); vcComputeVoiceMap();
+    vcCancelAudioKeepState();
+    vcState.chunks = vcBuildChunks(scene);
+    vcState.playing = true; vcState.paused = false; vcState.notice = '';
+    vcShowNotice('');
+    if (!vcState.chunks.length) { vcSceneSpeechEnd(); return; }
+    vcState.chunkIdx = Math.max(0, Math.min(Number(fromChunk) || 0, vcState.chunks.length - 1));
+    var myTok = vcState.token;
+    vcUpdateUI();
+    setTimeout(function () { if (myTok === vcState.token && vcState.playing && !vcState.paused) vcSpeakCurrent(); }, 80);
+  }
+  function vcPauseSpeech() {
+    if (!vcState.playing || vcState.paused) return;
+    vcCancelAudioKeepState();
+    vcState.paused = true;
+    vcUpdateUI();
+  }
+  function vcResumeSpeech() {
+    if (!vcState.playing || !vcState.paused) return;
+    vcState.paused = false;
+    vcStartSceneSpeech(vcState.chunkIdx);
+  }
+  function vcTogglePlay() {
+    if (vcState.playing && vcState.paused) { vcResumeSpeech(); return; }
+    if (vcState.playing && !vcState.paused) { vcPauseSpeech(); return; }
+    var course = vcCourseById(vcState.courseId);
+    var scene = course.scenes[vcState.sceneIdx];
+    vcState.chunks = vcBuildChunks(scene);
+    var start = vcState.chunkIdx >= vcState.chunks.length ? 0 : vcState.chunkIdx;
+    vcStartSceneSpeech(start);
+  }
+  function vcMarkSceneDone(course, idx) {
+    try {
+      var prog = vcLoadProgress(), rec = vcCourseRec(prog, course.id);
+      rec.scenes[idx] = 1; rec.last = idx;
+      vcSaveProgress(prog);
+    } catch (e) {}
+    vcSyncProgressDom();
+  }
+  function vcSceneSpeechEnd() {
+    clearTimeout(vcState.nextTimer); clearTimeout(vcState.watchdog);
+    vcState.nextTimer = null; vcState.watchdog = null;
+    vcClearActive();
+    var course = vcCourseById(vcState.courseId);
+    vcMarkSceneDone(course, vcState.sceneIdx);
+    vcState.chunkIdx = vcState.chunks.length;
+    if (vcState.auto && vcState.sceneIdx < course.scenes.length - 1) {
+      vcState.sceneIdx++;
+      vcState.playing = true; vcState.paused = false;
+      vcRender(); vcDrawBoard();
+      vcState.chunks = vcBuildChunks(course.scenes[vcState.sceneIdx]); vcState.chunkIdx = 0;
+      clearTimeout(vcState.nextTimer);
+      vcState.nextTimer = setTimeout(function () { if (vcState.playing && !vcState.paused) vcStartSceneSpeech(0); }, 620);
+    } else {
+      vcState.playing = false; vcState.paused = false;
+      vcUpdateUI();
+    }
+  }
+  function vcGotoScene(idx, keepPlaying) {
+    var course = vcCourseById(vcState.courseId);
+    idx = Math.max(0, Math.min(course.scenes.length - 1, Number(idx) || 0));
+    var was = !!keepPlaying && vcState.playing && !vcState.paused;
+    vcCancelAudioKeepState();
+    vcState.sceneIdx = idx; vcState.chunkIdx = 0; vcState.paused = false;
+    vcState.playing = was;
+    try { var prog = vcLoadProgress(), rec = vcCourseRec(prog, course.id); rec.last = idx; vcSaveProgress(prog); } catch (e) {}
+    vcRender(); vcDrawBoard();
+    if (was) vcStartSceneSpeech(0);
+    else vcUpdateUI();
+  }
+  function vcSelectCourse(id) {
+    var course = vcCourseById(id);
+    vcCancelAudioKeepState();
+    vcState.courseId = course.id; vcState.playing = false; vcState.paused = false; vcState.chunkIdx = 0;
+    try { var prog = vcLoadProgress(), rec = vcCourseRec(prog, course.id); rec.last = 0; vcSaveProgress(prog); } catch (e) {}
+    vcState.sceneIdx = 0;
+    vcSavePref();
+    vcRender(); vcDrawBoard();
+    vcUpdateUI();
+  }
+  function vcAuditionRole(rk) {
+    var role = VC_ROLES[rk]; if (!role) return;
+    vcInitSpeech(); vcComputeVoiceMap();
+    vcCancelAudioKeepState();
+    vcState.playing = false; vcState.paused = false; vcState.chunkIdx = 0;
+    vcUpdateUI();
+    if (typeof window === 'undefined' || !('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
+      vcShowNotice('当前浏览器不支持语音朗读。'); return;
+    }
+    var voice = vcState.voiceMap && vcState.voiceMap[rk];
+    var samples = { teacher: '你好，我是林老师，这页由我来讲棋理。', black: '我是黑方玄，落子之前先算清对手的反击。', white: '我是白方霜，防守也可以抢回先手。', narrator: '我是旁白棋间，陪你一页一页听懂五子棋。' };
+    var u = new SpeechSynthesisUtterance(samples[rk] || role.name);
+    u.lang = (voice && voice.lang) || 'zh-CN'; if (voice) u.voice = voice;
+    u.pitch = role.pitch; u.rate = Math.max(0.6, Math.min(1.8, vcState.rate * role.speed));
+    var myTok = vcState.token;
+    u.onstart = function () { vcShowNotice('正在试听：' + role.name + '（' + vcVoiceLabel(rk) + '）'); vcUpdateUI(); };
+    u.onend = function () { if (myTok === vcState.token) { vcShowNotice(''); vcUpdateUI(); } };
+    u.onerror = function () { if (myTok === vcState.token) { vcShowNotice(''); vcUpdateUI(); } };
+    try { speechSynthesis.speak(u); } catch (e) { vcShowNotice('语音试听失败，请检查浏览器语音权限。'); }
+  }
+  function vcCurrentCourse() { return vcCourseById(vcState.courseId); }
+  function vcCurrentScene() { var c = vcCurrentCourse(); return c.scenes[Math.max(0, Math.min(c.scenes.length - 1, vcState.sceneIdx))]; }
+  function vcMarkHTML(marks) {
+    if (!marks || !marks.length) return '';
+    return '<div class="vc-marks">' + marks.map(function (m) {
+      var p = typeof m === 'string' ? { p: m } : m;
+      return '<span class="vc-mark"><i style="background:' + vcEsc(p.color || '#c0392b') + '"></i>' + vcEsc(p.p || '') + (p.label ? ' · ' + vcEsc(p.label) : '') + '</span>';
+    }).join('') + '</div>';
+  }
+  function vcCourseListHTML() {
+    return VC_COURSES.map(function (c, i) {
+      var done = vcProgressCount(c), pct = Math.round(done / c.scenes.length * 100), on = c.id === vcState.courseId;
+      return '<button type="button" class="vc-course-item' + (on ? ' active' : '') + '" data-vc-course="' + c.id + '">' +
+        '<span class="vc-course-idx">' + (i + 1) + '</span>' +
+        '<span class="vc-course-info"><b>' + vcEsc(c.title) + '</b><em>' + vcEsc(c.level + ' · ' + c.tag + ' · 约 ' + c.minutes + ' 分钟') + '</em>' +
+        '<span class="vc-course-bar"><i style="width:' + pct + '%"></i></span></span>' +
+        '<span class="vc-course-done">' + done + '/' + c.scenes.length + '</span></button>';
+    }).join('');
+  }
+  function vcRolesHTML() {
+    return '<div class="vc-roles"><div class="vc-roles-head"><b>角色声线</b><span>点角色可试听</span></div>' +
+      VC_ROLE_ORDER.map(function (rk) {
+        var r = VC_ROLES[rk];
+        return '<button type="button" class="vc-role-btn vc-role-' + rk + '" data-vc-audition="' + rk + '" title="试听 ' + vcEsc(r.name) + '">' +
+          '<span class="vc-avatar ' + rk + '">' + r.avatar + '</span><span class="vc-role-txt"><b>' + vcEsc(r.name) + '</b><em>' + vcEsc(r.tag) + ' · ' + vcEsc(r.pitch < 0.9 ? '低沉声线' : r.pitch > 1.15 ? '明亮声线' : '清亮声线') + '</em><small class="vc-role-voice" data-vc-voice-role="' + rk + '">' + vcEsc(vcVoiceLabel(rk)) + '</small></span></button>';
+      }).join('') + '</div>';
+  }
+  function vcTranscriptHTML(scene) {
+    var gi = 0, html = '';
+    (scene.lines || []).forEach(function (line, li) {
+      var role = VC_ROLES[line.role] || VC_ROLES.teacher;
+      var segs = vcSplitSay(line.say);
+      html += '<div class="vc-line vc-role-' + role.key + '" data-vc-line="' + li + '">' +
+        '<div class="vc-line-head"><span class="vc-avatar ' + role.key + '">' + role.avatar + '</span><b>' + vcEsc(role.name) + '</b><em>' + vcEsc(role.tag) + '</em></div><p>';
+      segs.forEach(function (seg) { html += '<span class="vc-seg" data-vc-chunk="' + (gi++) + '" title="点这一句从这句开始听">' + vcEsc(seg) + '</span>'; });
+      html += '</p></div>';
+    });
+    return html;
+  }
+  function vcRender() {
+    var root = document.getElementById('vc-root');
+    if (!root) return;
+    if (!vcState.courseId || !VC_COURSES.some(function (c) { return c.id === vcState.courseId; })) vcState.courseId = VC_COURSES[0].id;
+    var course = vcCurrentCourse();
+    if (vcState.sceneIdx < 0 || vcState.sceneIdx >= course.scenes.length) vcState.sceneIdx = 0;
+    var scene = vcCurrentScene();
+    var done = vcProgressCount(course);
+    var speedOpts = [0.85, 1.0, 1.15, 1.3, 1.5];
+    var sceneBtns = course.scenes.map(function (sc, i) {
+      var cnt = vcProgressCount(course); var pd = vcLoadProgress(); var isDone = !!(pd.courses[course.id] && pd.courses[course.id].scenes && pd.courses[course.id].scenes[i]);
+      return '<button type="button" class="vc-scene-btn' + (i === vcState.sceneIdx ? ' active' : '') + (isDone ? ' done' : '') + '" data-vc-scene="' + i + '" aria-current="' + (i === vcState.sceneIdx ? 'step' : 'false') + '"><i>' + (isDone ? '✓' : (i + 1)) + '</i><span>' + vcEsc(sc.title) + '</span></button>';
+    }).join('');
+    root.innerHTML =
+      '<div class="vc-layout">' +
+        '<aside class="vc-side">' +
+          '<div class="vc-side-head"><b>课程目录</b><span>共 ' + VC_COURSES.length + ' 课 · 短句慢讲</span></div>' +
+          '<div class="vc-course-list">' + vcCourseListHTML() + '</div>' +
+          vcRolesHTML() +
+          '<div class="vc-side-tip"><b>为什么听得清？</b><p>屏幕保留完整板书，朗读只念短句；每句自动高亮，可点句重播、暂停续听，还能调到 1.5 倍速。</p></div>' +
+        '</aside>' +
+        '<div class="vc-main">' +
+          '<div class="vc-main-head"><div><span class="vc-course-tag">' + vcEsc(course.level + ' · ' + course.tag) + '</span><h2>' + vcEsc(course.title) + '</h2><p>' + vcEsc(course.desc) + '</p></div>' +
+            '<div class="vc-progress-pill"><b>' + done + '</b><span>/ ' + course.scenes.length + ' 页已学</span></div></div>' +
+          '<div class="vc-stage">' +
+            '<div class="vc-board-col">' +
+              '<div class="vc-board-frame"><canvas id="vc-board" role="img" aria-label="有声课件棋盘：' + vcEsc(course.title + ' · ' + scene.title) + '"></canvas></div>' +
+              '<div class="vc-board-meta"><span id="vc-scene-count">第 ' + (vcState.sceneIdx + 1) + ' / ' + course.scenes.length + ' 页</span><span id="vc-move-count">局面 ' + (scene.until || course.moves.length) + ' 手</span></div>' +
+              '<div class="vc-scene-title"><span>本页</span><h3>' + vcEsc(scene.title) + '</h3></div>' +
+              '<div class="vc-board-note"><b>棋盘看点</b><p>' + vcEsc(scene.text || '') + '</p>' + vcMarkHTML(scene.marks) + '</div>' +
+              '<div class="vc-scene-list" aria-label="本课页码">' + sceneBtns + '</div>' +
+            '</div>' +
+            '<div class="vc-lesson-col">' +
+              '<div class="vc-transcript-head"><div><b>有声讲解</b><span id="vc-speech-state"></span></div><button type="button" class="vc-repeat-btn" id="vc-repeat">重听本页</button></div>' +
+              '<div class="vc-transcript" id="vc-transcript" aria-live="polite">' + vcTranscriptHTML(scene) + '</div>' +
+              '<div class="vc-voice-note hidden" id="vc-voice-note"></div>' +
+              '<div class="vc-controls">' +
+                '<button type="button" class="vc-play-btn" id="vc-play"><span id="vc-play-ico">▶</span><span id="vc-play-txt">播放讲解</span></button>' +
+                '<button type="button" class="vc-nav-btn" id="vc-prev">‹ 上一页</button>' +
+                '<button type="button" class="vc-nav-btn" id="vc-next">下一页 ›</button>' +
+              '</div>' +
+              '<div class="vc-options">' +
+                '<label>语速 <select id="vc-speed">' + speedOpts.map(function (s) { return '<option value="' + s + '"' + (Math.abs(vcState.rate - s) < 0.03 ? ' selected' : '') + '>' + s.toFixed(2) + '×</option>'; }).join('') + '</select></label>' +
+                '<label class="vc-auto-label"><input type="checkbox" id="vc-auto"' + (vcState.auto ? ' checked' : '') + '> 讲完自动翻下一页</label>' +
+                '<span class="vc-voice-summary" id="vc-voice-summary">' + vcEsc(vcVoiceMapSummary()) + '</span>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    vcUpdateUI();
+    vcSyncProgressDom();
+  }
+  function vcSyncProgressDom() {
+    var root = document.getElementById('vc-root');
+    if (!root) return;
+    var course = vcCurrentCourse(), done = vcProgressCount(course), prog = vcLoadProgress(), rec = prog.courses[course.id];
+    var pill = root.querySelector('.vc-progress-pill');
+    if (pill) pill.innerHTML = '<b>' + done + '</b><span>/ ' + course.scenes.length + ' 页已学</span>';
+    for (var i = 0; i < course.scenes.length; i++) {
+      var b = root.querySelector('.vc-scene-btn[data-vc-scene="' + i + '"]');
+      if (!b) continue;
+      var isDone = !!(rec && rec.scenes && rec.scenes[i]);
+      b.classList.toggle('done', isDone);
+      var ic = b.querySelector('i'); if (ic) ic.textContent = isDone ? '✓' : String(i + 1);
+    }
+    var items = root.querySelectorAll('.vc-course-item');
+    for (var j = 0; j < items.length; j++) {
+      var c = vcCourseById(items[j].getAttribute('data-vc-course'));
+      var d = vcProgressCount(c), pct = Math.round(d / c.scenes.length * 100);
+      var bar = items[j].querySelector('.vc-course-bar i'); if (bar) bar.style.width = pct + '%';
+      var dn = items[j].querySelector('.vc-course-done'); if (dn) dn.textContent = d + '/' + c.scenes.length;
+    }
+  }
+  function vcUpdateUI() {
+    var root = document.getElementById('vc-root');
+    if (!root) return;
+    var btn = document.getElementById('vc-play'), txt = document.getElementById('vc-play-txt'), ico = document.getElementById('vc-play-ico');
+    if (btn && txt && ico) {
+      if (vcState.playing && vcState.paused) { txt.textContent = '继续讲解'; ico.textContent = '▶'; btn.classList.add('paused'); }
+      else if (vcState.playing) { txt.textContent = '暂停讲解'; ico.textContent = '⏸'; btn.classList.remove('paused'); }
+      else { txt.textContent = '播放讲解'; ico.textContent = '▶'; btn.classList.remove('paused'); }
+    }
+    var st = document.getElementById('vc-speech-state');
+    if (st) st.textContent = vcState.playing && vcState.paused ? '已暂停 · 点「继续讲解」接着听' : (vcState.playing ? '正在讲解 · 当前句已高亮' : '短句慢讲 · 点句可重听');
+    var course = vcCurrentCourse();
+    var prev = document.getElementById('vc-prev'), next = document.getElementById('vc-next');
+    if (prev) prev.disabled = vcState.sceneIdx <= 0;
+    if (next) next.disabled = vcState.sceneIdx >= course.scenes.length - 1;
+    var sp = document.getElementById('vc-speed'); if (sp) sp.value = String(vcState.rate);
+    var au = document.getElementById('vc-auto'); if (au) au.checked = !!vcState.auto;
+    var sum = document.getElementById('vc-voice-summary'); if (sum) sum.textContent = vcVoiceMapSummary();
+    var rvs = root.querySelectorAll('[data-vc-voice-role]');
+    for (var i = 0; i < rvs.length; i++) { var rk = rvs[i].getAttribute('data-vc-voice-role'); rvs[i].textContent = vcVoiceLabel(rk); }
+    var note = document.getElementById('vc-voice-note'); if (note) { note.textContent = vcState.notice || ''; note.classList.toggle('hidden', !vcState.notice); }
+  }
+  function vcDrawBoard() {
+    var cv = document.getElementById('vc-board');
+    if (!cv || !cv.getContext) return;
+    var frame = cv.parentElement;
+    var w = Math.floor((frame && frame.clientWidth) || cv.getBoundingClientRect().width || 440);
+    if (!w) w = 440;
+    var size = Math.max(240, Math.min(620, w));
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    cv.width = Math.round(size * dpr); cv.height = Math.round(size * dpr);
+    cv.style.width = '100%'; cv.style.height = 'auto';
+    var ctx = cv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    var pad = size * 0.06, inner = size - pad * 2, cell = inner / 14, r = cell * 0.43;
+    // 木纹底
+    var g = ctx.createLinearGradient(0, 0, size, size);
+    g.addColorStop(0, '#efd2a2'); g.addColorStop(.5, '#e7c088'); g.addColorStop(1, '#dcb073');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, size, size);
+    ctx.strokeStyle = 'rgba(120,80,35,.38)'; ctx.lineWidth = 1.2;
+    ctx.strokeRect(0.6, 0.6, size - 1.2, size - 1.2);
+    // 网格
+    ctx.strokeStyle = 'rgba(88,57,25,.72)'; ctx.lineWidth = size < 320 ? 0.8 : 1;
+    for (var i = 0; i < 15; i++) {
+      var p = pad + i * cell;
+      ctx.beginPath(); ctx.moveTo(pad, p); ctx.lineTo(pad + inner, p); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(p, pad); ctx.lineTo(p, pad + inner); ctx.stroke();
+    }
+    // 星位
+    var stars = [[3, 3], [11, 3], [7, 7], [3, 11], [11, 11]];
+    ctx.fillStyle = 'rgba(80,50,20,.8)';
+    for (var si = 0; si < stars.length; si++) { ctx.beginPath(); ctx.arc(pad + stars[si][0] * cell, pad + stars[si][1] * cell, Math.max(2, cell * 0.075), 0, Math.PI * 2); ctx.fill(); }
+    // 坐标
+    if (size >= 300) {
+      ctx.fillStyle = 'rgba(80,55,25,.78)'; ctx.font = Math.round(Math.max(9, cell * 0.28)) + 'px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      for (var c = 0; c < 15; c++) {
+        ctx.fillText('ABCDEFGHIJKLMNO'.charAt(c), pad + c * cell, size - pad * 0.42);
+        ctx.fillText(String(15 - c), pad * 0.44, pad + c * cell);
+      }
+    }
+    var course = vcCurrentCourse(), scene = vcCurrentScene();
+    var moves = course.moves.slice(0, Math.min(course.moves.length, scene.until || course.moves.length));
+    var xy = function (pt) { var q = vcParsePoint(pt); return q ? { x: pad + q.x * cell, y: pad + q.y * cell } : null; };
+    // 指示箭头（先画在棋子下面）
+    if (scene.arrow) {
+      var a1 = xy(scene.arrow.from), a2 = xy(scene.arrow.to);
+      if (a1 && a2) {
+        ctx.strokeStyle = scene.arrow.color || '#c0392b'; ctx.fillStyle = scene.arrow.color || '#c0392b'; ctx.lineWidth = Math.max(2, cell * 0.08); ctx.setLineDash([cell * 0.18, cell * 0.12]);
+        ctx.beginPath(); ctx.moveTo(a1.x, a1.y); ctx.lineTo(a2.x, a2.y); ctx.stroke(); ctx.setLineDash([]);
+        var ang = Math.atan2(a2.y - a1.y, a2.x - a1.x), hl = cell * 0.28;
+        ctx.beginPath(); ctx.moveTo(a2.x, a2.y); ctx.lineTo(a2.x - hl * Math.cos(ang - 0.5), a2.y - hl * Math.sin(ang - 0.5)); ctx.lineTo(a2.x - hl * Math.cos(ang + 0.5), a2.y - hl * Math.sin(ang + 0.5)); ctx.closePath(); ctx.fill();
+      }
+    }
+    // 棋子
+    for (var mi = 0; mi < moves.length; mi++) {
+      var mv = moves[mi], pt = xy(mv.p); if (!pt) continue;
+      ctx.save(); ctx.shadowColor = 'rgba(50,30,10,.32)'; ctx.shadowBlur = cell * 0.18; ctx.shadowOffsetY = cell * 0.07;
+      var gg = ctx.createRadialGradient(pt.x - r * 0.35, pt.y - r * 0.4, r * 0.1, pt.x, pt.y, r);
+      if (mv.s === 'W') { gg.addColorStop(0, '#ffffff'); gg.addColorStop(.62, '#f0f1ef'); gg.addColorStop(1, '#c5c9cb'); }
+      else { gg.addColorStop(0, '#5b5e63'); gg.addColorStop(.45, '#23262a'); gg.addColorStop(1, '#050607'); }
+      ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      ctx.strokeStyle = mv.s === 'W' ? 'rgba(120,125,128,.55)' : 'rgba(0,0,0,.5)'; ctx.lineWidth = Math.max(0.7, cell * 0.025);
+      ctx.beginPath(); ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2); ctx.stroke();
+    }
+    // 最后一手标记
+    if (moves.length) {
+      var last = xy(moves[moves.length - 1].p);
+      if (last) { ctx.fillStyle = '#d0442f'; ctx.beginPath(); ctx.arc(last.x, last.y, Math.max(2.5, cell * 0.11), 0, Math.PI * 2); ctx.fill(); }
+    }
+    // 禁手 / 红叉
+    if (scene.bad && scene.bad.length) {
+      for (var bi = 0; bi < scene.bad.length; bi++) {
+        var bp = xy(scene.bad[bi]); if (!bp) continue;
+        var br = cell * 0.36; ctx.strokeStyle = '#c0392b'; ctx.lineWidth = Math.max(2.2, cell * 0.09); ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(bp.x - br, bp.y - br); ctx.lineTo(bp.x + br, bp.y + br); ctx.moveTo(bp.x + br, bp.y - br); ctx.lineTo(bp.x - br, bp.y + br); ctx.stroke();
+      }
+    }
+    // 要点标记
+    if (scene.marks && scene.marks.length) {
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      for (var ki = 0; ki < scene.marks.length; ki++) {
+        var mk = typeof scene.marks[ki] === 'string' ? { p: scene.marks[ki] } : scene.marks[ki];
+        var mp = xy(mk.p); if (!mp) continue;
+        var col = mk.color || '#c0392b';
+        ctx.strokeStyle = col; ctx.lineWidth = Math.max(2, cell * 0.075); ctx.setLineDash([cell * 0.16, cell * 0.1]);
+        ctx.beginPath(); ctx.arc(mp.x, mp.y, r + cell * 0.11, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+        if (mk.label) {
+          ctx.font = '700 ' + Math.round(Math.max(10, cell * 0.3)) + 'px system-ui,sans-serif';
+          var tw = ctx.measureText(mk.label).width + cell * 0.22, th = Math.max(16, cell * 0.44);
+          var lx = Math.max(2, Math.min(size - tw - 2, mp.x - tw / 2)), ly = Math.max(2, mp.y - r - th - cell * 0.12);
+          if (ly < 2) ly = Math.min(size - th - 2, mp.y + r + cell * 0.08);
+          ctx.fillStyle = 'rgba(255,252,244,.94)'; ctx.strokeStyle = col; ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.rect(lx, ly, tw, th); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = col; ctx.fillText(mk.label, lx + tw / 2, ly + th / 2 + 0.5);
+        }
+      }
+    }
+  }
+  function vcInitPrefsOnce() {
+    if (vcState._prefLoaded) return;
+    vcState._prefLoaded = true;
+    vcLoadPref();
+    if (!vcState.courseId) vcState.courseId = VC_COURSES[0].id;
+    var prog = vcLoadProgress(), rec = prog.courses[vcState.courseId];
+    if (rec && typeof rec.last === 'number' && rec.last >= 0) vcState.sceneIdx = rec.last;
+    var course = vcCurrentCourse();
+    if (vcState.sceneIdx >= course.scenes.length) vcState.sceneIdx = 0;
+  }
+  function vcEnter() {
+    vcInitPrefsOnce();
+    var root = document.getElementById('vc-root');
+    if (!root) return;
+    vcRender();
+    requestAnimationFrame(function () { vcDrawBoard(); });
+    // 从隐藏切回可见时容器宽度可能延后一帧，再补画一次
+    setTimeout(function () { vcDrawBoard(); }, 160);
+  }
+  function vcGotoSceneFromChunk(chunkIdx) {
+    chunkIdx = Number(chunkIdx) || 0;
+    var was = vcState.playing && !vcState.paused;
+    if (was) { vcCancelAudioKeepState(); vcState.playing = true; vcState.paused = false; vcStartSceneSpeech(chunkIdx); }
+    else { vcState.chunks = vcBuildChunks(vcCurrentScene()); vcStartSceneSpeech(chunkIdx); }
+  }
+  function vcInit() {
+    var root = document.getElementById('vc-root');
+    if (!root || root._vcBound) return;
+    root._vcBound = true;
+    vcInitSpeech();
+    root.addEventListener('click', function (ev) {
+      var t = ev.target;
+      if (!t || !t.closest) return;
+      var courseBtn = t.closest('[data-vc-course]');
+      if (courseBtn && root.contains(courseBtn)) { vcSelectCourse(courseBtn.getAttribute('data-vc-course')); return; }
+      var sceneBtn = t.closest('[data-vc-scene]');
+      if (sceneBtn && root.contains(sceneBtn)) { vcGotoScene(Number(sceneBtn.getAttribute('data-vc-scene')), true); return; }
+      var aud = t.closest('[data-vc-audition]');
+      if (aud && root.contains(aud)) { vcAuditionRole(aud.getAttribute('data-vc-audition')); return; }
+      var seg = t.closest('.vc-seg[data-vc-chunk]');
+      if (seg && root.contains(seg)) { vcGotoSceneFromChunk(Number(seg.getAttribute('data-vc-chunk'))); return; }
+      if (t.closest('#vc-play')) { ev.preventDefault(); vcTogglePlay(); return; }
+      if (t.closest('#vc-repeat')) { ev.preventDefault(); vcStartSceneSpeech(0); return; }
+      if (t.closest('#vc-prev')) { ev.preventDefault(); vcGotoScene(vcState.sceneIdx - 1, vcState.playing && !vcState.paused); return; }
+      if (t.closest('#vc-next')) { ev.preventDefault(); vcGotoScene(vcState.sceneIdx + 1, vcState.playing && !vcState.paused); return; }
+    });
+    root.addEventListener('change', function (ev) {
+      var t = ev.target;
+      if (!t) return;
+      if (t.id === 'vc-speed') {
+        var r = Number(t.value); if (isFinite(r)) { vcState.rate = Math.max(0.85, Math.min(1.5, r)); vcSavePref(); if (vcState.playing && !vcState.paused) vcStartSceneSpeech(vcState.chunkIdx); else vcUpdateUI(); }
+      } else if (t.id === 'vc-auto') { vcState.auto = !!t.checked; vcSavePref(); vcUpdateUI(); }
+    });
+    window.addEventListener('resize', function () {
+      var pane = document.getElementById('mine-pane-course');
+      if (pane && !pane.classList.contains('hidden')) { clearTimeout(vcState._rsz); vcState._rsz = setTimeout(vcDrawBoard, 80); }
+    });
+  }
+  try {
+    window.__qjVoiceCourse = {
+      courses: VC_COURSES, roles: VC_ROLES, state: vcState,
+      enter: vcEnter, render: vcRender, draw: vcDrawBoard, stop: vcStopSpeech, init: vcInit,
+      gotoScene: vcGotoScene, selectCourse: vcSelectCourse, togglePlay: vcTogglePlay,
+      splitSay: vcSplitSay, buildChunks: vcBuildChunks, voiceMap: vcComputeVoiceMap,
+      voiceLabel: vcVoiceLabel, voiceSummary: vcVoiceMapSummary, progressCount: vcProgressCount,
+      _debugEndScene: function () { vcSceneSpeechEnd(); }, _debugPause: vcPauseSpeech, _debugResume: vcResumeSpeech
+    };
+  } catch (e) {}
+
   /* ================= AI 教练模式（可交互逐手演示） ================= */
   let coachState = null; // {open, rep, view, pvStep, showPv, moves, modal}
   function learnCoordParse(s) {
@@ -16072,7 +16919,7 @@ window.__QJ_ENGINE_SRCS__ = {
 
   // 事件委托：整页只绑一次，重渲染后无需重复绑定
   (function learnBind() {
-    const root = $('#view-learn');
+    const root = $('#mine-pane-learn');
     if (root) root.addEventListener('click', function (ev) {
       const t = ev.target;
       const el = (t && t.closest) ? t.closest('[data-learn-act]') : null;
@@ -16125,8 +16972,8 @@ window.__QJ_ENGINE_SRCS__ = {
         const a = analyzeInsight();
         if (a && !insightBusy) learnCaptureInsight(a);
       } catch (e) {}
-      if (String(location.hash || '').indexOf('#/learn') === 0) { learnRender(); learnScrollCard('coach'); }
-      else location.hash = '#/learn';
+      if (/^#\/(learn|mine)(\/|$)/.test(String(location.hash || ''))) { if (String(location.hash || '').indexOf('#/mine') === 0) mineSetTab('learn'); learnRender(); learnScrollCard('coach'); }
+      else location.hash = '#/mine';
     });
   })();
   try { window.__qjLearn = { openCoach: learnCoachOpen, confirm: learnConfirmGame, ignore: learnIgnoreGame, capture: learnCaptureInsight, rankOf: learnRankOf, saveToLibrary: learnSaveRepToLibrary, deleteSaved: learnDeleteSaved, savedList: learnLoadSaved }; } catch (e) {}
@@ -16432,6 +17279,8 @@ window.__QJ_ENGINE_SRCS__ = {
     };
 
     /* 棋局洞察：对局页入口已移除，统一从顶部导航进入；仍可用「载入当前对局」 */
+    $$('.mine-tab').forEach(b => { b.onclick = () => { const t = b.getAttribute('data-mine-tab'); location.hash = t === 'learn' ? '#/mine' : '#/mine/' + t; }; });
+    try { vcInit(); } catch (e) { console.warn('[vc] init', e); }
     $('#insight-load-current').onclick = insightLoadCurrent;
     // 文本框为唯一真源：粘贴/键入时实时同步摆棋棋盘，避免出现「文本框有棋谱、棋盘 0 手」的假不一致。
     const insightInput = $('#insight-input');

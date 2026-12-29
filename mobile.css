@@ -1,4 +1,4 @@
-/* QJ_CSS_BUILD=20261228-2230 */
+/* QJ_CSS_BUILD=20261229-1200 */
 /* =====================================================================
    棋间 · 手机端独立设计系统  (mobile.css)
    ---------------------------------------------------------------------
@@ -97,7 +97,7 @@ html.is-mobile .footer-dot{color:var(--m-line)}
 
 /* ---------- 底部标签栏（核心：桌面没有） ---------- */
 html.is-mobile .mobile-nav{
-  display:grid;grid-template-columns:repeat(8,minmax(0,1fr));
+  display:grid;grid-template-columns:repeat(7,minmax(0,1fr));
   position:fixed;left:0;right:0;bottom:var(--chrome-b);z-index:60;
   height:var(--m-nav-h);
   padding:2px 4px env(safe-area-inset-bottom,0px);
@@ -575,7 +575,7 @@ html.is-mobile .toast{
 /* ---------- 横屏：棋盘与侧栏左右分栏（不同于竖屏） ---------- */
 @media(max-width:900px) and (orientation:landscape) and (max-height:520px){
   html.is-mobile .site-header{height:calc(44px + env(safe-area-inset-top,0px))}
-  html.is-mobile .mobile-nav{height:calc(46px + env(safe-area-inset-bottom,0px));grid-template-columns:repeat(8,minmax(0,1fr));padding:2px 3px env(safe-area-inset-bottom,0px)}
+  html.is-mobile .mobile-nav{height:calc(46px + env(safe-area-inset-bottom,0px));grid-template-columns:repeat(7,minmax(0,1fr));padding:2px 3px env(safe-area-inset-bottom,0px)}
   html.is-mobile .mobile-nav a{min-height:40px;flex-direction:row;gap:4px;font-size:10px}
   html.is-mobile .mobile-nav a svg{width:15px;height:15px}
   html.is-mobile .view{padding:8px 12px 12px}
@@ -1601,10 +1601,10 @@ html.is-mobile .insight-col-report .ins-card{width:100%;flex:none}
 /* ============================================================
    v330 · 学习中心（手机端深色主题覆盖；颜色继承 mobile.css 变量）
    ============================================================ */
-html.is-mobile #view-learn{max-width:none;padding:0 12px}
-html.is-mobile #view-learn .page-head{padding:20px 0 14px;flex-direction:column;align-items:flex-start;gap:10px}
-html.is-mobile #view-learn .page-head h1{font-size:24px;margin:5px 0 4px}
-html.is-mobile #view-learn .page-head p{font-size:12px;line-height:1.65}
+html.is-mobile #mine-pane-learn{max-width:none;padding:0 12px}
+html.is-mobile #mine-pane-learn .page-head{padding:20px 0 14px;flex-direction:column;align-items:flex-start;gap:10px}
+html.is-mobile #mine-pane-learn .page-head h1{font-size:24px;margin:5px 0 4px}
+html.is-mobile #mine-pane-learn .page-head p{font-size:12px;line-height:1.65}
 html.is-mobile .learn-head-actions{display:flex;gap:8px;flex-wrap:wrap}
 html.is-mobile .learn-head-actions .ghost-btn{min-height:38px;padding:8px 13px;font-size:12.5px;background:var(--m-surface);color:var(--m-ink-2);border-color:var(--m-line)}
 html.is-mobile #learn-grid{display:flex;flex-direction:column;gap:12px;padding:14px 0 34px}
@@ -1784,3 +1784,90 @@ html.is-mobile .lib-sub{color:var(--m-muted)}
 html.is-mobile .lib-view{background:var(--m-gold-soft);border-color:var(--m-gold-deep);color:var(--m-gold);min-height:38px}
 html.is-mobile #lib-more{width:100%;min-height:42px}
 html.is-mobile .lib-view.lib-view-disabled{background:var(--m-surface-2);border-color:var(--m-line);color:var(--m-muted);box-shadow:none}
+
+
+/* ============================================================
+   v336 · 「我的」+ 有声课件 手机端
+   ============================================================ */
+html.is-mobile #view-mine{max-width:none;padding:0 12px}
+html.is-mobile #view-mine .page-head{padding:20px 0 12px;flex-direction:column;align-items:flex-start;gap:10px}
+html.is-mobile #view-mine .page-head h1{font-size:24px;margin:5px 0 4px}
+html.is-mobile #view-mine .page-head p{font-size:12px;line-height:1.65}
+html.is-mobile .mine-head-actions{width:100%;display:flex;gap:8px;flex-wrap:wrap}
+html.is-mobile .mine-head-actions .ghost-btn{min-height:38px;padding:8px 13px;font-size:12.5px;background:var(--m-surface);color:var(--m-ink-2);border-color:var(--m-line)}
+html.is-mobile .mine-tabs{max-width:none;width:100%;background:var(--m-surface);border:1px solid var(--m-line);border-radius:13px;padding:4px;margin:0 0 12px;position:sticky;top:env(safe-area-inset-top,0px);z-index:30;box-shadow:0 6px 16px rgba(0,0,0,.25)}
+html.is-mobile .mine-tab{color:var(--m-muted);font-size:13px;padding:10px 6px;min-height:40px}
+html.is-mobile .mine-tab.active{background:var(--m-gold-soft);color:var(--m-gold);box-shadow:inset 0 0 0 1px var(--m-gold-deep)}
+html.is-mobile .mine-quick-row{grid-template-columns:1fr;gap:8px;margin-bottom:12px}
+html.is-mobile .mine-quick{background:var(--m-surface);border-color:var(--m-line);padding:12px 13px;border-radius:13px}
+html.is-mobile .mine-quick b{color:var(--m-ink);font-size:13.5px}
+html.is-mobile .mine-quick span{color:var(--m-muted);font-size:11.5px}
+html.is-mobile .mine-quick em{color:var(--m-gold);font-size:11.5px;right:12px;bottom:10px}
+html.is-mobile .records-note{color:var(--m-muted);font-size:11.5px}
+html.is-mobile .vc-layout{display:flex;flex-direction:column;gap:12px;padding-bottom:24px}
+html.is-mobile .vc-main{order:1;width:100%}
+html.is-mobile .vc-side{order:2;width:100%}
+html.is-mobile .vc-main-head{flex-direction:column;gap:8px;margin:0 0 10px}
+html.is-mobile .vc-main-head h2{font-size:19px;color:var(--m-ink)}
+html.is-mobile .vc-main-head p{font-size:11.5px;color:var(--m-muted)}
+html.is-mobile .vc-course-tag{background:var(--m-gold-soft);color:var(--m-gold)}
+html.is-mobile .vc-progress-pill{background:var(--m-surface);border-color:var(--m-line);padding:5px 10px}
+html.is-mobile .vc-progress-pill b{color:var(--m-gold);font-size:16px}
+html.is-mobile .vc-progress-pill span{color:var(--m-muted)}
+html.is-mobile .vc-stage{display:flex;flex-direction:column;gap:10px}
+html.is-mobile .vc-board-col{background:var(--m-surface);border-color:var(--m-line);padding:10px;border-radius:15px;max-width:none}
+html.is-mobile .vc-board-meta{color:var(--m-muted)}
+html.is-mobile .vc-scene-title span{background:var(--m-gold-soft);color:var(--m-gold)}
+html.is-mobile .vc-scene-title h3{color:var(--m-ink);font-size:15px}
+html.is-mobile .vc-board-note{background:var(--m-bg-2);border-color:var(--m-line)}
+html.is-mobile .vc-board-note b{color:var(--m-gold)}
+html.is-mobile .vc-board-note p{color:var(--m-ink-2);font-size:12px}
+html.is-mobile .vc-mark{background:var(--m-surface-2,var(--m-surface));border-color:var(--m-line);color:var(--m-muted)}
+html.is-mobile .vc-scene-list{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+html.is-mobile .vc-scene-list::-webkit-scrollbar{display:none}
+html.is-mobile .vc-scene-btn{flex:none;background:var(--m-bg-2);border-color:var(--m-line);color:var(--m-muted)}
+html.is-mobile .vc-scene-btn span{max-width:150px}
+html.is-mobile .vc-scene-btn.active{background:var(--m-gold-soft);border-color:var(--m-gold-deep);color:var(--m-gold)}
+html.is-mobile .vc-scene-btn.done:not(.active){background:#1f352e;border-color:#3f6e5d;color:#9ed3bd}
+html.is-mobile .vc-lesson-col{background:var(--m-surface);border-color:var(--m-line);padding:12px 12px 13px;border-radius:15px}
+html.is-mobile .vc-transcript-head b{color:var(--m-ink)}
+html.is-mobile .vc-transcript-head span{color:var(--m-muted)}
+html.is-mobile .vc-repeat-btn{background:var(--m-bg-2);border-color:var(--m-line);color:var(--m-ink-2)}
+html.is-mobile .vc-transcript{max-height:230px;border-color:var(--m-line)}
+html.is-mobile .vc-line{opacity:.72}
+html.is-mobile .vc-line.on{background:rgba(227,178,106,.12);opacity:1}
+html.is-mobile .vc-line-head b{color:var(--m-ink)}
+html.is-mobile .vc-line-head em{background:var(--m-bg-2);color:var(--m-muted)}
+html.is-mobile .vc-line p{color:var(--m-ink-2);font-size:13px;line-height:1.85}
+html.is-mobile .vc-seg:hover{background:transparent}
+html.is-mobile .vc-seg.on{background:rgba(227,178,106,.28);color:#ffe6b8;box-shadow:0 1px 0 var(--m-gold-deep)}
+html.is-mobile .vc-voice-note{background:rgba(227,178,106,.12);border-color:var(--m-gold-deep);color:#ffd899}
+html.is-mobile .vc-controls{gap:6px;margin-top:10px}
+html.is-mobile .vc-play-btn{padding:12px 10px;min-height:46px;font-size:13.5px;background:linear-gradient(135deg,#e8bd74,#c68b3a);color:#201502;box-shadow:0 6px 16px rgba(198,139,58,.22)}
+html.is-mobile .vc-play-btn.paused{background:linear-gradient(135deg,#7cc0a2,#4f8a70);color:#082016;box-shadow:0 6px 16px rgba(79,138,112,.22)}
+html.is-mobile .vc-nav-btn{background:var(--m-bg-2);border-color:var(--m-line);color:var(--m-ink-2);min-height:46px;padding:10px 9px;font-size:12px}
+html.is-mobile .vc-options{color:var(--m-muted);gap:8px 10px}
+html.is-mobile .vc-options select{background-color:var(--m-bg-2);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23b9c6cd' stroke-width='1.6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 8px center;border:1px solid var(--m-line);color:var(--m-ink);border-radius:9px;padding:6px 28px 6px 9px;font-size:13px!important;min-height:34px}
+html.is-mobile .vc-voice-summary{color:var(--m-muted);font-size:10px}
+html.is-mobile .vc-side{display:flex;flex-direction:column;gap:10px}
+html.is-mobile .vc-side-head b{color:var(--m-ink)}
+html.is-mobile .vc-side-head span{color:var(--m-muted)}
+html.is-mobile .vc-course-list{flex-direction:row;overflow-x:auto;gap:8px;padding-bottom:4px;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+html.is-mobile .vc-course-list::-webkit-scrollbar{display:none}
+html.is-mobile .vc-course-item{flex:0 0 220px;width:220px;background:var(--m-surface);border-color:var(--m-line)}
+html.is-mobile .vc-course-item.active{background:var(--m-gold-soft);border-color:var(--m-gold-deep)}
+html.is-mobile .vc-course-idx{background:var(--m-bg-2);color:var(--m-gold)}
+html.is-mobile .vc-course-item.active .vc-course-idx{background:var(--m-gold);color:#201502}
+html.is-mobile .vc-course-info b{color:var(--m-ink)}
+html.is-mobile .vc-course-info em,html.is-mobile .vc-course-done{color:var(--m-muted)}
+html.is-mobile .vc-course-bar{background:var(--m-bg-2)}
+html.is-mobile .vc-roles{background:var(--m-surface);border-color:var(--m-line);border-radius:14px}
+html.is-mobile .vc-roles-head b{color:var(--m-ink)}
+html.is-mobile .vc-roles-head span{color:var(--m-muted)}
+html.is-mobile .vc-role-btn{background:var(--m-bg-2);border-color:transparent}
+html.is-mobile .vc-role-btn:hover{border-color:var(--m-line);background:var(--m-bg-2)}
+html.is-mobile .vc-role-txt b{color:var(--m-ink)}
+html.is-mobile .vc-role-txt em{color:var(--m-muted)}
+html.is-mobile .vc-role-txt small{color:var(--m-gold)}
+html.is-mobile .vc-side-tip{background:var(--m-bg-2);border-color:var(--m-line);color:var(--m-muted)}
+html.is-mobile .vc-side-tip b{color:var(--m-gold)}
