@@ -16,9 +16,9 @@
      jsDelivr 带 cross-origin-resource-policy:cross-origin，COEP 页面可用；?v= 递增触发回源。 -->
 <style>html,body{margin:0;background:#f5efe4;color:#2b261f}</style>
 <!-- CSS 非阻塞加载（media=print+onload），慢网不阻塞后续经典脚本；SW 接管后缓存 20ms 命中 -->
-<link rel="stylesheet" href="./styles.css?v=112" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="./mobile.css?v=77" media="print" onload="this.media='all'">
-<noscript><link rel="stylesheet" href="./styles.css?v=112"><link rel="stylesheet" href="./mobile.css?v=77"></noscript>
+<link rel="stylesheet" href="./styles.css?v=113" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="./mobile.css?v=78" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="./styles.css?v=113"><link rel="stylesheet" href="./mobile.css?v=78"></noscript>
 <script>
 /* 尽早启动 sw.js（约 14KB）下载与注册，缩短 SW 接管与跨源隔离生效时间；隔离刷新/续算逻辑在 app.js。 */
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
@@ -26,16 +26,16 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 }
 </script>
 <script>
-window.QJ_APP_VERSION = '334';
+window.QJ_APP_VERSION = '335';
 (function () {
   // v313：纯预取，不在 <head> 执行任何业务脚本。
   // 1) dep-bundle.js（内含 12 个依赖脚本，与远端 git blob sha 逐一核对一致）与 app.js 各自在 fastly/cdn 双主力 + testingcf 保底源上并发竞速，读满完整正文才胜出；
   // 2) 若 SW 已接管，同源 ./ 缓存路径同时参与竞速（20ms 秒中）；
   // 3) 底部 __QJ_APP_CONSUME 在 DOM 就绪后先按序 eval 12 个依赖，再 eval app.js，绝不提前执行。
-  var sha = 'c718aa1074a7b86b668b3122c8a54f9a3cfd0cb9';
-  var wantBuild = "QJ_BUILD = '20261228-2230'";
+  var sha = '1517dfdf587a7a427f42489de35b88cc41ae8504';
+  var wantBuild = "QJ_BUILD = '20261229-1200'";
   var bundleMark = '__QJ_DEP_BUNDLE_VER__ = "20261227-1000"';
-  var localApp = './app.js?v=334';
+  var localApp = './app.js?v=335';
   var localDep = './dep-bundle.js?v=320';
 
   function httpUrl(u) {
@@ -321,11 +321,10 @@ window.QJ_APP_VERSION = '334';
     <a href="#/local" data-nav="local">本地对战</a>
     <a href="#/ai" data-nav="ai">人机对弈</a>
     <a href="#/room" data-nav="room">联机房间</a>
-    <a href="#/records" data-nav="records">战绩</a>
+    <a href="#/mine" data-nav="mine">我的</a>
     <a href="#/insight" data-nav="insight">棋局洞察</a>
     <a href="#/analysis" data-nav="analysis">拆棋分析</a>
     <a href="#/puzzle" data-nav="puzzle">解题</a>
-    <a href="#/learn" data-nav="learn">学习</a>
     <a href="#/library" data-nav="library">棋谱库</a>
     <a href="#/rules" data-nav="rules">规则</a>
   </nav>
@@ -397,10 +396,10 @@ window.QJ_APP_VERSION = '334';
       <span class="section-sub">对局、约棋、复盘、引擎分析、棋谱库与报告，全部在这里。</span>
     </div>
     <div class="home-features">
-      <a class="hf-card" href="#/learn">
-        <span class="hf-icon">学</span><b>学习中心</b>
-        <p>每日一题热身、错题本自动收录、AI 教练复盘挑出失误并配好专项训练，再把每次复盘画成棋力曲线——把“复盘发现问题”变成“下一盘不再犯”。</p>
-        <span class="hf-go">进入学习中心 →</span>
+      <a class="hf-card" href="#/mine">
+        <span class="hf-icon">我</span><b>我的 · 学习中心</b>
+        <p>学习中心、有声课件与战绩合并为一个板块：每日一题、错题本、AI 教练、成长曲线、棋盘加文字的分角色语音课件，以及联机 / 本地战绩记录。</p>
+        <span class="hf-go">进入我的 →</span>
       </a>
       <a class="hf-card" href="#/local">
         <span class="hf-icon">棋</span><b>本地对战</b>
@@ -417,10 +416,10 @@ window.QJ_APP_VERSION = '334';
         <p>创建房间、转发分享链接邀请好友；实时同步落子，支持观战、换位、重开与棋局洞察。</p>
         <span class="hf-go">创建房间 →</span>
       </a>
-      <a class="hf-card" href="#/records">
-        <span class="hf-icon">绩</span><b>战绩记录</b>
-        <p>用户名 + 密码轻量登录，战绩保存在本设备、不上传云端。回看每局的走子过程与坐标，一键导入复盘。</p>
-        <span class="hf-go">查看战绩 →</span>
+      <a class="hf-card" href="#/mine/course">
+        <span class="hf-icon">声</span><b>有声课件</b>
+        <p>棋盘与文字讲解同步的互动课程：讲师、黑方、白方、旁白各用不同声线，短句慢讲、逐句高亮，可点句重听、暂停续听与自动翻页。</p>
+        <span class="hf-go">去听课件 →</span>
       </a>
       <a class="hf-card" href="#/insight">
         <span class="hf-icon">析</span><b>棋局洞察</b>
@@ -573,19 +572,7 @@ window.QJ_APP_VERSION = '334';
     </div>
   </section>
 
-  <!-- ============ RECORDS ============ -->
-  <section class="view hidden" id="view-records">
-    <div class="page-head">
-      <div><span class="section-kicker">RECORDS</span><h1>我的战绩</h1><p>联机对局登录后自动保存，本地对局记录保存在本设备。</p></div>
-      <button class="ghost-btn" id="records-auth-btn">登录</button>
-    </div>
-    <div class="records-tabs">
-      <button class="records-tab active" data-tab="online">联机记录</button>
-      <button class="records-tab" data-tab="local">本地记录</button>
-    </div>
-    <div class="records-summary" id="records-summary"></div>
-    <div class="records-list" id="records-list"></div>
-  </section>
+  <!-- RECORDS 已并入「我的」板块（#/mine/records） -->
 
   <!-- ============ LIBRARY ============ -->
   <section class="view hidden" id="view-library">
@@ -739,7 +726,7 @@ window.QJ_APP_VERSION = '334';
       <div><span class="section-kicker">INSIGHT</span><h1>棋局洞察</h1><p>粘贴棋谱或载入当前对局，让引擎逐手评估胜率与推荐着法。<span class="ie-build" id="ie-build"></span></p></div>
       <div class="insight-head-actions">
         <button class="ghost-btn" id="insight-load-current">载入当前对局</button>
-        <a class="ghost-btn" href="#/learn">学习中心</a>
+        <a class="ghost-btn" href="#/mine">学习中心</a>
         <a class="text-link" href="#/home">返回首页 →</a>
       </div>
     </div>
@@ -1117,17 +1104,39 @@ window.QJ_APP_VERSION = '334';
     </div>
   </section>
 
-  <!-- ============ PUZZLE / 解题 ============ -->
-  <!-- ============ LEARN ============ -->
-  <section class="view hidden" id="view-learn">
-    <div class="page-head">
-      <div><span class="section-kicker">LEARNING LOOP</span><h1>学习中心</h1><p>每日一题 → 错题本 → AI 教练复盘 → 专项训练 → 棋力曲线：一个页面把“发现问题”接到“变强”。全部数据只保存在本设备。</p></div>
-      <div class="insight-head-actions learn-head-actions">
+  <!-- ============ 我的（学习中心 + 有声课件 + 战绩） ============ -->
+  <section class="view hidden" id="view-mine">
+    <div class="page-head mine-head">
+      <div><span class="section-kicker">MY QIJIAN</span><h1>我的</h1><p>学习中心与战绩合并在这里：每日一题、错题本、AI 教练、有声课件、棋力曲线，以及联机 / 本地对局记录。全部学习数据只保存在本设备。</p></div>
+      <div class="insight-head-actions mine-head-actions">
         <a class="ghost-btn" href="#/insight">去棋局洞察</a>
-        <a class="ghost-btn" href="#/puzzle">去解题训练</a>
+        <button class="ghost-btn" id="records-auth-btn" type="button">登录</button>
       </div>
     </div>
-    <div id="learn-root" aria-live="polite"></div>
+    <div class="mine-tabs" role="tablist" aria-label="我的板块导航">
+      <button class="mine-tab active" type="button" role="tab" data-mine-tab="learn">学习中心</button>
+      <button class="mine-tab" type="button" role="tab" data-mine-tab="course">有声课件</button>
+      <button class="mine-tab" type="button" role="tab" data-mine-tab="records">战绩</button>
+    </div>
+    <div class="mine-pane" id="mine-pane-learn">
+      <div class="mine-quick-row">
+        <a class="mine-quick" href="#/puzzle"><b>解题训练</b><span>每日一题 · 错题本 · 专项训练营</span><em>去刷题 →</em></a>
+        <a class="mine-quick" href="#/mine/course"><b>有声课件</b><span>棋盘 + 分角色短句语音讲解</span><em>去听课 →</em></a>
+      </div>
+      <div id="learn-root" aria-live="polite"></div>
+    </div>
+    <div class="mine-pane hidden" id="mine-pane-course">
+      <div id="vc-root"></div>
+    </div>
+    <div class="mine-pane hidden" id="mine-pane-records">
+      <div class="records-note">联机对局登录后自动保存；本地对局记录保存在本设备，不上传。</div>
+      <div class="records-tabs">
+        <button class="records-tab active" type="button" data-tab="online">联机记录</button>
+        <button class="records-tab" type="button" data-tab="local">本地记录</button>
+      </div>
+      <div class="records-summary" id="records-summary"></div>
+      <div class="records-list" id="records-list"></div>
+    </div>
   </section>
 
   <section class="view hidden" id="view-puzzle">
@@ -1245,9 +1254,8 @@ window.QJ_APP_VERSION = '334';
     <a href="#/insight" data-nav="insight"><svg viewBox="0 0 24 24"><path d="M3 17l5-5 4 3 8-9"/><path d="M3 21h18"/></svg><span>洞察</span></a>
     <a href="#/analysis" data-nav="analysis"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v9l6 4"/><circle cx="12" cy="12" r="1.5"/></svg><span>拆棋</span></a>
     <a href="#/puzzle" data-nav="puzzle"><svg viewBox="0 0 24 24"><path d="M9 3h6v4l3 3v8l-4 3H8l-4-3v-8l3-3z"/><path d="M9 7h6M9 12h6M12 12v6"/></svg><span>解题</span></a>
-    <a href="#/learn" data-nav="learn"><svg viewBox="0 0 24 24"><path d="M4 5h7a2 2 0 012 2v12a2 2 0 00-2-2H4z"/><path d="M20 5h-7a2 2 0 00-2 2v12a2 2 0 012-2h7z"/><path d="M7 8h3M14 8h3M7 11h3M14 11h3"/></svg><span>学习</span></a>
     <a href="#/library" data-nav="library"><svg viewBox="0 0 24 24"><path d="M4 4h7a3 3 0 013 3v13a3 3 0 00-3-3H4z"/><path d="M20 4h-3a3 3 0 00-3 3v13a3 3 0 013-3h3z"/></svg><span>棋谱库</span></a>
-  <a href="#/records" data-nav="records"><svg viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 01-8 0z"/><path d="M8 6H5v2a3 3 0 003 3"/><path d="M16 6h3v2a3 3 0 01-3 3"/><path d="M12 13v4M9 20h6"/></svg><span>战绩</span></a>
+    <a href="#/mine" data-nav="mine"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/></svg><span>我的</span></a>
 </nav>
 
 <footer class="site-footer">
@@ -1323,7 +1331,7 @@ window.__QJ_APP_CONSUME();
 /* 构建号自检：页面若跑的是旧缓存（HTML/JS 未更新），自动刷新一次拿到新版本。
    三处必须一致：本脚本 BUILD、app.js 的 QJ_BUILD、version.json 的 build。 */
 (function () {
-  var BUILD = '20261228-2230';
+  var BUILD = '20261229-1200';
   var KEY = 'qj_build_reload';
   // 全局强制更新入口：任何页面都能调用。刷新前把已分析好的洞察结果落盘，
   // 结果缓存跨构建号有效（键里只有评级协议+设置+棋谱，不含 BUILD），刷新后秒开恢复。
@@ -1369,7 +1377,7 @@ window.__QJ_APP_CONSUME();
     var sc = share();
     var ts = Date.now();
     var url = 'version.json?t=' + ts + (sc ? '&sharecode=' + encodeURIComponent(sc) : '');
-    var mirrorUrl = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@c718aa1074a7b86b668b3122c8a54f9a3cfd0cb9/version.json?t=' + ts;
+    var mirrorUrl = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@1517dfdf587a7a427f42489de35b88cc41ae8504/version.json?t=' + ts;
     function fetchVersionOne(u) {
       var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
       var timer = setTimeout(function () { try { ctl && ctl.abort(); } catch (e) {} }, 3500);
