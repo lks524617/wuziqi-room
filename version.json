@@ -1,7 +1,7 @@
 {
-  "build": "20270101-1325",
+  "build": "20270101-1534",
   "resources": {
-    "app.js": "342",
+    "app.js": "343",
     "peer-cloud.js": "1",
     "peerjs.min.js": "1",
     "local-cloud.js": "1",
@@ -10,14 +10,14 @@
     "renju-forbidden.js": "1",
     "puzzles-data.js": "2",
     "insight-worker.js": "106",
-    "styles.css": "120",
-    "mobile.css": "85",
+    "styles.css": "121",
+    "mobile.css": "86",
     "lizzie-assets.js": "4",
     "sabaki-assets.js": "1",
     "renju-search.js": "3",
     "renju-search-worker.js": "5",
     "renju-main-fallback.js": "3",
-    "note": "v343 (20270101-1325) 新增「玩法实验室」11 个创意玩法第一版：平行宇宙实验室、残局地牢 Roguelike、你的棋风分身、复盘电台、逆风翻盘接盘挑战、棋局心电图、残局侦探每日谜案、棋谱流派专辑、每日训练处方（嵌入我的·学习中心顶部）、联机观战下一手竞猜、棋风动物图鉴；不新增主导航，从我的快捷入口与 #/lab 进入；app v342 / styles v120 / mobile v85 / worker v106（未改）/ sw wzq-cache-20270101-1325a",
+    "note": "v344 (20270101-1534) 新增全站白天/黑夜主题自由切换：顶栏主题按钮（桌面/手机均可见），桌面默认白天保持浅木风原样、手机默认黑夜保持深墨风原样；切换只改颜色不改变端侧布局骨架（桌面仍是桌面导航，手机仍是底部导航），偏好写入 localStorage 并跨刷新/多标签同步；同时适配拆棋分析页 --an-* 调色板、棋盘皮肤弹窗与手机端顶栏空间；app v343 / styles v121 / mobile v86 / worker v106（未改）/ sw wzq-cache-20270101-1534a",
     "library-worker.js": "1",
     "renju-lib-loader.js": "1",
     "library-countries.js": "1"

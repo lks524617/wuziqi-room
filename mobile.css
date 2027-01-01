@@ -1,4 +1,4 @@
-/* QJ_CSS_BUILD=20270101-1325 */
+/* QJ_CSS_BUILD=20270101-1534 */
 /* =====================================================================
    棋间 · 手机端独立设计系统  (mobile.css)
    ---------------------------------------------------------------------
@@ -1927,3 +1927,30 @@ html.is-mobile .learn-err-row{align-items:flex-start;padding:9px 10px}
 html.is-mobile .ler-acts{width:100%;gap:6px}
 html.is-mobile .learn-err-act{min-height:34px;padding:6px 11px;font-size:11.5px}
 html.is-mobile .learn-err-head span{font-size:11px}
+
+
+/* ===== v344 mobile header: fit theme + sound + login actions ===== */
+@media(max-width:480px){
+  html.is-mobile .site-header{padding-left:12px;padding-right:12px;gap:4px}
+  html.is-mobile .m-mode-switch{width:min(150px,40vw);margin-left:0;padding:2px;gap:1px}
+  html.is-mobile .m-mode-switch a{height:30px;font-size:11px}
+  html.is-mobile .header-actions{gap:4px}
+  html.is-mobile .icon-btn{width:36px;height:36px}
+  html.is-mobile .login-btn{padding:0 11px;height:36px;font-size:12px}
+}
+@media(max-width:380px){
+  html.is-mobile .site-header{padding-left:10px;padding-right:10px;gap:3px}
+  html.is-mobile .site-header .brand{font-size:13px;gap:6px}
+  html.is-mobile .brand-mark{width:24px;height:24px}
+  html.is-mobile .m-mode-switch{width:min(128px,35vw);margin-left:0}
+  html.is-mobile .header-actions{gap:3px}
+  html.is-mobile .icon-btn{width:34px;height:34px}
+  html.is-mobile .login-btn{padding:0 9px;height:34px;font-size:12px}
+}
+@media(max-width:340px){
+  html.is-mobile .site-header .brand{font-size:0;gap:0}
+  html.is-mobile .site-header .brand-mark{width:24px;height:24px}
+  html.is-mobile .m-mode-switch{width:min(112px,34vw)}
+  html.is-mobile .icon-btn{width:32px;height:32px}
+  html.is-mobile .login-btn{padding:0 8px;height:32px}
+}

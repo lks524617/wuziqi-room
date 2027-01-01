@@ -15,7 +15,7 @@ window.__QJ_ENGINE_SRCS__ = {
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20270101-1325';
+  const QJ_BUILD = '20270101-1534';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -49,23 +49,62 @@ window.__QJ_ENGINE_SRCS__ = {
     return false;
   };
 
-  // ---- 端侧设计切换：手机启用独立设计系统（mobile.css），桌面保持原样 ----
-  // 断点与样式表 760px 一致；触摸设备无论宽度都走手机设计（平板/触屏笔记本）。
+  // ---- 端侧设计切换：手机启用独立布局（mobile.css），桌面保持原桌面布局 ----
+  // 断点与样式表 760px 一致；触摸设备无论宽度都走手机布局（平板/触屏笔记本）。
+  // v344：布局(is-mobile)与主题(theme-day / theme-night)解耦——两端都能自由切换白天/黑夜。
   const mobileMQ = window.matchMedia('(max-width:760px)');
   const coarsePointer = window.matchMedia('(pointer:coarse)').matches;
+  const UI_THEME_KEY = 'qj_ui_theme';
+  function savedUiTheme() {
+    try { const v = localStorage.getItem(UI_THEME_KEY); return (v === 'night' || v === 'day') ? v : ''; } catch (e) { return ''; }
+  }
+  function deviceIsMobile() { return mobileMQ.matches || (coarsePointer && window.innerWidth <= 1024); }
+  function currentUiTheme() { return document.documentElement.classList.contains('theme-night') ? 'night' : 'day'; }
+  function updateUiThemeButton() {
+    const night = currentUiTheme() === 'night';
+    const btn = document.getElementById('ui-theme-toggle');
+    if (btn) {
+      const tip = night ? '切换到白天模式' : '切换到黑夜模式';
+      btn.title = tip;
+      btn.setAttribute('aria-label', tip);
+      btn.setAttribute('aria-pressed', night ? 'true' : 'false');
+    }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', night ? '#0f1418' : '#f6f3ed');
+  }
+  function applyUiTheme(mode) {
+    let night;
+    if (mode === 'night' || mode === 'day') night = mode === 'night';
+    else {
+      const sv = savedUiTheme();
+      night = sv ? sv === 'night' : deviceIsMobile();
+    }
+    const root = document.documentElement;
+    root.classList.toggle('theme-night', night);
+    root.classList.toggle('theme-day', !night);
+    root.setAttribute('data-ui-theme', night ? 'night' : 'day');
+    updateUiThemeButton();
+    try { if (typeof window.dispatchEvent === 'function') window.dispatchEvent(new Event('qj-theme-change')); } catch (e) {}
+  }
+  function toggleUiTheme() {
+    const next = currentUiTheme() === 'night' ? 'day' : 'night';
+    try { localStorage.setItem(UI_THEME_KEY, next); } catch (e) {}
+    applyUiTheme(next);
+  }
   function applyDeviceMode() {
-    const mobile = mobileMQ.matches || (coarsePointer && window.innerWidth <= 1024);
+    const mobile = deviceIsMobile();
     document.documentElement.classList.toggle('is-mobile', mobile);
     document.documentElement.classList.toggle('is-desktop', !mobile);
-    // 地址栏配色跟随主题：手机深色，桌面保持原来米色。
-    const themeMeta = document.querySelector('meta[name="theme-color"]');
-    if (themeMeta) themeMeta.setAttribute('content', mobile ? '#0f1418' : '#f6f3ed');
-    // 通知棋盘按当前容器尺寸重绘（主题切换后 canvas 尺寸可能变化）
+    // 没手动选过主题时：手机默认黑夜，桌面默认白天；选过则始终尊重用户选择。
+    applyUiTheme(null);
+    // 通知棋盘按当前容器尺寸重绘（布局变化后 canvas 尺寸可能变化）
     if (window.Gomoku && typeof window.dispatchEvent === 'function') window.dispatchEvent(new Event('resize'));
   }
+  window.__qjUiTheme = { current: currentUiTheme, set: function (m) { try { localStorage.setItem(UI_THEME_KEY, m); } catch (e) {} applyUiTheme(m); }, toggle: toggleUiTheme, clear: function () { try { localStorage.removeItem(UI_THEME_KEY); } catch (e) {} applyUiTheme(null); } };
   applyDeviceMode();
   if (mobileMQ.addEventListener) mobileMQ.addEventListener('change', applyDeviceMode);
   else if (mobileMQ.addListener) mobileMQ.addListener(applyDeviceMode);
+  if (window.addEventListener) window.addEventListener('storage', function (e) { if (e && e.key === UI_THEME_KEY) applyUiTheme(null); });
 
   // ---- 手机端：把 App 内嵌浏览器底部工具栏占用高度同步给 CSS ----
   // 部分手机浏览器（尤其 App 内嵌 WebView）会把工具栏浮在页面底部，
@@ -14104,7 +14143,7 @@ window.__QJ_ENGINE_SRCS__ = {
     const clampX = x => Math.max(pad.l, Math.min(pad.l + cw, x));
     const clampY = y => Math.max(pad.t, Math.min(pad.t + ch, y));
     // 深色手机主题用亮色曲线/图例；桌面浅色主题保持原墨色。
-    const darkUI = document.documentElement.classList.contains('is-mobile');
+    const darkUI = document.documentElement.classList.contains('theme-night');
     const C = darkUI
       ? { grid: '#2c3a42', label: '#8fa0aa', black: '#e8eef1', white: '#e3b26a',
           fill: 'rgba(232,238,241,.16)', outline: '#0f1418', empty: '#7f9099' }
@@ -17783,6 +17822,9 @@ window.__QJ_ENGINE_SRCS__ = {
       if (location.hash === target) startAI(rule); else location.hash = target;
     };
     $('#btn-theme').onclick = openThemePicker;
+    const uiThemeBtn = $('#ui-theme-toggle');
+    if (uiThemeBtn) uiThemeBtn.onclick = toggleUiTheme;
+    updateUiThemeButton();
     const homeTheme = $('#btn-home-theme');
     if (homeTheme) homeTheme.onclick = openThemePicker;
     const heroBoard = document.querySelector('.hero-board');
