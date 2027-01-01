@@ -1,4 +1,4 @@
-/* QJ_CSS_BUILD=20270101-1036 */
+/* QJ_CSS_BUILD=20270101-1211 */
 :root{
   /* --muted 原来 #8c8b84 在 --paper 上只有 3.11:1，小字达不到 WCAG AA 4.5:1；
      #6a6963 在 #f7f4ed / #f1eee7 / #fff 上分别是 5.01 / 4.75 / 5.51。 */
@@ -3611,4 +3611,33 @@ body.coach-open{overflow:hidden}
   .brand-text em{display:none}
   .site-nav{flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}
   .site-nav::-webkit-scrollbar{display:none}
+}
+
+
+/* ============================================================
+   v342 · 「我的」学习中心布局重排：宽屏主栏 + 侧栏，避免卡片高度
+   不齐造成的大片空白，同时让大屏用满横向空间
+   ============================================================ */
+#view-mine{max-width:1560px}
+#learn-grid{display:flex;align-items:flex-start;gap:16px;padding:22px 0 64px}
+.learn-col-main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:16px}
+.learn-col-side{flex:0 0 clamp(360px,32%,470px);min-width:0;display:flex;flex-direction:column;gap:16px}
+#learn-grid .learn-card{grid-column:auto;width:100%;min-width:0}
+@media (max-width:1180px){
+  #learn-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+  .learn-col-main,.learn-col-side{display:contents}
+  #learn-grid .learn-card{grid-column:auto!important}
+  #learn-card-daily{order:1}
+  #learn-card-book{order:2}
+  #learn-card-coach{order:3}
+  #learn-card-train{order:4}
+  #learn-card-curve{order:5}
+  #learn-card-radar{order:6}
+}
+
+
+/* v342：宽屏侧栏里的成长曲线自动改为上下堆叠（图表在上、段位统计在下） */
+@media (min-width:1181px){
+  .learn-col-side .learn-curve-cols{grid-template-columns:minmax(0,1fr);gap:12px}
+  .learn-col-side .learn-chart-svg{max-height:240px}
 }

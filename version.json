@@ -1,7 +1,7 @@
 {
-  "build": "20270101-1036",
+  "build": "20270101-1211",
   "resources": {
-    "app.js": "340",
+    "app.js": "341",
     "peer-cloud.js": "1",
     "peerjs.min.js": "1",
     "local-cloud.js": "1",
@@ -10,14 +10,14 @@
     "renju-forbidden.js": "1",
     "puzzles-data.js": "2",
     "insight-worker.js": "106",
-    "styles.css": "118",
-    "mobile.css": "83",
+    "styles.css": "119",
+    "mobile.css": "84",
     "lizzie-assets.js": "4",
     "sabaki-assets.js": "1",
     "renju-search.js": "3",
     "renju-search-worker.js": "5",
     "renju-main-fallback.js": "3",
-    "note": "v341 (20270101-1036) 导航优化：桌面端顶部导航把「我的」移到最右边（规则之后），手机端底部「我的」保持最右；其余功能与 v340 一致；app v340 / styles v118 / mobile v83 / worker v106（未改）/ sw wzq-cache-20270101-1036a",
+    "note": "v342 (20270101-1211) 我的-学习中心布局重排：宽屏（>1180px）改为「主栏（每日一题/教练/训练营/成长曲线）+ 侧栏（错题本/棋风雷达）」双栏并放宽我的页最大宽度到 1560px，消除卡片高度不齐留下的大片空白；<=1180px 与手机端保持原 1→6 单栏顺序；其余功能与 v341 一致；app v341 / styles v119 / mobile v84 / worker v106（未改）/ sw wzq-cache-20270101-1211a",
     "library-worker.js": "1",
     "renju-lib-loader.js": "1",
     "library-countries.js": "1"

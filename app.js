@@ -15,7 +15,7 @@ window.__QJ_ENGINE_SRCS__ = {
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20270101-1036';
+  const QJ_BUILD = '20270101-1211';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -16031,7 +16031,9 @@ window.__QJ_ENGINE_SRCS__ = {
       const curRep = learnLoadCoach();
       if (curRep && curRep.v) { try { learnErrSyncFromRep(curRep); } catch (e) {} }
       root.innerHTML = learnRenderPendingBar() + learnRenderCare() + '<div id="learn-grid">' +
-        learnRenderDaily() + learnRenderBook() + learnRenderCoach() + learnRenderTrain() + learnRenderCurve() + learnRenderRadar() + '</div>';
+        '<div class="learn-col-main">' + learnRenderDaily() + learnRenderCoach() + learnRenderTrain() + '</div>' +
+        '<div class="learn-col-side">' + learnRenderBook() + learnRenderCurve() + learnRenderRadar() + '</div>' +
+        '</div>';
       try { if (coachState && coachState.open) learnCoachRender(); } catch (e) {}
     } catch (e) {
       root.innerHTML = '<div class="learn-empty" style="margin:22px 0">学习中心加载出错了：' + esc((e && e.message) || String(e)) + '</div>';
