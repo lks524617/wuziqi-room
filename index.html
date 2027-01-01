@@ -16,9 +16,9 @@
      jsDelivr 带 cross-origin-resource-policy:cross-origin，COEP 页面可用；?v= 递增触发回源。 -->
 <style>html,body{margin:0;background:#f5efe4;color:#2b261f}</style>
 <!-- CSS 非阻塞加载（media=print+onload），慢网不阻塞后续经典脚本；SW 接管后缓存 20ms 命中 -->
-<link rel="stylesheet" href="./styles.css?v=118" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="./mobile.css?v=83" media="print" onload="this.media='all'">
-<noscript><link rel="stylesheet" href="./styles.css?v=118"><link rel="stylesheet" href="./mobile.css?v=83"></noscript>
+<link rel="stylesheet" href="./styles.css?v=119" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="./mobile.css?v=84" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="./styles.css?v=119"><link rel="stylesheet" href="./mobile.css?v=84"></noscript>
 <script>
 /* 尽早启动 sw.js（约 14KB）下载与注册，缩短 SW 接管与跨源隔离生效时间；隔离刷新/续算逻辑在 app.js。 */
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
@@ -26,16 +26,16 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 }
 </script>
 <script>
-window.QJ_APP_VERSION = '340';
+window.QJ_APP_VERSION = '341';
 (function () {
   // v313：纯预取，不在 <head> 执行任何业务脚本。
   // 1) dep-bundle.js（内含 12 个依赖脚本，与远端 git blob sha 逐一核对一致）与 app.js 各自在 fastly/cdn 双主力 + testingcf 保底源上并发竞速，读满完整正文才胜出；
   // 2) 若 SW 已接管，同源 ./ 缓存路径同时参与竞速（20ms 秒中）；
   // 3) 底部 __QJ_APP_CONSUME 在 DOM 就绪后先按序 eval 12 个依赖，再 eval app.js，绝不提前执行。
-  var sha = 'e16eca0130740987f357caa3521aa758a5dcbfed';
-  var wantBuild = "QJ_BUILD = '20270101-1036'";
+  var sha = '57b3b37b3dfd8f49d2a0cb0b109f27dc91c6720c';
+  var wantBuild = "QJ_BUILD = '20270101-1211'";
   var bundleMark = '__QJ_DEP_BUNDLE_VER__ = "20261227-1000"';
-  var localApp = './app.js?v=340';
+  var localApp = './app.js?v=341';
   var localDep = './dep-bundle.js?v=320';
 
   function httpUrl(u) {
@@ -1344,7 +1344,7 @@ window.__QJ_APP_CONSUME();
 /* 构建号自检：页面若跑的是旧缓存（HTML/JS 未更新），自动刷新一次拿到新版本。
    三处必须一致：本脚本 BUILD、app.js 的 QJ_BUILD、version.json 的 build。 */
 (function () {
-  var BUILD = '20270101-1036';
+  var BUILD = '20270101-1211';
   var KEY = 'qj_build_reload';
   // 全局强制更新入口：任何页面都能调用。刷新前把已分析好的洞察结果落盘，
   // 结果缓存跨构建号有效（键里只有评级协议+设置+棋谱，不含 BUILD），刷新后秒开恢复。
@@ -1390,7 +1390,7 @@ window.__QJ_APP_CONSUME();
     var sc = share();
     var ts = Date.now();
     var url = 'version.json?t=' + ts + (sc ? '&sharecode=' + encodeURIComponent(sc) : '');
-    var mirrorUrl = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@e16eca0130740987f357caa3521aa758a5dcbfed/version.json?t=' + ts;
+    var mirrorUrl = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@57b3b37b3dfd8f49d2a0cb0b109f27dc91c6720c/version.json?t=' + ts;
     function fetchVersionOne(u) {
       var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
       var timer = setTimeout(function () { try { ctl && ctl.abort(); } catch (e) {} }, 3500);
