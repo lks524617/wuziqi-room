@@ -16,9 +16,9 @@
      jsDelivr 带 cross-origin-resource-policy:cross-origin，COEP 页面可用；?v= 递增触发回源。 -->
 <style>html,body{margin:0;background:#f5efe4;color:#2b261f}html.theme-night,html.theme-night body{background:#0f1418;color:#e8eef1}</style>
 <!-- CSS 非阻塞加载（media=print+onload），慢网不阻塞后续经典脚本；SW 接管后缓存 20ms 命中 -->
-<link rel="stylesheet" href="./styles.css?v=123" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="./mobile.css?v=88" media="print" onload="this.media='all'">
-<noscript><link rel="stylesheet" href="./styles.css?v=123"><link rel="stylesheet" href="./mobile.css?v=88"></noscript>
+<link rel="stylesheet" href="./styles.css?v=124" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="./mobile.css?v=89" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="./styles.css?v=124"><link rel="stylesheet" href="./mobile.css?v=89"></noscript>
 <script>
 /* 尽早启动 sw.js（约 14KB）下载与注册，缩短 SW 接管与跨源隔离生效时间；隔离刷新/续算逻辑在 app.js。 */
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
@@ -26,16 +26,16 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 }
 </script>
 <script>
-window.QJ_APP_VERSION = '345';
+window.QJ_APP_VERSION = '346';
 (function () {
   // v313：纯预取，不在 <head> 执行任何业务脚本。
   // 1) dep-bundle.js（内含 12 个依赖脚本，与远端 git blob sha 逐一核对一致）与 app.js 各自在 fastly/cdn 双主力 + testingcf 保底源上并发竞速，读满完整正文才胜出；
   // 2) 若 SW 已接管，同源 ./ 缓存路径同时参与竞速（20ms 秒中）；
   // 3) 底部 __QJ_APP_CONSUME 在 DOM 就绪后先按序 eval 12 个依赖，再 eval app.js，绝不提前执行。
-  var sha = '5f57f01354a0338a75eb375b1c87795d599e3529';
-  var wantBuild = "QJ_BUILD = '20270101-1807'";
+  var sha = '205080415ab2605932ce87fc90a0600ca307dc9f';
+  var wantBuild = "QJ_BUILD = '20270101-1853'";
   var bundleMark = '__QJ_DEP_BUNDLE_VER__ = "20261227-1000"';
-  var localApp = './app.js?v=345';
+  var localApp = './app.js?v=346';
   var localDep = './dep-bundle.js?v=320';
 
   function httpUrl(u) {
@@ -336,6 +336,9 @@ window.QJ_APP_VERSION = '345';
     <a href="#/mine" data-nav="mine">我的</a>
   </nav>
   <div class="header-actions">
+    <a class="icon-btn feature-map-btn" id="feature-map-btn" href="#/features" title="全部功能" aria-label="打开全部功能地图">
+      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg>
+    </a>
     <button class="icon-btn ui-theme-btn" id="ui-theme-toggle" type="button" title="切换到黑夜模式" aria-label="切换到黑夜模式" aria-pressed="false">
       <svg viewBox="0 0 24 24" class="ico-theme-sun"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
       <svg viewBox="0 0 24 24" class="ico-theme-moon"><path d="M20.2 14.2A8.4 8.4 0 0 1 9.8 3.8a8.4 8.4 0 1 0 10.4 10.4Z"/></svg>
@@ -361,6 +364,10 @@ window.QJ_APP_VERSION = '345';
           <a class="btn btn-primary" href="#/local">
             <svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/></svg>
             本地对战
+          </a>
+          <a class="btn btn-secondary" href="#/features">
+            <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg>
+            全部功能
           </a>
           <a class="btn btn-secondary" href="#/ai">
             <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.2"/><circle cx="15" cy="9" r="1.2"/><path d="M9 15h6M12 12v3"/></svg>
@@ -404,7 +411,7 @@ window.QJ_APP_VERSION = '345';
 
     <div class="section-head home-features-head">
       <div><span class="section-kicker">FEATURES</span><h2>网站里的每一件事</h2></div>
-      <span class="section-sub">对局、约棋、复盘、引擎分析、棋谱库与报告，全部在这里。</span>
+      <span class="section-sub">对局、约棋、解题、实验室、复盘、引擎分析、课件与棋谱库，全部在这里。 <a class="text-link" href="#/features">打开功能地图 →</a></span>
     </div>
     <div class="home-features">
       <a class="hf-card" href="#/mine">
@@ -431,6 +438,26 @@ window.QJ_APP_VERSION = '345';
         <span class="hf-icon">声</span><b>有声课件</b>
         <p>棋盘与文字讲解同步的互动课程：林老师与旁白双声线，短句慢讲、棋盘随讲解逐步落子、逐句高亮，可点句重听、暂停续听、自动翻页，支持 1.0×–2.5× 倍速（双击讲解区循环切换）。</p>
         <span class="hf-go">去听课件 →</span>
+      </a>
+      <a class="hf-card" href="#/puzzle">
+        <span class="hf-icon">题</span><b>解题训练</b>
+        <p>VCF、三手胜、VCT、选点与残局题库，支持每日一题、错题本、收藏、专项训练营，以及引擎陪练与一选提示；做错的题会自动收进错题本。</p>
+        <span class="hf-go">开始刷题 →</span>
+      </a>
+      <a class="hf-card" href="#/analysis">
+        <span class="hf-icon">拆</span><b>拆棋分析</b>
+        <p>自由摆棋、导入棋谱或从对局一键送拆，Rapfi 引擎逐手拆解候选点、主变与胜率，支持断点续算、扫描与 8 种局面标签。</p>
+        <span class="hf-go">打开拆棋盘 →</span>
+      </a>
+      <a class="hf-card" href="#/lab">
+        <span class="hf-icon">玩</span><b>玩法实验室</b>
+        <p>11 个轻松玩法：平行宇宙三路线、残局地牢、棋风分身、复盘电台、接盘挑战、棋局心电图、每日谜案、流派专辑、观战竞猜、棋风动物与每日训练处方。</p>
+        <span class="hf-go">去实验室逛逛 →</span>
+      </a>
+      <a class="hf-card" href="#/lab/rx">
+        <span class="hf-icon">方</span><b>每日训练处方</b>
+        <p>每天 4 步的轻量训练安排：每日一题热身、错题回顾、专项训练与复盘打卡，完成后生成今日回顾，不用自己纠结练什么。</p>
+        <span class="hf-go">领取今日处方 →</span>
       </a>
       <a class="hf-card" href="#/insight">
         <span class="hf-icon">析</span><b>棋局洞察</b>
@@ -459,6 +486,120 @@ window.QJ_APP_VERSION = '345';
       <div class="hf-card">
         <span class="hf-icon">报</span><b>报告导出</b>
         <p>复盘分析直接下载电子版 PDF，含双方姓名、对局等级分、规则、结果、逐手明细与胜率曲线，无需调用打印。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ ALL FEATURES ============ -->
+  <section class="view hidden" id="view-features">
+    <div class="page-head features-page-head">
+      <div><span class="section-kicker">ALL FEATURES</span><h1>全部功能地图</h1><p>不知道从哪里开始？按「下棋、学棋、复盘」分组，所有入口都在这里，点一下直达。</p></div>
+      <a href="#/home" class="ghost-btn">返回首页</a>
+    </div>
+    <div class="features-page">
+      <div class="fm-quick-row" aria-label="快捷入口">
+        <a href="#/local">开始下棋</a>
+        <a href="#/puzzle">刷一道题</a>
+        <a href="#/lab">玩法实验室</a>
+        <a href="#/course">听课件</a>
+        <a href="#/analysis">拆一盘棋</a>
+      </div>
+
+      <div class="fm-group">
+        <div class="section-head fm-group-head">
+          <div><span class="section-kicker">LEARN</span><h2>学棋与训练</h2></div>
+          <span class="section-sub">从每日一题、错题本到 AI 教练和有声课件。</span>
+        </div>
+        <div class="home-features fm-grid">
+          <a class="hf-card" href="#/mine">
+            <span class="hf-icon">我</span><b>我的 · 学习中心</b>
+            <p>每日一题、错题本、AI 教练复盘、成长曲线与棋风雷达；上方还有玩法实验室、每日训练处方和战绩的快捷入口。</p>
+            <span class="hf-go">进入我的 →</span>
+          </a>
+          <a class="hf-card" href="#/puzzle">
+            <span class="hf-icon">题</span><b>解题训练 · 错题本</b>
+            <p>48 个题集、13,441 道题：VCF、三手胜、VCT、选点与残局。顶部可切换题库、错题本、收藏与专项训练营，做错自动收进错题本。</p>
+            <span class="hf-go">打开解题训练 →</span>
+          </a>
+          <a class="hf-card" href="#/lab">
+            <span class="hf-icon">玩</span><b>玩法实验室</b>
+            <p>11 个轻松玩法：平行宇宙三路线、残局地牢、棋风分身、复盘电台、接盘挑战、棋局心电图、每日谜案、流派专辑、观战竞猜、棋风动物与每日训练处方。</p>
+            <span class="hf-go">进入玩法实验室 →</span>
+          </a>
+          <a class="hf-card" href="#/lab/rx">
+            <span class="hf-icon">方</span><b>每日训练处方</b>
+            <p>每天 4 步的轻量训练：每日一题热身、错题回顾、专项训练与复盘打卡，四步完成后生成今日回顾，不用纠结今天练什么。</p>
+            <span class="hf-go">领取今日处方 →</span>
+          </a>
+          <a class="hf-card" href="#/course">
+            <span class="hf-icon">声</span><b>有声课件</b>
+            <p>30 节互动课程、6 大专题：棋盘随讲解逐手落子、逐句高亮、点句重听、暂停续听，支持 1.0×–2.5× 倍速与双击切换。</p>
+            <span class="hf-go">去听课件 →</span>
+          </a>
+          <a class="hf-card" href="#/library">
+            <span class="hf-icon">库</span><b>棋谱库</b>
+            <p>RenjuNet 公开棋谱十六万余局，支持赛事 / 国家 / 规则 / 等级分筛选、棋手姓名搜索、逐点实战对局数与对称合并，一键导入复盘。</p>
+            <span class="hf-go">搜索棋谱 →</span>
+          </a>
+        </div>
+      </div>
+
+      <div class="fm-group">
+        <div class="section-head fm-group-head">
+          <div><span class="section-kicker">REVIEW</span><h2>复盘与分析</h2></div>
+          <span class="section-sub">下完棋后想知道哪里下坏了、怎么改，从这里进。</span>
+        </div>
+        <div class="home-features fm-grid">
+          <a class="hf-card" href="#/insight">
+            <span class="hf-icon">析</span><b>棋局洞察 · AI 教练</b>
+            <p>Rapfi 引擎逐手分析、胜率曲线、六档评级、棋风画像与 PDF 报告；AI 教练逐手讲解每一手的问题、最佳应对与棋理。</p>
+            <span class="hf-go">开始棋局洞察 →</span>
+          </a>
+          <a class="hf-card" href="#/analysis">
+            <span class="hf-icon">拆</span><b>拆棋分析</b>
+            <p>自由摆棋、导入棋谱或从对局一键送拆；逐手查看候选点、主变与胜率，支持断点续算、整盘扫描与 8 种局面标签。</p>
+            <span class="hf-go">打开拆棋盘 →</span>
+          </a>
+          <a class="hf-card" href="#/mine/records">
+            <span class="hf-icon">绩</span><b>我的战绩</b>
+            <p>本地与联机历史对局记录集中在这里，可回看棋谱、继续复盘或导入分析，也能切换回学习中心。</p>
+            <span class="hf-go">查看我的战绩 →</span>
+          </a>
+        </div>
+      </div>
+
+      <div class="fm-group">
+        <div class="section-head fm-group-head">
+          <div><span class="section-kicker">PLAY</span><h2>对弈与约棋</h2></div>
+          <span class="section-sub">自己练、跟 AI 下，或者约朋友来一盘。</span>
+        </div>
+        <div class="home-features fm-grid">
+          <a class="hf-card" href="#/local">
+            <span class="hf-icon">棋</span><b>本地对战</b>
+            <p>八种正规规则单击即换，同一台设备双人对弈；支持包干、加秒、无限步时与自定义局时 / 步时。</p>
+            <span class="hf-go">开始本地对战 →</span>
+          </a>
+          <a class="hf-card" href="#/ai">
+            <span class="hf-icon">机</span><b>人机对弈</b>
+            <p>Rapfi 本地引擎陪练，约 2000 / 2300 / 2500 / 2800 / 3000+ 五档棋力，保守、均衡、激进三种风格，以及超保守 / 超激进模式。</p>
+            <span class="hf-go">开始人机对弈 →</span>
+          </a>
+          <a class="hf-card" href="#/room">
+            <span class="hf-icon">约</span><b>亲友联机 · 好友约棋</b>
+            <p>创建房间并分享链接邀请好友，实时同步落子；支持观战、换位、重开与对局后的棋局洞察。</p>
+            <span class="hf-go">创建联机房间 →</span>
+          </a>
+          <a class="hf-card" href="#/room/team">
+            <span class="hf-icon">双</span><b>双人联棋</b>
+            <p>两人一队轮流落子，和朋友组队对弈；房间内支持队内换位、实时同步与观战。</p>
+            <span class="hf-go">创建双人联棋 →</span>
+          </a>
+          <a class="hf-card" href="#/rules">
+            <span class="hf-icon">规</span><b>规则说明</b>
+            <p>八种规则的开局、交换与禁手差异逐条说明，落子时自动判定，不用背规则也能下对。</p>
+            <span class="hf-go">查看规则 →</span>
+          </a>
+        </div>
       </div>
     </div>
   </section>
@@ -1368,7 +1509,7 @@ window.__QJ_APP_CONSUME();
 /* 构建号自检：页面若跑的是旧缓存（HTML/JS 未更新），自动刷新一次拿到新版本。
    三处必须一致：本脚本 BUILD、app.js 的 QJ_BUILD、version.json 的 build。 */
 (function () {
-  var BUILD = '20270101-1807';
+  var BUILD = '20270101-1853';
   var KEY = 'qj_build_reload';
   // 全局强制更新入口：任何页面都能调用。刷新前把已分析好的洞察结果落盘，
   // 结果缓存跨构建号有效（键里只有评级协议+设置+棋谱，不含 BUILD），刷新后秒开恢复。
@@ -1414,7 +1555,7 @@ window.__QJ_APP_CONSUME();
     var sc = share();
     var ts = Date.now();
     var url = 'version.json?t=' + ts + (sc ? '&sharecode=' + encodeURIComponent(sc) : '');
-    var mirrorUrl = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@5f57f01354a0338a75eb375b1c87795d599e3529/version.json?t=' + ts;
+    var mirrorUrl = 'https://cdn.jsdelivr.net/gh/lks524617/wuziqi-room@205080415ab2605932ce87fc90a0600ca307dc9f/version.json?t=' + ts;
     function fetchVersionOne(u) {
       var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
       var timer = setTimeout(function () { try { ctl && ctl.abort(); } catch (e) {} }, 3500);
