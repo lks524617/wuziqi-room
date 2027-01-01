@@ -1,4 +1,4 @@
-/* QJ_CSS_BUILD=20270101-1534 */
+/* QJ_CSS_BUILD=20270101-1652 */
 /* =====================================================================
    棋间 · 手机端独立设计系统  (mobile.css)
    ---------------------------------------------------------------------
@@ -1909,7 +1909,7 @@ html.is-mobile .vc-lib-list{grid-template-columns:1fr}
 html.is-mobile .vc-lib-head span{display:none}
 html.is-mobile #view-course .page-head p{font-size:12px;line-height:1.55}
 html.is-mobile #view-course .page-head h1{font-size:22px}
-/* QJ_VC338_MOBILE_START */_END */
+/* QJ_VC338_MOBILE_START */
 
 /* QJ_VC338_FIX_MOBILE */
 html.is-mobile .vc-lib-overlay{overflow:hidden}
@@ -1953,4 +1953,20 @@ html.is-mobile .learn-err-head span{font-size:11px}
   html.is-mobile .m-mode-switch{width:min(112px,34vw)}
   html.is-mobile .icon-btn{width:32px;height:32px}
   html.is-mobile .login-btn{padding:0 8px;height:32px}
+}
+
+/* ===== v345 mobile nav & touch fixes ===== */
+/* 底栏 8 项统一普通样式：取消洞察凸起大圆钮，避免挤占其他 7 项与误触；字号/图标略放大提升可读性 */
+html.is-mobile .mobile-nav{grid-template-columns:repeat(8,minmax(0,1fr));gap:0;padding:2px 2px env(safe-area-inset-bottom,0px)}
+html.is-mobile .mobile-nav a{min-width:0;gap:1px;padding:0 0 2px;font-size:10px;letter-spacing:0;justify-content:center}
+html.is-mobile .mobile-nav a svg{width:18px;height:18px}
+html.is-mobile .mobile-nav a[data-nav="insight"]{position:relative;justify-content:center;padding-bottom:2px;overflow:visible}
+html.is-mobile .mobile-nav a[data-nav="insight"] svg{width:18px;height:18px;padding:0;margin-top:0;border-radius:0;background:transparent;color:inherit;border:0;box-shadow:none;transform:none}
+html.is-mobile .mobile-nav a[data-nav="insight"].active svg{background:transparent;color:var(--m-gold);transform:none;box-shadow:none;filter:drop-shadow(0 0 6px rgba(227,178,106,.45))}
+html.is-mobile .mobile-nav a[data-nav="insight"] span{margin-top:0}
+/* 顶栏模式切换：热区收进自身按钮，避免 44px 伪元素跨出按钮与相邻按钮重叠 */
+html.is-mobile .m-mode-switch a::after{left:0;top:0;width:100%;height:100%;min-width:0;min-height:0;transform:none;border-radius:inherit}
+@media(max-width:340px){
+  html.is-mobile .mobile-nav a{font-size:9.5px;letter-spacing:-.1px}
+  html.is-mobile .mobile-nav a svg{width:17px;height:17px}
 }

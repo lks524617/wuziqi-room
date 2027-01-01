@@ -1,4 +1,4 @@
-/* QJ_CSS_BUILD=20270101-1534 */
+/* QJ_CSS_BUILD=20270101-1652 */
 :root{
   /* --muted 原来 #8c8b84 在 --paper 上只有 3.11:1，小字达不到 WCAG AA 4.5:1；
      #6a6963 在 #f7f4ed / #f1eee7 / #fff 上分别是 5.01 / 4.75 / 5.51。 */
@@ -5116,5 +5116,217 @@ html.is-mobile.theme-day .vc-scene-btn.done:not(.active){background:#ffffff;colo
 html.is-mobile.theme-day .vc-line.on{background:rgba(201,138,66,0.096)}
 html.is-mobile.theme-day .vc-seg.on{background:rgba(201,138,66,0.18);color:#a96b27}
 html.is-mobile.theme-day .vc-voice-note{background:rgba(201,138,66,0.096);color:#a96b27}
+
+
+/* ============================================================
+   v345 · 夜景补全：玩法实验室 / 夜间撞色修复 / 有声课件 / 布局
+   只在 html.theme-night 下生效，白天保持原木色界面不动。
+   ============================================================ */
+/* —— 我的快捷卡：避免右下「去…→」压住说明文字（白天/黑夜通用） —— */
+.mine-quick span{padding-right:68px;line-height:1.55}
+.mine-quick.lab-quick{border-color:#e2c99f}
+html.theme-night .mine-quick.lab-quick{background:linear-gradient(135deg,#1f2a30,#1a2329);border-color:#2c3a42}
+html.theme-night .mine-quick.lab-quick b{color:#e3b26a}
+
+/* —— 每天训练处方完成后的今日回顾 —— */
+.lab-rx-review{margin:12px 0 2px;padding:12px 14px;border-radius:13px;background:#fbf8f1;border:1px dashed var(--line);color:var(--ink-2);font-size:12px;line-height:1.75}
+.lab-rx-review>b{display:block;font-size:13.5px;color:var(--ink);margin-bottom:6px}
+.lab-rx-review-list{display:flex;flex-wrap:wrap;gap:5px 14px;margin-bottom:8px;color:var(--amber-dark);font-weight:600}
+.lab-rx-review p{margin:4px 0 0;color:var(--ink-2)}
+.lab-rx-review p b{color:var(--ink)}
+.lab-rx-review .lab-note{margin-top:6px;color:var(--muted);font-size:11.5px}
+
+/* —— 玩法实验室整类夜景 —— */
+html.theme-night .lab-side,
+html.theme-night .lab-panel,
+html.theme-night .lab-rx-card,
+html.theme-night .lab-watch-guess{
+  --ink:#e8eef1;--ink-2:#c8d4da;--muted:#9aabb4;--line:#2c3a42;--paper:#141b20;
+  --amber:#e3b26a;--amber-soft:rgba(227,178,106,.14);--amber-dark:#e3b26a;
+  --shadow:0 12px 30px rgba(0,0,0,.34);color:#e8eef1
+}
+html.theme-night .lab-panel,
+html.theme-night .lab-side{background:#1a2329;border-color:#2c3a42}
+html.theme-night .lab-rx-card{background:linear-gradient(135deg,#1c272e,#141b20);border-color:#2c3a42;box-shadow:0 8px 20px rgba(0,0,0,.25)}
+html.theme-night .lab-watch-guess{background:linear-gradient(135deg,#1d282f,#141b20);border-color:#2c3a42}
+html.theme-night .lab-side-link{background:transparent;color:#c8d4da}
+html.theme-night .lab-side-link:hover{background:#141b20}
+html.theme-night .lab-side-link.on{background:rgba(227,178,106,.16);color:#e3b26a;box-shadow:inset 0 0 0 1px rgba(227,178,106,.34)}
+html.theme-night .lab-side-link>span{background:#141b20;color:inherit}
+html.theme-night .lab-side-link.on>span{background:#1a2329;color:#e3b26a}
+html.theme-night .lab-side-foot{color:#e3b26a}
+html.theme-night .lab-btn{background:#141b20;border-color:#2c3a42;color:#e8eef1}
+html.theme-night .lab-btn:hover{border-color:#4d6470;color:#e3b26a}
+html.theme-night .lab-btn.primary{background:linear-gradient(135deg,#e3b26a,#c68b3a);border-color:transparent;color:#201502;box-shadow:0 6px 14px rgba(0,0,0,.3)}
+html.theme-night .lab-btn.primary:hover{color:#201502}
+html.theme-night .lab-icon-btn{background:#141b20;border-color:#2c3a42;color:#c8d4da}
+html.theme-night .lab-icon-btn:hover{border-color:#4d6470;color:#e3b26a}
+html.theme-night .lab-pill{background:#141b20;border-color:#2c3a42;color:#c8d4da}
+html.theme-night .lab-pill:hover{border-color:#4d6470;color:#e3b26a}
+html.theme-night .lab-pill.on{background:#e3b26a;border-color:#e3b26a;color:#201502}
+html.theme-night .lab-toolbar,
+html.theme-night .lab-sidecard,
+html.theme-night .lab-empty,
+html.theme-night .lab-rx-theory,
+html.theme-night .lab-quiz-card,
+html.theme-night .lab-ecg-card,
+html.theme-night .lab-album-intro,
+html.theme-night .lab-intro-card,
+html.theme-night .lab-relic-bar,
+html.theme-night .lab-animal-canvas-wrap,
+html.theme-night .lab-stat-row>div,
+html.theme-night .lab-overview-stats>div{background:#141b20;border-color:#2c3a42}
+html.theme-night .lab-intro-card.win{background:rgba(47,143,95,.14);border-color:#3f6b5a}
+html.theme-night .lab-intro-card.lose{background:rgba(192,67,58,.15);border-color:#6e3a36}
+html.theme-night .lab-toolbar select{background:#141b20;border-color:#2c3a42;color:#e8eef1}
+html.theme-night .lab-hub-card,
+html.theme-night .lab-relic-card,
+html.theme-night .lab-quiz-opt,
+html.theme-night .lab-radio-seg,
+html.theme-night .lab-ecg-key,
+html.theme-night .lab-det-opt,
+html.theme-night .lab-album-card,
+html.theme-night .lab-album-track,
+html.theme-night .lab-album-comment,
+html.theme-night .lab-rx-step,
+html.theme-night .lab-vs-card{background:#141b20;border-color:#2c3a42;color:#e8eef1}
+html.theme-night .lab-hub-card:hover,
+html.theme-night .lab-relic-card:hover{border-color:#4d6470;box-shadow:0 12px 28px rgba(0,0,0,.35)}
+html.theme-night .lab-hub-ico{background:linear-gradient(135deg,#26343c,#1a2329);border-color:#34464f}
+html.theme-night .lab-hub-top em{color:#8fa1aa}
+html.theme-night .lab-quiz-dot{background:#33434c}
+html.theme-night .lab-quiz-dot.done{background:#e3b26a}
+html.theme-night .lab-quiz-dot.now{background:#e3b26a}
+html.theme-night .lab-quiz-opt b{background:#1a2329;color:#e3b26a}
+html.theme-night .lab-bar{background:#26343c}
+html.theme-night .lab-hint-row,
+html.theme-night .lab-result{background:rgba(227,178,106,.1);color:#c8d4da}
+html.theme-night .lab-vs-card.good,
+html.theme-night .lab-result.good{background:rgba(79,138,112,.16);border-color:#3f6b5a;color:#bfe7d6}
+html.theme-night .lab-vs-card.bad,
+html.theme-night .lab-result.bad{background:rgba(192,67,58,.15);border-color:#6e3a36;color:#f3b3ab}
+html.theme-night .lab-vs-card.good b{color:#9be0c8}
+html.theme-night .lab-vs-card.bad b{color:#ff9b8f}
+html.theme-night .lab-badge.live,
+html.theme-night .lab-badge.ok{background:rgba(79,138,112,.2);color:#9be0c8}
+html.theme-night .lab-badge.demo{background:rgba(138,93,184,.22);color:#c8a8ea}
+html.theme-night .lab-hp-dot{color:#3a4a53}
+html.theme-night .lab-hp-dot.on{color:#e0695d}
+html.theme-night .lab-v{background:linear-gradient(135deg,#e3b26a,#c68b3a);color:#201502}
+html.theme-night .lab-radio-role{background:rgba(79,156,211,.16);color:#9cc7e8}
+html.theme-night .lab-radio-role.teacher{background:rgba(227,178,106,.18);color:#e3b26a}
+html.theme-night .lab-radio-seg.on{background:rgba(227,178,106,.12);border-color:#e3b26a;box-shadow:inset 3px 0 0 #e3b26a}
+html.theme-night .lab-rescue-alarm{background:rgba(192,67,58,.14);border-color:#6e3a36}
+html.theme-night .lab-rescue-alarm span,
+html.theme-night .lab-rescue-alarm em{color:#f0a79f}
+html.theme-night .lab-rescue-alarm b{color:#ff9b8f}
+html.theme-night .lab-ecg-grid{stroke:rgba(200,215,225,.13)}
+html.theme-night .lab-ecg-grid.mid{stroke:rgba(200,215,225,.26)}
+html.theme-night .lab-ecg-axis{fill:#9aabb4}
+html.theme-night .lab-ecg-line{stroke:#e3b26a}
+html.theme-night .lab-ecg-dot{fill:#141b20;stroke:#e3b26a}
+html.theme-night .lab-ecg-dot.bad{fill:#e0695d;stroke:#141b20}
+html.theme-night .lab-ecg-dot.sel{stroke:#ffffff}
+html.theme-night .lab-ecg-guide{stroke:#e3b26a}
+html.theme-night .lab-ecg-key:hover,
+html.theme-night .lab-ecg-key.on{background:rgba(227,178,106,.12);border-color:#e3b26a}
+html.theme-night .lab-ecg-key em.down{color:#ff9b8f}
+html.theme-night .lab-ecg-key em.up{color:#9be0c8}
+html.theme-night .lab-det-clue{background:rgba(138,93,184,.14);border-color:#4d3c63}
+html.theme-night .lab-det-clue span{color:#c8a8ea}
+html.theme-night .lab-det-opt b{background:rgba(138,93,184,.18);color:#c8a8ea}
+html.theme-night .lab-det-opt:hover:not(:disabled){border-color:#6a5788}
+html.theme-night .lab-det-opt.actual{background:rgba(192,67,58,.16);border-color:#6e3a36}
+html.theme-night .lab-det-opt.actual b{background:#a33f36;color:#fff}
+html.theme-night .lab-det-opt.actual em{color:#f0a79f}
+html.theme-night .lab-det-opt.best{background:rgba(79,138,112,.16);border-color:#3f6b5a}
+html.theme-night .lab-det-opt.best b{background:#3f8a68;color:#fff}
+html.theme-night .lab-det-opt.best em{color:#9be0c8}
+html.theme-night .lab-album-card:hover,
+html.theme-night .lab-album-card.on{border-color:var(--ac,var(--amber));background:rgba(227,178,106,.1);box-shadow:0 12px 28px rgba(0,0,0,.34)}
+html.theme-night .lab-album-track:hover{border-color:#4d6470}
+html.theme-night .lab-album-track.on{background:rgba(227,178,106,.12);border-color:#e3b26a}
+html.theme-night .lab-rx-stamps i{background:#141b20;border-color:#4d6470}
+html.theme-night .lab-rx-stamps i.on{background:linear-gradient(135deg,#e3b26a,#c68b3a);border-color:#e3b26a}
+html.theme-night .lab-rx-step.done{background:rgba(79,138,112,.16);border-color:#3f6b5a}
+html.theme-night .lab-rx-check{background:#141b20;border-color:#4d6470;color:#fff}
+html.theme-night .lab-rx-step.done .lab-rx-check{background:#3f8a68;border-color:#3f8a68}
+html.theme-night .lab-rx-review{background:#141b20;border-color:#2c3a42;color:#c8d4da}
+html.theme-night .lab-rx-review>b,
+html.theme-night .lab-rx-review p b{color:#e8eef1}
+html.theme-night .lab-rx-review p{color:#c8d4da}
+html.theme-night .lab-rx-review .lab-note{color:#9aabb4}
+html.theme-night .lab-wg-prompt,
+html.theme-night .lab-wg-picked{background:#141b20;border-color:#4a3d26;color:#e8eef1}
+html.theme-night .lab-wg-result{background:rgba(79,138,112,.16);color:#9be0c8}
+html.theme-night .lab-wg-link{color:#e3b26a}
+@media(max-width:920px){
+  html.theme-night .lab-side-link{background:#141b20;border:1px solid #2c3a42}
+  html.theme-night .lab-side-link.on{background:rgba(227,178,106,.16);border-color:rgba(227,178,106,.4)}
+}
+
+/* —— 夜景撞色修复：按钮文字 / 分析结果 / AI 教练 / 学习闭环 —— */
+html.theme-night .btn-primary{color:#201502}
+html.theme-night #view-analysis .an-srow-res.is-w{background:rgba(47,143,95,.22);color:#9be0c8;border-color:rgba(79,138,112,.45)}
+html.theme-night .coach-pv-box{background:rgba(47,143,95,.13);border:1px solid #3f6b5a}
+html.theme-night .coach-pv-head b{color:#9be0c8}
+html.theme-night .coach-pv-btn{background:#141b20;border:1px solid rgba(79,138,112,.5);color:#9be0c8}
+html.theme-night .coach-tip.coach-tip-principle{background:rgba(47,143,95,.12);border-left-color:#4f9d7c}
+html.theme-night .coach-tip.coach-tip-principle b{color:#9be0c8}
+html.theme-night .coach-confirm.ok{background:rgba(47,143,95,.14);border-color:#3f6b5a}
+html.theme-night .coach-confirm.ok b{color:#9be0c8}
+html.theme-night .coach-say{background:rgba(47,143,95,.12);border-left:3px solid #4f9d7c}
+html.theme-night .coach-say b{color:#9be0c8}
+html.theme-night .coach-err-btn.on{background:rgba(47,143,95,.18);border-color:#3f6b5a;color:#9be0c8}
+html.theme-night .coach-quiz-box.ok{background:rgba(47,143,95,.14);border-color:#3f6b5a}
+html.theme-night .coach-quiz-box.ok .coach-quiz-tag{color:#9be0c8}
+html.theme-night .room-watch-banner{background:rgba(47,143,95,.14);border:1px solid #3f6b5a;color:#e8eef1}
+html.theme-night .room-watch-banner b{color:#9be0c8}
+html.theme-night .learn-care-after{background:rgba(47,143,95,.14);border:1px solid #3f6b5a;color:#e8eef1}
+html.theme-night .learn-care-after b{color:#9be0c8}
+html.theme-night .learn-stage.done{background:rgba(47,143,95,.14);border-color:#3f6b5a}
+html.theme-night .learn-inline-confirm .ilc-save.saved{background:rgba(47,143,95,.18);border-color:#3f6b5a;color:#9be0c8}
+html.theme-night .learn-view-toggle button.on,
+html.theme-night .coach-filter-btn.on,
+html.theme-night .learn-err-tab.on{color:#201502}
+html.theme-night .learn-err-tab.on b{color:#201502}
+html.theme-night .coach-step.on b{color:#201502}
+
+/* —— 有声课件夜景：页签/标签/头像/播放键/遮罩对比度 —— */
+html.theme-night .vc-page-chip{background:#141b20;border-color:#2c3a42;color:#c8d4da}
+html.theme-night .vc-page-chip i{color:#8fa1aa}
+html.theme-night .vc-page-chip.active{background:rgba(192,57,43,.2);border-color:#8a3f39;color:#ffb3a7}
+html.theme-night .vc-page-chip.active i{color:#ffb3a7}
+html.theme-night .vc-page-chip.done i{color:#9be0c8}
+html.theme-night .vc-tab-btn.active,
+html.theme-night .vc-lib-cat.active{background:rgba(111,192,164,.18);border-color:#3f6b5a;color:#9be0c8}
+html.theme-night .vc-lib-cat.active em{color:#c8d4da}
+html.theme-night .vc-course-tag{background:rgba(111,192,164,.18);color:#9be0c8}
+html.theme-night .vc-avatar{background:#2e7d5b;color:#fff}
+html.theme-night .vc-avatar.white{background:#4a86ac;color:#fff}
+html.theme-night .vc-avatar.narrator{background:#8a6d3b;color:#fff}
+html.theme-night .vc-avatar.black{background:#3a434c;color:#fff}
+html.theme-night .vc-play-btn{background:#b33629;color:#fff}
+html.theme-night .vc-play-btn:hover{background:#9e2f23}
+html.theme-night .vc-play-btn.paused{background:#2e7d5b;color:#fff}
+html.theme-night .vc-play-btn.paused:hover{background:#35916a}
+html.theme-night .vc-lib-overlay{background:rgba(4,7,9,.66)}
+html.theme-night .vc-scene-btn{background:#141b20;border-color:#2c3a42;color:#c8d4da}
+html.theme-night .vc-scene-btn i{background:#26343c;color:#c8d4da}
+html.theme-night .vc-scene-btn.active{background:#e3b26a;border-color:#e3b26a;color:#201502}
+html.theme-night .vc-scene-btn.active i{background:#201502;color:#f3d9a8}
+html.theme-night .vc-scene-btn.done:not(.active){background:#141b20;border-color:#3f6b5a;color:#9be0c8}
+html.theme-night .vc-scene-btn.done:not(.active) i{background:#3f8a68;color:#fff}
+html.theme-night .vc-line.on{background:rgba(227,178,106,.12);box-shadow:0 0 0 1px rgba(227,178,106,.3)}
+html.theme-night .vc-lib-open{border-color:#7a5c2c;background:#141b20;color:#e3b26a}
+html.theme-night .vc-lib-open em{background:#1a2329;color:#9be0c8}
+
+/* —— 桌面 1361–1450px：11 项导航+4 按钮余量收紧 —— */
+.course-head .ghost-btn{white-space:nowrap}
+@media (min-width:1361px) and (max-width:1450px){
+  html.is-desktop .site-header{gap:14px;padding-left:22px;padding-right:22px}
+  html.is-desktop .site-nav{gap:2px;font-size:13px;margin-left:2px}
+  html.is-desktop .site-nav a{padding:10px 8px}
+}
 
 
