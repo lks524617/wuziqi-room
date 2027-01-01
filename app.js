@@ -15,7 +15,7 @@ window.__QJ_ENGINE_SRCS__ = {
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20261229-1925';
+  const QJ_BUILD = '20270101-1025';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -14420,6 +14420,19 @@ window.__QJ_ENGINE_SRCS__ = {
       });
       o.lossVer = 335;
     }
+    // v340：旧复盘把“棋理：……”外挂在讲解末尾，载入时清掉标签化尾巴，让讲解保持一段自然的话
+    if (o.coachVer !== 340) {
+      if (Array.isArray(o.moveLessons)) o.moveLessons.forEach(function (l) {
+        if (!l || !l.text) return;
+        l.text = String(l.text)
+          .replace(/[。；]?\s*棋理[：:]\s*([^。]*)。?/g, function (all, g) { const s = String(g || '').trim(); return s ? ('；' + s + '。') : '。'; })
+          .replace(/棋理上/g, '实战中')
+          .replace(/。{2,}/g, '。')
+          .replace(/；{2,}/g, '；')
+          .replace(/；。/g, '。');
+      });
+      o.coachVer = 340;
+    }
     return o;
   }
   function learnLoadCoach() {
@@ -14484,6 +14497,266 @@ window.__QJ_ENGINE_SRCS__ = {
   function learnIgnoredRemove(id) {
     const arr = learnIgnoredIds().filter(x => x !== id);
     learnSaveIgnoredIds(arr);
+  }
+  /* ---------------- v340：复盘错题闭环（待审核 → 在练 → 已掌握）+ 本周养护 ---------------- */
+  const LEARN_ERRORS_KEY = 'qj_learn_errors_v1';
+  const LEARN_ERRORS_MAX = 80;
+  const LEARN_CARE_KEY = 'qj_learn_care_v1';
+  let learnErrTab = 'pending';
+  function learnErrorsLoad() {
+    try {
+      const o = JSON.parse(localStorage.getItem(LEARN_ERRORS_KEY) || 'null');
+      if (o && Array.isArray(o.items)) return { v: 1, items: o.items.filter(x => x && x.id && x.ply) };
+    } catch (e) {}
+    return { v: 1, items: [] };
+  }
+  function learnErrorsSave(o) {
+    try { localStorage.setItem(LEARN_ERRORS_KEY, JSON.stringify(o)); return true; }
+    catch (e) {
+      try { o.items = (o.items || []).slice(0, 30); localStorage.setItem(LEARN_ERRORS_KEY, JSON.stringify(o)); return true; } catch (e2) {}
+      return false;
+    }
+  }
+  function learnErrId(repId, ply) { return 'er' + learnHash(String(repId || '') + '|' + String(ply || '')); }
+  function learnErrStateLabel(st) { return ({ pending: '待审核', inbank: '在练', mastered: '已掌握', dropped: '已丢弃' })[st] || '待审核'; }
+  function learnErrFromRep(rep, mk) {
+    const prefix = [];
+    try {
+      const arr = learnParseMovesCode(rep.movesCode || rep.code || '');
+      for (let i = 0; i < arr.length && i < (Number(mk.ply) || 1) - 1; i++) prefix.push([arr[i].x, arr[i].y]);
+    } catch (e) {}
+    const les = (Array.isArray(rep.moveLessons) ? rep.moveLessons : []).find(x => x && x.ply === mk.ply) || null;
+    const em = LEARN_ERR_META[mk.cat] || LEARN_ERR_META.imprecise;
+    return {
+      id: learnErrId(rep.id, mk.ply), repId: rep.id || '', ts: rep.ts || Date.now(),
+      ruleName: rep.ruleName || '对局', black: rep.black || '黑方', white: rep.white || '白方',
+      ply: mk.ply, side: mk.side || 'B', phase: mk.phase || '中盘',
+      played: mk.played || '', best: mk.best || '', x: mk.x, y: mk.y,
+      cat: mk.cat || '', label: em.label, short: em.short, loss: mk.loss,
+      wBefore: mk.wBefore, wAfter: mk.wAfter, note: mk.note || '',
+      altLine: Array.isArray(mk.altLine) ? mk.altLine.slice(0, 8) : [],
+      prefix: prefix, struct: les && les.struct ? les.struct : null,
+      text: les && les.text ? String(les.text) : '',
+      state: 'pending', tries: 0, addedAt: Date.now()
+    };
+  }
+  function learnErrSyncFromRep(rep) {
+    if (!rep || !rep.id || !Array.isArray(rep.mistakes) || !rep.mistakes.length) return;
+    const o = learnErrorsLoad();
+    let changed = false;
+    rep.mistakes.forEach(function (mk) {
+      if (!mk || !mk.ply) return;
+      const id = learnErrId(rep.id, mk.ply);
+      if (o.items.some(x => x.id === id)) return;
+      o.items.unshift(learnErrFromRep(rep, mk));
+      changed = true;
+    });
+    if (!changed) return;
+    while (o.items.length > LEARN_ERRORS_MAX) o.items.pop();
+    learnErrorsSave(o);
+  }
+  function learnErrFind(repId, ply) {
+    const id = learnErrId(repId, ply);
+    return learnErrorsLoad().items.find(x => x.id === id) || null;
+  }
+  function learnErrSetState(id, state, extra) {
+    if (!id) return false;
+    const o = learnErrorsLoad();
+    const it = o.items.find(x => x.id === id);
+    if (!it) return false;
+    it.state = state;
+    if (extra) Object.assign(it, extra);
+    learnErrorsSave(o);
+    return true;
+  }
+  function learnErrRecordQuiz(rep, mk, ok) {
+    if (!rep || !rep.id || !mk || !mk.ply) return null;
+    const o = learnErrorsLoad();
+    const id = learnErrId(rep.id, mk.ply);
+    let it = o.items.find(x => x.id === id);
+    if (!it) { it = learnErrFromRep(rep, mk); o.items.unshift(it); }
+    it.tries = (Number(it.tries) || 0) + 1;
+    if (ok) { it.state = 'mastered'; it.masteredAt = Date.now(); }
+    else if (!it.state || it.state === 'dropped') it.state = 'pending';
+    while (o.items.length > LEARN_ERRORS_MAX) o.items.pop();
+    learnErrorsSave(o);
+    return it;
+  }
+  function learnErrOpenQuiz(id) {
+    const it = learnErrorsLoad().items.find(x => x.id === id);
+    if (!it) { toast('这道复盘错题已经不存在了'); return false; }
+    const movesCode = (it.prefix || []).map(p => G.coord(p[0], p[1])).join('');
+    const mk = {
+      ply: it.ply, side: it.side, played: it.played, x: it.x, y: it.y,
+      best: it.best || '', sameBest: !!(it.best && it.best === it.played),
+      altLine: it.altLine || [], loss: it.loss, wBefore: it.wBefore, wAfter: it.wAfter,
+      cat: it.cat || 'imprecise', note: it.note || '', phase: it.phase || '中盘'
+    };
+    const les = {
+      ply: it.ply, side: it.side, point: it.played, tone: 'error',
+      label: it.label || '', grade: it.label || '', text: it.text || '',
+      struct: it.struct || null, marks: (it.struct && it.struct.marks) || null
+    };
+    const rep = {
+      v: 1, id: it.repId || ('err_' + it.id), ruleKey: '', ruleName: it.ruleName || '对局',
+      black: it.black || '黑方', white: it.white || '白方', result: '',
+      plies: movesCode ? learnParseMovesCode(movesCode).length : Math.max(0, (Number(it.ply) || 1) - 1),
+      nValid: 0, B: null, W: null, totalErrors: 1, counts: {},
+      mistakes: [mk], moveLessons: [les], recTopics: [], recWhy: {},
+      summary: '', praise: [], movesCode: movesCode, coachVer: 340
+    };
+    if (!rep.plies) rep.plies = Math.max(0, (Number(it.ply) || 1) - 1);
+    return learnCoachOpen(0, null, { rep: rep, quiz: true, itemId: it.id });
+  }
+  function learnCareSnapLoad() {
+    try { const o = JSON.parse(localStorage.getItem(LEARN_CARE_KEY) || 'null'); if (o && o.ts) return o; } catch (e) {}
+    return null;
+  }
+  function learnCareSnapSave(o) { try { localStorage.setItem(LEARN_CARE_KEY, JSON.stringify(o)); } catch (e) {} }
+  function learnCareStats() {
+    const since = Date.now() - 7 * 86400000;
+    let reps = [];
+    try { reps = learnLoadSaved().list.slice(); } catch (e) { reps = []; }
+    try {
+      const cur = learnLoadCoach();
+      if (cur && cur.v && cur.id && !reps.some(x => x.id === cur.id)) reps.unshift(cur);
+    } catch (e) {}
+    const recent = reps.filter(r => r && r.id && (Number(r.ts) || 0) >= since);
+    const counts = {}; let total = 0;
+    recent.forEach(r => {
+      const c = r.counts || {};
+      LEARN_ERR_ORDER.forEach(k => { const n = Number(c[k]) || 0; if (n > 0) { counts[k] = (counts[k] || 0) + n; total += n; } });
+    });
+    const top = Object.keys(counts).sort((a, b) => counts[b] - counts[a]).slice(0, 3);
+    const errs = learnErrorsLoad().items;
+    return { reps: recent.length, total: total, top: top, counts: counts,
+      pending: errs.filter(x => x.state === 'pending').length,
+      inbank: errs.filter(x => x.state === 'inbank').length,
+      mastered: errs.filter(x => x.state === 'mastered').length };
+  }
+  function learnCareSnapDrill(cat, topic) {
+    const p = (typeof pzLoadProgress === 'function') ? pzLoadProgress() : {};
+    const errs = learnErrorsLoad().items;
+    learnCareSnapSave({
+      cat: cat || '', topic: topic || '', ts: Date.now(),
+      total: Number(p.total) || 0,
+      wrong: (typeof pzBookCount === 'function') ? pzBookCount('wrong') : 0,
+      mastered: errs.filter(x => x.state === 'mastered').length,
+      inbank: errs.filter(x => x.state === 'inbank').length
+    });
+  }
+  function learnCoachStruct(mk, les) {
+    const em = LEARN_ERR_META[(mk && mk.cat) || ''] || LEARN_ERR_META.imprecise;
+    const st = les && les.struct;
+    if (st && (st.why || st.better)) return st;
+    const wr = (mk && typeof mk.wBefore === 'number' && typeof mk.wAfter === 'number' && isFinite(mk.wBefore) && isFinite(mk.wAfter))
+      ? ('最佳 ' + learnPct(mk.wBefore) + '% → 实战 ' + learnPct(mk.wAfter) + '%') : '';
+    const rawText = les && les.text ? String(les.text) : '';
+    const cleanText = rawText
+      .replace(/[。；]?\s*棋理[：:]\s*([^。]*)。?/g, function (all, g) { const s = String(g || '').trim(); return s ? ('；' + s + '。') : '。'; })
+      .replace(/棋理上/g, '实战中').replace(/。{2,}/g, '。').replace(/；{2,}/g, '；').replace(/；。/g, '。');
+    const first = (cleanText || em.label).replace(/^.*?[：:]/, '').replace(/。$/, '');
+    const pv = learnCoachAltLine(mk);
+    const plan = pv.length > 1 ? ('推荐后续 ' + pv.slice(0, 5).join(' → ') + '，按这个次序把先手延续下去。')
+      : (mk && mk.best ? ('先按推荐点 ' + mk.best + ' 落子，再根据对手应手决定下一步扩展方向。') : '保持现在的方向，落子前先把对手的冲四和活三算清。');
+    return {
+      why: first + '。' + (wr ? '这一手让行棋方胜率从 ' + learnPct(mk.wBefore) + '% 掉到 ' + learnPct(mk.wAfter) + '%。' : ''),
+      punish: (mk && mk.cat === 'miss_defense') ? '对手下一手会直接成五，或者继续用连续冲四、活三把先手握在手里。' : (wr ? '对手拿到先手后，胜率变成 ' + learnPct(mk.wAfter) + '%，你原本的形状被压住。' : '对手拿到先手，后续可以继续冲四或做杀。'),
+      better: (mk && mk.best && mk.best !== mk.played) ? ('引擎推荐 ' + mk.best + '，这一手更接近攻防交汇的要点，既补自己的断点又限制对手最强的一路。') : ('实战这一手已是引擎首选，注意把后续先手接上。'),
+      plan: plan,
+      marks: (les && les.marks) || { played: mk && mk.played, best: mk && mk.best, threat: [], myWin: [] }
+    };
+  }
+  function learnRenderReviewErrors() {
+    const all = learnErrorsLoad().items;
+    const counts = { pending: 0, inbank: 0, mastered: 0 };
+    all.forEach(x => { if (counts[x.state] !== undefined) counts[x.state]++; });
+    let tab = learnErrTab;
+    if (!counts[tab] && tab === 'pending' && (counts.inbank || counts.mastered)) tab = counts.inbank ? 'inbank' : 'mastered';
+    if (!counts[tab] && tab !== 'pending') tab = counts.pending ? 'pending' : (counts.inbank ? 'inbank' : 'mastered');
+    const tabs = [['pending', '待审核'], ['inbank', '在练'], ['mastered', '已掌握']].map(x =>
+      '<button type="button" class="learn-err-tab' + (tab === x[0] ? ' on' : '') + '" data-learn-act="err-tab" data-tab="' + x[0] + '">' + x[1] + ' <b>' + counts[x[0]] + '</b></button>').join('');
+    const list = all.filter(x => x.state === tab).sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0)).slice(0, 6);
+    const rows = list.map(it => {
+      const em = LEARN_ERR_META[it.cat] || LEARN_ERR_META.imprecise;
+      const sideTxt = it.side === 'B' ? '执黑' : '执白';
+      const moves = (it.played || '？') + (it.best && it.best !== it.played ? ' → ' + it.best : '');
+      let acts = '';
+      if (it.state === 'pending') {
+        acts = '<button type="button" class="learn-err-act pri" data-learn-act="err-state" data-id="' + esc(it.id) + '" data-state="inbank">收入题库</button>' +
+          '<button type="button" class="learn-err-act" data-learn-act="err-quiz" data-id="' + esc(it.id) + '">这步出题</button>' +
+          '<button type="button" class="learn-err-act ghost" data-learn-act="err-state" data-id="' + esc(it.id) + '" data-state="dropped">丢弃</button>';
+      } else if (it.state === 'inbank') {
+        acts = '<button type="button" class="learn-err-act pri" data-learn-act="err-quiz" data-id="' + esc(it.id) + '">换你来走</button>' +
+          '<button type="button" class="learn-err-act" data-learn-act="err-state" data-id="' + esc(it.id) + '" data-state="mastered">标记已掌握</button>';
+      } else if (it.state === 'mastered') {
+        acts = '<button type="button" class="learn-err-act pri" data-learn-act="err-quiz" data-id="' + esc(it.id) + '">再来一次</button>' +
+          '<button type="button" class="learn-err-act ghost" data-learn-act="err-state" data-id="' + esc(it.id) + '" data-state="inbank">回到在练</button>';
+      }
+      const note = it.tries ? ' · 已作答 ' + it.tries + ' 次' : '';
+      return '<div class="learn-err-row" style="--mc:' + em.color + '">' +
+        '<div class="ler-main"><span class="ler-tag">' + em.label + '</span>' +
+        '<b>第 ' + it.ply + ' 手 · ' + sideTxt + ' · ' + esc(it.phase || '中盘') + '</b>' +
+        '<em>' + moves + ' · 损失 ' + learnPct(it.loss || 0) + '%' + note + '</em>' +
+        '<span class="ler-src">' + esc(it.ruleName || '对局') + ' · ' + esc(it.black || '黑方') + ' vs ' + esc(it.white || '白方') + '</span></div>' +
+        '<div class="ler-acts">' + acts + '</div></div>';
+    }).join('');
+    const empty = tab === 'pending' ? '待审核区是空的：每次在棋局洞察复盘后，AI 教练会把这局的问题手放到这里等你挑。'
+      : (tab === 'inbank' ? '在练区是空的：从「待审核」收入题库，再用「换你来走」重做这步，答对后自动进入已掌握。'
+        : '还没有已掌握的复盘错题：在练时点「换你来走」，选对引擎推荐点就会自动记入已掌握。');
+    const totalTab = all.filter(x => x.state === tab).length;
+    return '<div class="learn-err-block">' +
+      '<div class="learn-err-head"><b>复盘错题本</b><span>待审核 → 在练 → 已掌握；每道题都能「换你来走」重做这一步。</span></div>' +
+      '<div class="learn-err-tabs">' + tabs + '</div>' +
+      (rows ? '<div class="learn-err-list">' + rows + '</div>' : '<p class="learn-saved-empty">' + empty + '</p>') +
+      (totalTab > 6 ? '<p class="learn-book-more">这一栏还有 ' + (totalTab - 6) + ' 道，按最近复盘时间排在前 6 道。</p>' : '') +
+      '</div>';
+  }
+  function learnRenderCare() {
+    const cs = learnCareStats();
+    const snap = learnCareSnapLoad();
+    const p = (typeof pzLoadProgress === 'function') ? pzLoadProgress() : {};
+    const wrongNow = (typeof pzBookCount === 'function') ? pzBookCount('wrong') : 0;
+    const errs = learnErrorsLoad().items;
+    const masteredNow = errs.filter(x => x.state === 'mastered').length;
+    let after = '';
+    if (snap) {
+      const cat = LEARN_ERR_META[snap.cat] || null;
+      const solvedDelta = (Number(p.total) || 0) - (Number(snap.total) || 0);
+      const wrongDelta = wrongNow - (Number(snap.wrong) || 0);
+      const masteredDelta = masteredNow - (Number(snap.mastered) || 0);
+      const changed = solvedDelta !== 0 || wrongDelta !== 0 || masteredDelta !== 0;
+      const parts = [];
+      if (solvedDelta > 0) parts.push('专项解题 +' + solvedDelta + ' 题');
+      if (wrongDelta < 0) parts.push('刷题错题 ' + snap.wrong + ' → ' + wrongNow + ' 道');
+      if (masteredDelta > 0) parts.push('复盘错题已掌握 +' + masteredDelta + ' 道');
+      after = '<div class="learn-care-after"><b>练后对比</b>' +
+        '<span>上次从养护去练' + (cat ? '「' + cat.label + '」' : '专项') + '：' +
+        (changed ? esc(parts.join('；')) + '。' : '刚记下训练入口，练完专项题或做对一道复盘错题后，这里会自动显示前后变化。') +
+        '</span></div>';
+    }
+    let body;
+    if (!cs.recent && !cs.total) {
+      body = '<div class="learn-care-empty"><span>本周还没有复盘记录。</span><button type="button" class="ghost-btn" data-learn-act="go-insight">去棋局洞察复盘一局</button></div>';
+    } else {
+      const rows = cs.top.map(cat => {
+        const em = LEARN_ERR_META[cat] || LEARN_ERR_META.imprecise;
+        const tp = (LEARN_ERR_TOPICS[cat] || ['san'])[0];
+        const topic = learnTopicByKey(tp);
+        const pct = Math.max(8, Math.round((cs.counts[cat] / Math.max(1, cs.total)) * 100));
+        return '<div class="learn-care-row" style="--mc:' + em.color + '">' +
+          '<div class="lcr-top"><b>' + em.label + '</b><span>' + cs.counts[cat] + ' 次</span></div>' +
+          '<div class="lcr-bar"><i style="width:' + pct + '%"></i></div>' +
+          '<p>' + esc(em.tip) + '</p>' +
+          '<button type="button" class="lcr-go" data-learn-act="care-drill" data-cat="' + cat + '" data-topic="' + (topic ? topic.key : 'san') + '">去练同型题' + (topic ? ' · ' + esc(topic.name) : '') + ' →</button>' +
+        '</div>';
+      }).join('');
+      body = '<div class="learn-care-grid">' + rows + '</div>' +
+        '<div class="learn-care-foot"><span>近 7 天复盘 <b>' + cs.reps + '</b> 局 · 问题手 <b>' + cs.total + '</b> 处 · 错题本待审核 <b>' + cs.pending + '</b> / 在练 <b>' + cs.inbank + '</b> / 已掌握 <b>' + cs.mastered + '</b></span></div>';
+    }
+    return '<section class="learn-care" id="learn-care">' +
+      '<div class="learn-care-head"><div><b>本周养护</b><span>把近 7 天复盘丢掉的胜率汇总成 Top3 原因，练完再看前后变化。</span></div></div>' +
+      body + after + '</section>';
   }
   function learnViewMode() {
     try { const v = localStorage.getItem(LEARN_VIEW_KEY); if (v === 'B' || v === 'W') return v; } catch (e) {}
@@ -14645,6 +14918,8 @@ window.__QJ_ENGINE_SRCS__ = {
       const side = m.side === 'W' ? 'W' : 'B';
       const color = side === 'B' ? B : W;
       const opp = side === 'B' ? W : B;
+      const sideTxt = side === 'B' ? '黑方' : '白方';
+      const oppTxt = side === 'B' ? '白方' : '黑方';
       const gradeMeta = INSIGHT_GRADES[m.key] || INSIGHT_GRADES.good;
       const cat = learnErrCategory(m);
       if (!Number.isFinite(m.x) || !Number.isFinite(m.y)) continue;
@@ -14656,7 +14931,6 @@ window.__QJ_ENGINE_SRCS__ = {
       const wrTxt = (bp !== null && ap !== null) ? ('最佳 ' + bp + '% → 实战 ' + ap + '%') : '';
       const lossV = (m.L !== undefined && m.L !== null && isFinite(m.L)) ? m.L : ((m.Le !== undefined && m.Le !== null) ? m.Le : 0);
       const lossPct = learnPct(lossV);
-      // 落子前：双方即时成五点
       let myWinIdx = [], oppWinIdx = [];
       try {
         if (I) {
@@ -14667,7 +14941,6 @@ window.__QJ_ENGINE_SRCS__ = {
       const myWinTxt = myWinIdx.slice(0, 3).map(learnIdxCoord).join('、');
       const oppWinTxt = oppWinIdx.slice(0, 3).map(learnIdxCoord).join('、');
       const blockedNow = oppWinIdx.indexOf(m.y * N + m.x) >= 0;
-      // 引擎推荐点及其作用（基于同一落子前盘面）
       const alt = learnBestAlt(ply, m);
       const bestPt = alt.sameBest ? { x: m.x, y: m.y } : (alt.best ? learnCoordParse(alt.best) : null);
       const bestCoord = (bestPt && !(bestPt.x === m.x && bestPt.y === m.y)) ? (alt.best || G.coord(bestPt.x, bestPt.y)) : '';
@@ -14685,64 +14958,130 @@ window.__QJ_ENGINE_SRCS__ = {
         })[bestKind] || '占据要点';
         if (bestBlocks) bd = '先占住对手的成五杀点，解除眼前的必杀';
       }
-      // 落子后：对手还剩哪些立即成五点
       board[m.y * N + m.x] = color;
       let oppWinAfter = [];
       try { if (I) oppWinAfter = I.allWinningPoints(board, opp, ruleKey) || []; } catch (e) { oppWinAfter = []; }
       const oppWinAfterTxt = oppWinAfter.slice(0, 3).map(learnIdxCoord).join('、');
       const playedDesc = learnKindDesc(playedKind);
-
-      let tag = '', text = '', tone = 'good';
-      let gradeLabel = gradeMeta.label;
+      const pvLine = Array.isArray(alt.altLine) ? alt.altLine.slice(0, 5) : [];
+      const pvTxt = pvLine.length > 1 ? pvLine.join(' → ') : '';
+      const planDefault = pvTxt ? ('推荐后续 ' + pvTxt + '，按这个次序把先手延续下去。') : (bestCoord ? ('先按推荐点 ' + bestCoord + ' 落子，再根据对手应手决定下一步扩展方向。') : '保持现在的方向，落子前先把对手的冲四和活三算清。');
+      const marks = {
+        played: played, best: bestCoord,
+        threat: oppWinAfter.slice(0, 2).map(learnIdxCoord),
+        myWin: myWinIdx.slice(0, 2).map(learnIdxCoord)
+      };
+      let tag = '', text = '', tone = 'good', gradeLabel = gradeMeta.label;
+      let why = '', punish = '', better = '', plan = planDefault;
       if (m.forbidden) {
         tag = '禁手'; tone = 'error'; gradeLabel = '违规';
-        text = '黑方在禁手规则下落在 ' + played + ' 形成' + m.forbidden + '，规则直接判负。棋理上黑方落子前必须避开三三、四四与长连禁手点，复杂对攻中更要先核对落点合法性，不能只顾进攻忽略禁手。';
+        why = '黑方落在 ' + played + ' 形成' + m.forbidden + '，棋形还没打出来就撞上了禁手规则；落子前没有先核对三三、四四与长连。';
+        punish = '规则直接判负，对手不需要再应手。';
+        better = bestCoord ? (bestCoord + '：' + bd + '。') : '避开禁手点，改走合法且能连接自己子力的方向。';
+        plan = '对攻越激烈越要先看落点合法性，再算后续杀法。';
+        text = '第 ' + ply + ' 手 ' + sideTxt + '落在 ' + played + ' 形成' + m.forbidden + '，规则直接判负。落子前先核对三三、四四与长连，棋形再漂亮，踩到禁手也没有下一手。';
       } else if (m.terminal) {
         tag = '终局'; tone = 'special'; gradeLabel = '终局';
-        text = '第 ' + ply + ' 手' + (m.terminalWinner ? '（' + m.terminalWinner + '）' : '') + '：' + played + ' ' + playedDesc + '。对局到此结束，终局手只记结果，不参与失误评估。';
+        why = '第 ' + ply + ' 手' + (m.terminalWinner ? '（' + m.terminalWinner + '）' : '') + '落在 ' + played + '，' + playedDesc + '，对局到这里结束。';
+        punish = '终局手只记结果，不再进入失误评估。';
+        better = '复盘时重点看这手之前的攻防选择，而不是终局手本身。';
+        plan = '把复盘往前提两手，看看对手的杀势是从哪一步开始收不住的。';
+        text = '第 ' + ply + ' 手' + (m.terminalWinner ? '（' + m.terminalWinner + '）' : '') + '：' + played + ' ' + playedDesc + '。对局到此结束，终局手只记结果，不参与失误评估，复盘要往前看杀势是怎么一步步做成的。';
       } else if (m.postTerminal) {
         tag = '不计'; tone = 'special'; gradeLabel = '不计分';
-        text = '规则终局后的记录手，仅用于还原棋谱，不计入评估。';
+        why = '第 ' + ply + ' 手落在 ' + played + '，这是规则终局后的记录手，只用于还原棋谱。';
+        punish = '不计入胜负与失误评估。';
+        better = '复盘时看终局前最后一手即可。';
+        plan = '直接回到终局手，检查双方的成五点与最后防守。';
+        text = '第 ' + ply + ' 手 ' + played + ' 是规则终局后的记录手，仅用于还原棋谱，不计入评估；复盘时直接回到终局前一手看胜负手。';
       } else if (m.evalMissing && ply === 1) {
         tag = '开局'; tone = 'special'; gradeLabel = '不计分';
         const atCenter = (m.x === 7 && m.y === 7);
-        text = '第 1 手 ' + played + '：开局第一手' + (atCenter ? '占天元（棋盘正中心）' : '优先选中心附近、辐射面大的要点（正中心天元连接效率最高）') + '，四个方向辐射距离最均衡、连接效率最高，是五子棋最基本的布局棋理。';
+        why = '开局第一手落在 ' + played + '，' + (atCenter ? '占住天元（棋盘正中心）' : '选在中心附近') + '，四个方向辐射距离最均衡。';
+        punish = '黑方占中后先手节奏更顺，白方要主动找交换或防守点。';
+        better = '第一手优先天元或紧贴中心的要点。';
+        plan = '后续定式围绕中心向外发展，保持出头方向不被封死。';
+        text = '第 1 手 ' + played + '：开局第一手' + (atCenter ? '占天元（棋盘正中心）' : '优先选中心附近、辐射面大的要点（正中心天元连接效率最高）') + '，四个方向辐射距离最均衡、连接效率最高，后面的子力都能顺着这个中心向外发展。';
       } else if (m.inBook) {
         tag = '定式'; tone = 'special'; gradeLabel = '不计分';
-        text = '连珠前 5 手属于开局定式（不计入失误评估）：本手 ' + played + ' 按定式行棋即可，重点是记住定式结束后的先后手与进攻方向。';
+        why = '前 5 手属于开局定式，本手 ' + played + ' 按定式行棋即可。';
+        punish = '定式阶段不计失误，重点是记住定式结束后的先后手。';
+        better = '按定式走，记住后续的进攻方向与交换点。';
+        plan = '定式结束后先看谁先拿到活三、谁先被迫防守。';
+        text = '第 ' + ply + ' 手 ' + played + ' 属于连珠前 5 手开局定式，不计入失误评估；按定式行棋即可，真正要记住的是定式结束后的先后手与进攻方向。';
       } else if (m.evalMissing) {
         tag = '无评估'; tone = 'special'; gradeLabel = '不计分';
-        text = '本手缺少有效引擎评估（超出分析范围或为特殊手），只记录棋谱，不评价好坏。';
+        why = '本手 ' + played + ' 缺少有效引擎评估，只记录棋谱。';
+        punish = '不评价好坏。';
+        better = '复盘时以引擎覆盖到的相邻手为参考。';
+        plan = '继续看下一手，必要时用更深档位重新分析。';
+        text = '第 ' + ply + ' 手 ' + played + ' 缺少有效引擎评估（超出分析范围或为特殊手），只记录棋谱，不评价好坏；复盘时可参考前后相邻手的变化。';
       } else if (m.forced) {
         tag = '必防'; tone = 'good'; gradeLabel = '不计分';
-        text = (oppWinTxt ? '落子前对手已在 ' + oppWinTxt + ' 形成成五杀点，' : '落子前对手已有立即成五威胁，') + '本手只能下在 ' + played + ' 先堵杀点——「先防必杀、再谈进攻」是基本棋理。这是唯一应手、不计分，但一旦漏看就会立刻输棋。';
+        why = (oppWinTxt ? '落子前对手已在 ' + oppWinTxt + ' 形成成五杀点，' : '落子前对手已有立即成五威胁，') + '只能下在 ' + played + ' 先堵住唯一杀点；先防必杀才有资格谈形状。';
+        punish = '如果不堵这个点，对手下一手就直接成五。';
+        better = '本手 ' + played + ' 就是唯一应手。';
+        plan = '堵完后下一手再看能不能用冲四或活三反先。';
+        text = (oppWinTxt ? '落子前对手已在 ' + oppWinTxt + ' 形成成五杀点，' : '落子前对手已有立即成五威胁，') + sideTxt + '只能下在 ' + played + ' 先堵杀点；先防必杀、再谈进攻，这是唯一应手、不计分，但一旦漏看就会立刻输棋。';
       } else if (m.trivialWin) {
         tag = '成五'; tone = 'good'; gradeLabel = '不计分';
-        text = '己方已有成五杀点' + (myWinTxt ? '（' + myWinTxt + '）' : '') + '，本手 ' + played + ' 直接成五收官；有杀先兑现，避免夜长梦多。';
+        why = '己方已有成五杀点' + (myWinTxt ? '（' + myWinTxt + '）' : '') + '，本手 ' + played + ' 直接成五收官。';
+        punish = '对手已经没有应手。';
+        better = '有杀先兑现，避免夜长梦多。';
+        plan = '复盘时往前看这个成五点是怎么一步步做出来的。';
+        text = '己方已有成五杀点' + (myWinTxt ? '（' + myWinTxt + '）' : '') + '，本手 ' + played + ' 直接成五收官；有杀先兑现，复盘时重点往前看杀势是怎么做成的。';
       } else if (m.shortMate) {
         tag = '短杀'; tone = 'good'; gradeLabel = '不计分';
-        text = '已进入 ≤5 手的短杀收尾阶段，本手 ' + played + ' ' + playedDesc + '；这类执行手不衡量判断力，正常收束即可。';
+        why = '已进入 ≤5 手的短杀收尾阶段，本手 ' + played + ' ' + playedDesc + '。';
+        punish = '对手只能按唯一应手挣扎。';
+        better = '正常收束即可。';
+        plan = '把前面的做杀手当成重点来复盘。';
+        text = '已进入 ≤5 手的短杀收尾阶段，本手 ' + played + ' ' + playedDesc + '；这类执行手不衡量判断力，正常收束即可，复盘重点放在前面怎么做成杀势。';
       } else if (m.lateDraw || m.deadWater) {
         tag = '不计'; tone = 'special'; gradeLabel = '不计分';
-        text = m.lateDraw ? ('60 手后局面长期均势，本手 ' + played + ' ' + playedDesc + '，未改变胜负天平，按均势和棋口径不计分。') : ('局末双方都没有实质得分点（死水段），本手 ' + played + ' ' + playedDesc + '，双方谁下差别不大，不计分。');
+        why = m.lateDraw ? '60 手后局面长期均势，本手 ' + played + ' ' + playedDesc + '，未改变胜负天平。' : '局末双方都没有实质得分点（死水段），本手 ' + played + ' ' + playedDesc + '。';
+        punish = '双方谁下差别不大。';
+        better = '按均势和棋口径继续收束。';
+        plan = '复盘时回看中盘哪里错过了胜机。';
+        text = m.lateDraw ? ('第 ' + ply + ' 手 ' + played + ' ' + playedDesc + '，60 手后局面长期均势，按均势和棋口径不计分。') : ('第 ' + ply + ' 手 ' + played + ' ' + playedDesc + '，局末双方都没有实质得分点（死水段），谁下差别不大，不计分。');
       } else if (m.key === 'excellent' && m.unique) {
         tag = '唯一解'; tone = 'good';
-        text = '唯一解：本手 ' + played + ' ' + playedDesc + '，是此局面唯一能保持优势的选点' + (wrTxt ? '（' + wrTxt + '）' : '') + '。棋理：遇到有唯一要点的局面必须算清再落子，走偏就会把先手拱手让人。';
+        why = '本手 ' + played + ' ' + playedDesc + '，是此局面唯一能保持优势的选点' + (wrTxt ? '（' + wrTxt + '）' : '') + '；这种要点通常卡在双方攻防交汇处，一手既补自己的断点又压住对手的杀点。';
+        punish = '走偏任何别的点，' + oppTxt + '都能立刻抢回先手，优势会被抹平。';
+        better = '保持这手 ' + played + '，' + playedDesc + '。';
+        text = '唯一解：第 ' + ply + ' 手 ' + sideTxt + '落在 ' + played + '，' + playedDesc + '，是此局面唯一能保持优势的选点' + (wrTxt ? '（' + wrTxt + '）' : '') + '。这种要点常落在双方攻防交汇处，一手既补自己的断点又压住对手的杀点；算清再落子，走偏就会把先手让出去。';
       } else if (cat === 'miss_defense') {
         tag = '漏防'; tone = 'error';
-        text = '漏防对方杀点：' + (oppWinTxt ? '落子前对手已在 ' + oppWinTxt + ' 形成成五杀点，' : '落子前对手已制造必杀威胁，') + '按「先看对手杀点、再想自己进攻」的棋理必须先堵住唯一成五点。实战 ' + played + ' ' + playedDesc + '，没有防住杀点' + (oppWinAfterTxt ? '，对手下一手可在 ' + oppWinAfterTxt + ' 成五' : '') + (wrTxt ? '（' + wrTxt + '）' : '') + '。' + (bestCoord ? '正手 ' + bestCoord + '：' + bd + '。' : '');
+        why = '落子前' + oppTxt + '已经在 ' + (oppWinTxt || '关键点') + ' 摆出成五点；这一手 ' + played + ' 跑去做自己的形状，' + playedDesc + '，既没堵住杀点，也没形成能反先的连续威胁。';
+        punish = oppWinAfterTxt ? ('实战后' + oppTxt + '下一手可以直接在 ' + oppWinAfterTxt + ' 成五' + (wrTxt ? '，胜率从 ' + bp + '% 掉到 ' + ap + '%' : '') + '。') : ('对手保留先手，下一手可以继续冲四或做杀' + (wrTxt ? '，胜率从 ' + bp + '% 掉到 ' + ap + '%' : '') + '。');
+        better = bestCoord ? (bestCoord + '：' + bd + '。') : '先补在对手的成五杀点上，再谈自己的进攻。';
+        plan = bestCoord ? ('先堵住 ' + bestCoord + '，等对手应手后再把自己的活二、活三接起来。') : planDefault;
+        text = '第 ' + ply + ' 手 ' + sideTxt + '落在 ' + played + '，' + playedDesc + '。落子前' + oppTxt + '已经在 ' + (oppWinTxt || '关键点') + ' 摆出了成五点，自己的进攻再漂亮，只要对手先成五就都是死形；先看对手杀点、再想自己进攻，这一手必须先堵在 ' + (bestCoord || oppWinTxt || '杀点') + '。' + (bestCoord ? bestCoord + ' ' + bd + '。' : '') + (wrTxt ? '实战让行棋方胜率从 ' + bp + '% 掉到 ' + ap + '%。' : '');
       } else if (cat === 'missed_win') {
         tag = '错杀'; tone = 'error';
-        text = '放走己方必胜：落子前' + (myWinTxt ? '己方已有成五点 ' + myWinTxt : '己方胜率已达 ' + (bp === null ? '高位' : bp + '%')) + '，按「有杀先成杀」的棋理应继续兑现连续威胁。实战 ' + played + ' ' + playedDesc + '，让出先手' + (wrTxt ? '（' + wrTxt + '）' : '') + '。' + (bestCoord ? '正手 ' + bestCoord + '：' + bd + '。' : '');
+        why = '落子前己方' + (myWinTxt ? '已经有成五点 ' + myWinTxt : '胜率已达 ' + (bp === null ? '高位' : bp + '%')) + '，连续威胁已经做出来；这一手 ' + played + ' 却' + playedDesc + '，没有继续把杀棋兑现。';
+        punish = '先手被让回给' + oppTxt + '，' + (wrTxt ? '胜率从 ' + bp + '% 掉到 ' + ap + '%' : '原本的胜势被打断') + '；对手缓过气就能反过来占要点。';
+        better = bestCoord ? (bestCoord + '：' + bd + '，继续把连续威胁走到底。') : '继续走成五或连续冲四，不要中途收手。';
+        text = '第 ' + ply + ' 手 ' + sideTxt + '落在 ' + played + '，' + playedDesc + '。落子前自己已经有成五点' + (myWinTxt ? ' ' + myWinTxt : '') + '，活三、冲四做出来就是为了趁对手没喘息时收成五；见好就收等于把先手还回去，' + (wrTxt ? '胜率从 ' + bp + '% 掉到 ' + ap + '%。' : '') + (bestCoord ? '正手 ' + bestCoord + '：' + bd + '。' : '有杀先成杀，先把必杀兑现再谈别的。');
       } else if (cat === 'gave_win') {
         tag = '送胜'; tone = 'error';
-        text = '亲手交出必胜：本手前己方胜率约 ' + (bp === null ? '—' : bp + '%') + '，但实战 ' + played + ' ' + playedDesc + '，既没补掉自身弱点，也没回应对手的反击点，胜率掉到 ' + (ap === null ? '—' : ap + '%') + '。棋理上优势越大越要先补强、封住对方反扑，再图扩张。' + (bestCoord ? '正手 ' + bestCoord + '：' + bd + '。' : '');
+        why = '本手前己方胜率约 ' + (bp === null ? '—' : bp + '%') + '，但实战 ' + played + ' ' + playedDesc + '，既没补掉自身断点，也没回应对手的反击点；优势时自己的厚势一旦露断，对手一反扑就会把活形打成死形。';
+        punish = '胜率跌到 ' + (ap === null ? '—' : ap + '%') + (oppWinAfterTxt ? '，对手下一手还能在 ' + oppWinAfterTxt + ' 成五' : '，先手被对手抢走') + '。';
+        better = bestCoord ? (bestCoord + '：' + bd + '，先把反击点补牢。') : '先补强自己的断点，再扩大优势。';
+        plan = '优势越大越要先补防，把对手的冲四和唯一反击点封住，再回头扩张。';
+        text = '第 ' + ply + ' 手 ' + sideTxt + '落在 ' + played + '，' + playedDesc + '。本手前胜率约 ' + (bp === null ? '—' : bp + '%') + '，但优势时自己的厚势一旦出现断点，对手反扑就会把活形打成死形；这一手既没补强也没封住对手反击，胜率跌到 ' + (ap === null ? '—' : ap + '%') + '。' + (bestCoord ? '正手 ' + bestCoord + '：' + bd + '。' : '');
       } else if (cat === 'blunder') {
         tag = '败着'; tone = 'error';
-        text = '败着（损失 ' + lossPct + '%' + (wrTxt ? '，' + wrTxt : '') + '）：实战 ' + played + ' ' + playedDesc + (oppWinAfterTxt ? '，还留下对手在 ' + oppWinAfterTxt + ' 的成五杀点' : '，没能解决对手最强的反击') + '。对攻/关键局面要先把对方的活三、冲四与做杀点算清，再用一手兼顾攻防的要点回应。' + (bestCoord ? '引擎推荐 ' + bestCoord + '：' + bd + '。' : '');
+        why = '实战 ' + played + ' ' + playedDesc + '，' + (oppWinAfterTxt ? '还留下' + oppTxt + '在 ' + oppWinAfterTxt + ' 的成五杀点' : '没能解决对手最强的反击') + '；对攻中谁先丢掉先手，谁就会被对手的连续威胁锁住。';
+        punish = (oppWinAfterTxt ? oppTxt + '下一手可在 ' + oppWinAfterTxt + ' 成五' : oppTxt + '拿到先手继续冲四、做杀') + (wrTxt ? '，行棋方胜率从 ' + bp + '% 掉到 ' + ap + '%' : '') + '。';
+        better = bestCoord ? (bestCoord + '：' + bd + '。') : '先找一手既堵对手最强一路、又能反先的要点。';
+        text = '第 ' + ply + ' 手 ' + sideTxt + '落在 ' + played + '，' + playedDesc + '，损失 ' + lossPct + '%' + (wrTxt ? '（' + wrTxt + '）' : '') + '。对攻里先把对手的活三、冲四与做杀点算清，谁先丢先手谁就被锁住；' + (oppWinAfterTxt ? oppTxt + '下一手能在 ' + oppWinAfterTxt + ' 成五。' : '这一手没能解决对手最强的反击。') + (bestCoord ? '更好的下法是 ' + bestCoord + '：' + bd + '。' : '');
       } else if (cat === 'mistake') {
         tag = '失误'; tone = 'error';
-        text = '失误（损失 ' + lossPct + '%' + (wrTxt ? '，' + wrTxt : '') + '）：实战 ' + played + ' ' + playedDesc + '，' + (blockedNow ? '虽然防住了眼前威胁，' : '') + '但没有走到双方必争的要点，主动权受损。棋理：每手先找「既扩张自己最强棋形、又限制对方最强点」的交叉点。' + (bestCoord ? '更好的是 ' + bestCoord + '：' + bd + '。' : '');
+        why = '实战 ' + played + ' ' + playedDesc + '，' + (blockedNow ? '虽然挡住了眼前威胁，' : '') + '但没有走到双方必争的交叉点；好点往往是一子双关，既扩张自己最有发展的活形，又限制对手最强的一路，这手只做到一半。';
+        punish = '主动权受损' + (wrTxt ? '，行棋方胜率从 ' + bp + '% 掉到 ' + ap + '%' : '') + '，' + oppTxt + '可以先占要点。';
+        better = bestCoord ? (bestCoord + '：' + bd + '。') : '找连接多、限制对方多的交叉点。';
+        text = '第 ' + ply + ' 手 ' + sideTxt + '落在 ' + played + '，' + playedDesc + '，损失 ' + lossPct + '%' + (wrTxt ? '（' + wrTxt + '）' : '') + '。' + (blockedNow ? '虽然防住了眼前威胁，' : '') + '但没有走到双方必争的交叉点；好点常常是一子双关，既把自己的活二、活三连成可发展的形状，又压住对手最强的一路。' + (bestCoord ? '更好的下法是 ' + bestCoord + '：' + bd + '。' : '');
       } else if (cat === 'imprecise') {
         tag = '不精确'; tone = 'error';
         const slowWhy = blockedNow
@@ -14751,20 +15090,31 @@ window.__QJ_ENGINE_SRCS__ = {
             : (playedKind === 'openThree' ? '虽然做成活三，但被对手更有效的反击化解，先手价值没有兑现'
               : (playedKind === 'openTwo' ? '只做成活二、节奏偏慢，让对手抢先占据要点'
                 : '没有形成有效威胁，也没有限制对手的发展')));
-        text = '不精确（损失 ' + lossPct + '%' + (wrTxt ? '，' + wrTxt : '') + '）：实战 ' + played + ' ' + playedDesc + '，' + slowWhy + '。棋理：落子追求「一子多用」，优先占连接多、限制对方多的要点，避免单线慢棋。' + (bestCoord ? '推荐 ' + bestCoord + '：' + bd + '。' : '');
+        why = '实战 ' + played + ' ' + playedDesc + '，' + slowWhy + '；单线慢棋让对手先占要点，自己的子力没能聚成能团、能成的活形。';
+        punish = '对手可以先抢攻防要点' + (wrTxt ? '，行棋方胜率从 ' + bp + '% 掉到 ' + ap + '%' : '') + '。';
+        better = bestCoord ? (bestCoord + '：' + bd + '。') : '优先占连接多、限制对方多的要点。';
+        text = '第 ' + ply + ' 手 ' + sideTxt + '落在 ' + played + '，' + playedDesc + '，损失 ' + lossPct + '%' + (wrTxt ? '（' + wrTxt + '）' : '') + '。' + slowWhy + '；落子追求一子多用，子力往能连、能团的方向聚，避免单线慢棋给对手先占要点的时间。' + (bestCoord ? '推荐 ' + bestCoord + '：' + bd + '。' : '');
       } else if (m.key === 'excellent' || m.key === 'great') {
         tag = m.unique ? '唯一解' : '一选好手'; tone = 'good';
-        text = '好手：' + (alt.sameBest ? '命中引擎一选' : '在引擎候选内、几乎无损失') + (wrTxt ? '（' + wrTxt + '）' : '') + '。' + played + ' ' + playedDesc + (blockedNow && oppWinIdx.length && !oppWinAfter.length ? '，同时堵住了对手的成五杀点，攻防兼备' : '') + '，保持了先手与棋形厚度，是值得记住的走法。';
+        why = '本手 ' + played + ' ' + playedDesc + '，' + (alt.sameBest ? '命中引擎一选' : '在引擎候选内、几乎无损失') + '；' + (blockedNow && oppWinIdx.length && !oppWinAfter.length ? '还同时堵住了对手的成五杀点，攻防兼备。' : '落在连接多、限制对方多的交叉点，棋子自然成团成角，后续出头空间也留得住。');
+        punish = '对手接下来只能先应对你制造的先手，节奏握在自己手里。';
+        better = '继续按 ' + (pvLine[0] || played) + ' 的方向把先手接上。';
+        text = '好手：' + (alt.sameBest ? '命中引擎一选' : '在引擎候选内、几乎无损失') + (wrTxt ? '（' + wrTxt + '）' : '') + '。' + sideTxt + '落在 ' + played + '，' + playedDesc + (blockedNow && oppWinIdx.length && !oppWinAfter.length ? '，还堵住了对手的成五杀点，攻防兼备' : '') + '；棋子落在连接多、限制对方多的交叉点，形状自然成团成角，先手和厚度都保住了。';
       } else {
         tag = '本手'; tone = 'good';
-        text = '本手可用（' + (wrTxt || '胜率基本持平') + '，损失 ' + lossPct + '%）：' + played + ' ' + playedDesc + (blockedNow && oppWinIdx.length && !oppWinAfter.length ? '，并防住了对手的成五杀点' : '') + '。' + (bestCoord ? '若想更进一步，可比较引擎推荐 ' + bestCoord + '：' + bd + '。' : '方向正确，继续保持。');
+        why = '本手 ' + played + ' ' + playedDesc + (blockedNow && oppWinIdx.length && !oppWinAfter.length ? '，并防住了对手的成五杀点' : '') + '；方向正确，' + (wrTxt || '胜率基本持平') + '。';
+        punish = '对手暂时拿不到明显反击点。';
+        better = bestCoord ? ('如果想更进一步，可以比较引擎推荐 ' + bestCoord + '：' + bd + '。') : '继续保持这个方向。';
+        text = '本手可用（' + (wrTxt || '胜率基本持平') + '，损失 ' + lossPct + '%）：' + sideTxt + '落在 ' + played + '，' + playedDesc + (blockedNow && oppWinIdx.length && !oppWinAfter.length ? '，并防住了对手的成五杀点' : '') + '；棋形方向没问题，落子前再多算一步对手的反击，就能把好手变成先手。' + (bestCoord ? '若想更进一步，可比较引擎推荐 ' + bestCoord + '：' + bd + '。' : '');
       }
       out.push({
         ply: ply, side: side, point: played, tone: tone,
         label: tag, grade: gradeLabel, color: (tone === 'error' ? gradeMeta.color : (gradeLabel === '不计分' || tone === 'special' ? (tone === 'special' ? '#5b6470' : '#3a7fb5') : gradeMeta.color)),
         loss: lossPct, wBefore: bp, wAfter: ap,
         best: bestCoord, tag: tag, key: m.key || '', cat: cat || '',
-        kind: playedKind, text: text
+        kind: playedKind, text: text,
+        struct: { why: why, punish: punish, better: better, plan: plan, marks: marks },
+        marks: marks
       });
     }
     return out;
@@ -14838,8 +15188,8 @@ window.__QJ_ENGINE_SRCS__ = {
     }
     const moveLessons = learnBuildMoveLessons(a, insightRuleKey);
     const lessonErr = moveLessons.filter(x => x && x.tone === 'error').length;
-    return {
-      v: 1, lossVer: 335, ts: histEntry.ts, id: histEntry.id, code: mvCode,
+    const rep = {
+      v: 1, lossVer: 335, coachVer: 340, ts: histEntry.ts, id: histEntry.id, code: mvCode,
       ruleKey: insightRuleKey, ruleName: ruleName, familyName: learnFamilyName(insightRuleKey),
       black: histEntry.black, white: histEntry.white, result: histEntry.result,
       plies: moves.length, nValid: a.nValid, terminalPly: a.terminalPly || null,
@@ -14851,6 +15201,8 @@ window.__QJ_ENGINE_SRCS__ = {
       sideB: a.B ? { nEval: Number(a.B.nEval) || 0, keyHit: sb.keyHit, keyTotal: sb.keyTotal, goodRate: Number(a.B.goodRate) || 0 } : null,
       sideW: a.W ? { nEval: Number(a.W.nEval) || 0, keyHit: sw.keyHit, keyTotal: sw.keyTotal, goodRate: Number(a.W.goodRate) || 0 } : null
     };
+    try { learnErrSyncFromRep(rep); } catch (e) {}
+    return rep;
   }
 
   /* ---------------- 棋风雷达：从单局分析提取六维 0–100 ---------------- */
@@ -14940,6 +15292,7 @@ window.__QJ_ENGINE_SRCS__ = {
       const rep = learnBuildCoach(a, entry, mvCode);
       rep.radar = radar; rep.id = id; rep.counted = !!old;
       learnSaveCoach(rep);
+      try { learnErrSyncFromRep(rep); } catch (e) {}
       // v332：若这局此前已被用户保存到学习板块，重新分析后同步刷新收藏内容（逐手棋理 / 失误清单）
       try {
         const saved = learnLoadSaved();
@@ -14989,6 +15342,7 @@ window.__QJ_ENGINE_SRCS__ = {
     const item = Object.assign({}, rep, { savedAt: prev && prev.savedAt ? prev.savedAt : Date.now() });
     s.list = [item].concat(s.list.filter(x => x.id !== rep.id)).slice(0, LEARN_SAVED_MAX);
     if (!learnSaveSaved(s)) { try { toast('保存失败：本机存储空间不足，可先移除旧收藏'); } catch (e) {} return false; }
+    try { learnErrSyncFromRep(rep); } catch (e) {}
     const latest = learnLoadCoach();
     if (latest && latest.id === rep.id) { latest.savedAt = item.savedAt; learnSaveCoach(latest); }
     try { toast('已保存到学习板块 · 可在学习中心随时让 AI 教练逐手讲解棋理'); } catch (e) {}
@@ -15428,7 +15782,8 @@ window.__QJ_ENGINE_SRCS__ = {
     }).join('');
     const more = recs.length > 8 ? '<li class="learn-book-more">还有 ' + (recs.length - 8) + ' 道错题未展示，点「重练错题本」会按最近错题顺序全部练到。</li>' : '';
     const body =
-      '<div class="learn-book-top"><b>' + recs.length + '</b><span>道错题待消化 · 收藏 ' + favN + ' 道</span></div>' +
+      learnRenderReviewErrors() + '<div class="learn-book-sep"></div>' +
+      '<div class="learn-book-top"><b>' + recs.length + '</b><span>道刷题错题待消化 · 收藏 ' + favN + ' 道</span></div>' +
       (recs.length
         ? (chips ? '<div class="learn-book-chips">' + chips + '</div>' : '') +
           '<ul class="learn-book-list">' + listRows + more + '</ul>'
@@ -15437,10 +15792,11 @@ window.__QJ_ENGINE_SRCS__ = {
         '<button type="button" class="btn btn-primary" data-learn-act="book-wrong"' + (recs.length ? '' : ' disabled') + '>重练错题本（' + recs.length + '）</button>' +
         '<button type="button" class="ghost-btn" data-learn-act="book-fav"' + (favN ? '' : ' disabled') + '>重练收藏（' + favN + '）</button>' +
       '</div>';
-    return learnCardHTML('book', '2', '错题本', '做错的题自动收录，逐题可查可移出；答对一次就销账——只练你真正不会的。', null, body);
+    return learnCardHTML('book', '2', '错题本', '复盘里错的手先审核、再在练、再掌握；刷题错题自动收录，答对一次就销账。', null, body);
   }
   function learnRenderCoach() {
     const rep = learnLoadCoach();
+    if (rep && rep.v && rep.id) { try { learnErrSyncFromRep(rep); } catch (e) {} }
     const savedList = learnLoadSaved().list;
     const savedBoxHtml = '<div class="learn-coach-box learn-saved-box"><h3>已保存的复盘（' + savedList.length + '）</h3>' +
       (savedList.length
@@ -15528,7 +15884,7 @@ window.__QJ_ENGINE_SRCS__ = {
           '<div class="coach-cta">' +
             '<button type="button" class="btn btn-primary coach-cta-btn" data-learn-act="coach-mode" data-step="0">▶ 进入 AI 教练模式</button>' +
             '<button type="button" class="ghost-btn coach-cta-btn coach-cta-all" data-learn-act="coach-mode" data-step="all">≡ 逐手棋理讲解（每一手）</button>' +
-            '<span>失误精讲：棋盘回放每一处失误，标出实战落子与引擎推荐点并逐步展开主变；逐手棋理：从第 1 手到终局，逐手讲清好手为什么好、问题手错在哪条棋理。</span>' +
+            '<span>失误精讲：左棋盘标出实战落子、推荐点、关键杀点与主变箭头，右卡拆成问题在哪 / 对手如何惩罚 / 更好下法 / 下一步计划，还能「换你来走」重做这一步。</span>' +
           '</div>' +
           '<div class="learn-coach-box"><h3>教练总结</h3><p>' + esc(rep.summary) + '</p>' + praise + '</div>' +
           '<div class="learn-coach-box"><h3>推荐专项训练</h3>' + (recHtml ? '<div class="learn-rec">' + recHtml + '</div>' : '<p>题库尚未就绪。</p>') + '</div>' +
@@ -15672,7 +16028,9 @@ window.__QJ_ENGINE_SRCS__ = {
     const root = $('#learn-root');
     if (!root) return;
     try {
-      root.innerHTML = learnRenderPendingBar() + '<div id="learn-grid">' +
+      const curRep = learnLoadCoach();
+      if (curRep && curRep.v) { try { learnErrSyncFromRep(curRep); } catch (e) {} }
+      root.innerHTML = learnRenderPendingBar() + learnRenderCare() + '<div id="learn-grid">' +
         learnRenderDaily() + learnRenderBook() + learnRenderCoach() + learnRenderTrain() + learnRenderCurve() + learnRenderRadar() + '</div>';
       try { if (coachState && coachState.open) learnCoachRender(); } catch (e) {}
     } catch (e) {
@@ -16712,7 +17070,7 @@ window.__QJ_ENGINE_SRCS__ = {
           '<div class="coach-body">' +
             '<div class="coach-board-wrap">' +
               '<canvas id="coach-board" width="480" height="480" role="img" aria-label="每处失误的棋盘演示"></canvas>' +
-              '<div class="coach-legend"><span><i class="cg-dot played"></i>实战落子</span><span><i class="cg-dot best"></i>引擎推荐</span><span><i class="cg-dot pv"></i>推荐后续</span></div>' +
+              '<div class="coach-legend"><span><i class="cg-dot played"></i>实战落子</span><span><i class="cg-dot best"></i>引擎推荐</span><span><i class="cg-dot threat"></i>对手杀点</span><span><i class="cg-dot pv"></i>推荐后续</span></div>' +
             '</div>' +
             '<div class="coach-info" id="coach-info"></div>' +
           '</div>' +
@@ -16721,6 +17079,7 @@ window.__QJ_ENGINE_SRCS__ = {
       document.body.appendChild(modal);
       modal.addEventListener('click', function (ev) {
         if (ev.target === modal) { learnCoachClose(); return; }
+        if (ev.target && ev.target.id === 'coach-board') { learnCoachBoardClick(ev); return; }
         const btn = ev.target && ev.target.closest ? ev.target.closest('[data-coach-act]') : null;
         if (!btn || !coachState) return;
         const act = btn.getAttribute('data-coach-act');
@@ -16739,7 +17098,24 @@ window.__QJ_ENGINE_SRCS__ = {
         else if (act === 'mode') {
           coachState.mode = btn.getAttribute('data-mode') === 'all' ? 'all' : 'mistakes';
           coachState.filter = 'all'; coachState.pvStep = 0; coachState.showPv = false;
+          coachState.quiz = false; coachState.quizPick = null; coachState.quizResult = null; coachState.quizReveal = false;
           if (coachState.mode === 'mistakes') coachState.view = 0;
+          learnCoachRender();
+        }
+        else if (act === 'quiz') {
+          coachState.quiz = true; coachState.quizPick = null; coachState.quizResult = null; coachState.quizReveal = false;
+          learnCoachRender();
+        }
+        else if (act === 'quiz-reset') {
+          coachState.quizPick = null; coachState.quizResult = null; coachState.quizReveal = false;
+          learnCoachRender();
+        }
+        else if (act === 'quiz-reveal') {
+          coachState.quizReveal = true;
+          learnCoachRender();
+        }
+        else if (act === 'err-save') {
+          learnCoachSaveCurrentErr();
           learnCoachRender();
         }
         else if (act === 'filter') { coachState.filter = btn.getAttribute('data-filter') || 'all'; learnCoachRender(); }
@@ -16757,18 +17133,22 @@ window.__QJ_ENGINE_SRCS__ = {
     const mk = mks[coachState ? coachState.view : 0];
     return learnCoachAltLine(mk).length;
   }
-  function learnCoachOpen(step, sid) {
+  function learnCoachOpen(step, sid, opts) {
     let rep = null;
-    if (sid) {
+    opts = opts || {};
+    if (opts.rep && opts.rep.v) rep = opts.rep;
+    if (!rep && sid) {
       const sv = learnLoadSaved().list.find(x => x.id === sid);
       if (sv) rep = sv;
     }
     if (!rep) rep = learnLoadCoach();
     if (!rep || !rep.v) { toast('还没有教练复盘：先在棋局洞察完成一局分析，或把复盘保存到学习板块'); return false; }
+    try { learnErrSyncFromRep(rep); } catch (e) {}
     const modal = learnCoachEnsureModal();
     const moves = learnCoachMoves(rep);
     const wantAll = step === 'all';
-    coachState = { open: true, rep: rep, view: 0, pvStep: 0, showPv: false, moves: moves, modal: modal, mode: wantAll ? 'all' : 'mistakes', filter: 'all' };
+    coachState = { open: true, rep: rep, view: 0, pvStep: 0, showPv: false, moves: moves, modal: modal, mode: wantAll ? 'all' : 'mistakes', filter: 'all',
+      quiz: !!(opts.quiz && !wantAll), quizPick: null, quizResult: null, quizReveal: false, quizItemId: opts.itemId || '' };
     const n = learnCoachMistakes().length;
     if (step === 'summary') coachState.view = n;
     else if (!wantAll && isFinite(Number(step))) coachState.view = Math.max(0, Math.min(n, Number(step)));
@@ -16788,6 +17168,56 @@ window.__QJ_ENGINE_SRCS__ = {
     const n = learnCoachMistakes().length;
     const nv = Math.max(0, Math.min(n, Number(v) || 0));
     if (nv !== coachState.view) { coachState.view = nv; coachState.pvStep = 0; coachState.showPv = false; }
+    coachState.quizPick = null; coachState.quizResult = null; coachState.quizReveal = false;
+    if (nv >= n) coachState.quiz = false;
+    learnCoachRender();
+  }
+  function learnCoachSaveCurrentErr() {
+    if (!coachState) return null;
+    const mk = learnCoachMistakes()[coachState.view];
+    const rep = coachState.rep;
+    if (!mk || !rep || !rep.id) { try { toast('这局复盘缺少编号，先在棋局洞察重新分析一次'); } catch (e) {} return null; }
+    try { learnErrSyncFromRep(rep); } catch (e) {}
+    const it = learnErrFind(rep.id, mk.ply);
+    if (!it) return null;
+    if (it.state === 'pending' || it.state === 'dropped') {
+      learnErrSetState(it.id, 'inbank', { tries: Number(it.tries) || 0 });
+      try { toast('已收入复盘错题本 · 可随时换你来走'); } catch (e) {}
+    } else if (it.state === 'mastered') { try { toast('这道错题已经掌握，可以点「再来一次」巩固'); } catch (e) {} }
+    else { try { toast('这道错题已经在练，点「换你来走」重做这步'); } catch (e) {} }
+    return it;
+  }
+  function learnCoachQuizJudge(mk, gx, gy) {
+    const bestC = mk.best || (mk.sameBest ? mk.played : '');
+    const bp = learnCoordParse(bestC);
+    const pick = G.coord(gx, gy);
+    const ok = !!(bp && bp.x === gx && bp.y === gy);
+    if (coachState) {
+      try { learnErrRecordQuiz(coachState.rep, mk, ok); } catch (e) {}
+      if (coachState.rep && coachState.rep.id) coachState.quizItemId = learnErrId(coachState.rep.id, mk.ply);
+    }
+    return { ok: ok, pick: pick, best: bestC || '' };
+  }
+  function learnCoachBoardClick(ev) {
+    if (!coachState || !coachState.open || !coachState.quiz || coachState.quizReveal) return;
+    if (coachState.quizResult && coachState.quizResult.ok) return;
+    const mk = learnCoachMistakes()[coachState.view];
+    if (!mk) return;
+    const cv = document.getElementById('coach-board');
+    if (!cv) return;
+    const rect = cv.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const S = cv.width, pad = 20, cell = (S - pad * 2) / 14;
+    const cx = (ev.clientX - rect.left) / rect.width * S;
+    const cy = (ev.clientY - rect.top) / rect.height * S;
+    const gx = Math.round((cx - pad) / cell), gy = Math.round((cy - pad) / cell);
+    if (gx < 0 || gx > 14 || gy < 0 || gy > 14) return;
+    if (Math.hypot(cx - (pad + gx * cell), cy - (pad + gy * cell)) > cell * 0.62) return;
+    const moves = coachState.moves || [];
+    const prefix = moves.slice(0, Math.max(0, (Number(mk.ply) || 1) - 1));
+    if (prefix.some(m => m.x === gx && m.y === gy)) { try { toast('这里已经有子了，换一个交叉点'); } catch (e) {} return; }
+    coachState.quizPick = { x: gx, y: gy };
+    coachState.quizResult = learnCoachQuizJudge(mk, gx, gy);
     learnCoachRender();
   }
   function learnCoachRender() {
@@ -16908,7 +17338,47 @@ window.__QJ_ENGINE_SRCS__ = {
     const pvNow = coachState.showPv ? Math.min(altLen, Math.max(1, coachState.pvStep || 1)) : 0;
     const topicKey = (LEARN_ERR_TOPICS[mk.cat] || ['san'])[0];
     const topic = learnTopicByKey(topicKey);
-    const les = lessons.find(x => x && x.ply === mk.ply);
+    const les = lessons.find(x => x && x.ply === mk.ply) || null;
+    const st = learnCoachStruct(mk, les);
+    const quizMode = !!coachState.quiz && !coachState.quizReveal;
+    if (quizMode) {
+      const qr = coachState.quizResult;
+      let qh = '';
+      if (!qr) {
+        qh = '<div class="coach-quiz-box"><div class="coach-quiz-tag">换你来走 · 这步出题</div>' +
+          '<h3>第 ' + mk.ply + ' 手，' + sideTxt + '该下在哪？</h3>' +
+          '<p>局面停在落子前，直接在棋盘上点一个交叉点作答。先看清对手的冲四、活三和做杀点，再决定自己的落点。</p>' +
+          '<div class="coach-quiz-acts"><button type="button" class="ghost-btn" data-coach-act="quiz-reveal">看答案</button>' +
+          '<span class="coach-quiz-hint">选错不扣分，可以无限重试</span></div></div>';
+      } else if (qr.ok) {
+        qh = '<div class="coach-quiz-box ok"><div class="coach-quiz-tag">✓ 找对了</div>' +
+          '<h3>' + esc(qr.pick) + ' 就是这手的推荐点</h3>' +
+          '<p>' + esc(st.better || '') + '</p>' +
+          '<p class="coach-quiz-plan">' + esc(st.plan || '') + '</p>' +
+          '<div class="coach-quiz-acts"><button type="button" class="btn btn-primary" data-coach-act="quiz-reveal">看完整讲解</button>' +
+          '<span class="coach-quiz-hint">已记入复盘错题本</span></div></div>';
+      } else {
+        const isPlayed = qr.pick && learnCoordNorm(qr.pick) === learnCoordNorm(mk.played || '');
+        qh = '<div class="coach-quiz-box bad"><div class="coach-quiz-tag">✗ 这手还不够</div>' +
+          '<h3>你选了 ' + esc(qr.pick) + (isPlayed ? '，这正是实战下出的一手' : '') + '</h3>' +
+          '<p>' + esc(st.why || '') + '</p>' +
+          '<p class="coach-quiz-plan">' + esc(st.punish || '') + '</p>' +
+          '<div class="coach-quiz-acts"><button type="button" class="btn btn-primary" data-coach-act="quiz-reset">再试一次</button>' +
+          '<button type="button" class="ghost-btn" data-coach-act="quiz-reveal">看答案</button></div></div>';
+      }
+      if (info) info.innerHTML = '<div class="coach-mistake-info" style="--mc:' + em.color + '">' +
+        '<div class="coach-mi-head"><span class="coach-mi-ply">第 ' + mk.ply + ' 手 · ' + sideTxt + ' · ' + esc(mk.phase) + '</span>' +
+        '<span class="coach-mi-badge">' + em.label + '</span>' +
+        '<span class="coach-mi-loss">换你来走</span></div>' + qh + '</div>';
+      if (foot) foot.innerHTML =
+        '<button type="button" class="ghost-btn" data-coach-act="prev" ' + (coachState.view <= 0 ? 'disabled' : '') + '>‹ 上一处</button>' +
+        '<span class="coach-foot-mid">出题 ' + (coachState.view + 1) + ' / ' + n + '</span>' +
+        '<button type="button" class="ghost-btn" data-coach-act="next">' + (coachState.view + 1 >= n ? '看教练总结 ›' : '下一处 ›') + '</button>';
+      learnCoachDraw(mk);
+      return;
+    }
+    const errItem = rep.id ? learnErrFind(rep.id, mk.ply) : null;
+    const errTxt = errItem ? ('✓ 已在错题本 · ' + learnErrStateLabel(errItem.state)) : '＋ 加入复盘错题本';
     if (info) info.innerHTML =
       '<div class="coach-mistake-info" style="--mc:' + em.color + '">' +
         '<div class="coach-mi-head"><span class="coach-mi-ply">第 ' + mk.ply + ' 手 · ' + sideTxt + ' · ' + esc(mk.phase) + '</span>' +
@@ -16916,6 +17386,17 @@ window.__QJ_ENGINE_SRCS__ = {
           '<span class="coach-mi-loss">' + (wr ? wr + ' · ' : '') + '损失 ' + learnPct(mk.loss) + '%</span></div>' +
         '<div class="coach-mi-move"><div><span>实战落子</span><b class="played">' + esc(mk.played) + '</b></div>' +
           '<div><span>' + (mk.best ? '引擎推荐' : '引擎首选') + '</span><b class="best">' + esc(mk.best || mk.played) + '</b></div></div>' +
+        '<div class="coach-facts">' +
+          (st.why ? '<div class="coach-fact"><span>问题在哪</span><p>' + esc(st.why) + '</p></div>' : '') +
+          (st.punish ? '<div class="coach-fact"><span>对手如何惩罚</span><p>' + esc(st.punish) + '</p></div>' : '') +
+          (st.better ? '<div class="coach-fact"><span>更好的下法</span><p>' + esc(st.better) + '</p></div>' : '') +
+          (st.plan ? '<div class="coach-fact"><span>下一步计划</span><p>' + esc(st.plan) + '</p></div>' : '') +
+        '</div>' +
+        (les && les.text ? '<div class="coach-say"><b>教练讲解</b><p>' + esc(les.text) + '</p></div>' : '') +
+        '<div class="coach-act-row">' +
+          '<button type="button" class="coach-quiz-btn" data-coach-act="quiz">换你来走 · 这步出题</button>' +
+          '<button type="button" class="ghost-btn coach-err-btn' + (errItem ? ' on' : '') + '" data-coach-act="err-save">' + errTxt + '</button>' +
+        '</div>' +
         (pv.length ? '<div class="coach-pv-box">' +
           '<div class="coach-pv-head"><b>推荐后续变化</b><span>' + esc(pv.slice(0, 10).join(' → ')) + '</span></div>' +
           '<div class="coach-pv-ctl">' +
@@ -16925,9 +17406,6 @@ window.__QJ_ENGINE_SRCS__ = {
               '<button type="button" class="coach-pv-btn" data-coach-act="pv-next" ' + (pvNow >= altLen ? 'disabled' : '') + '>下一手 ›</button>' : '') +
           '</div>' +
         '</div>' : '') +
-        '<div class="coach-tip"><b>教练提示</b><p>' + esc(em.tip) + '</p>' +
-          (mk.note && mk.note !== em.label ? '<p class="coach-note">引擎判语：' + esc(mk.note) + '</p>' : '') + '</div>' +
-        (les && les.text ? '<div class="coach-tip coach-tip-principle"><b>棋理讲解</b><p>' + esc(les.text) + '</p></div>' : '') +
         (topic ? '<button type="button" class="coach-topic-btn" data-coach-act="topic" data-topic="' + topicKey + '">去练同型题：' + esc(topic.name) + ' →</button>' : '') +
       '</div>';
     if (foot) foot.innerHTML =
@@ -16943,7 +17421,6 @@ window.__QJ_ENGINE_SRCS__ = {
     const S = cv.width, pad = 20, cell = (S - pad * 2) / 14;
     const px = x => pad + x * cell, py = y => pad + y * cell;
     ctx.clearRect(0, 0, S, S);
-    // 木色棋盘底
     ctx.fillStyle = '#e8c98e'; ctx.fillRect(0, 0, S, S);
     ctx.fillStyle = '#e2bf82'; ctx.fillRect(0, 0, S, pad * 0.6); ctx.fillRect(0, S - pad * 0.6, S, pad * 0.6);
     ctx.strokeStyle = '#8b6a3d'; ctx.lineWidth = 1;
@@ -16956,13 +17433,14 @@ window.__QJ_ENGINE_SRCS__ = {
     const moves = coachState.moves || [];
     const shown = moves.slice(0, Math.max(0, mk.ply - 1));
     const book = new Set(shown.map(m => m.x + ',' + m.y));
+    const clampX = v => Math.max(30, Math.min(S - 30, v));
     const drawStoneAt = (x, y, color, label, style) => {
       const cx = px(x), cy = py(y), r = cell * 0.42;
       ctx.save();
       ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
       if (style === 'ghost') {
-        ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.fill();
-        ctx.lineWidth = 2.4; ctx.strokeStyle = color === B ? '#1f7a4d' : '#1f7a4d'; ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,.58)'; ctx.fill();
+        ctx.lineWidth = 2.4; ctx.strokeStyle = '#1f7a4d'; ctx.stroke();
       } else {
         ctx.fillStyle = color === B ? '#20242a' : '#f8f4ea'; ctx.fill();
         ctx.lineWidth = 1.2; ctx.strokeStyle = color === B ? '#0c0e10' : '#b8a98e'; ctx.stroke();
@@ -16975,49 +17453,96 @@ window.__QJ_ENGINE_SRCS__ = {
         ctx.fillText(String(label), cx, cy + 0.5);
       }
     };
+    const drawRing = (x, y, color, dash, label, labelColor) => {
+      ctx.save();
+      ctx.beginPath(); ctx.arc(px(x), py(y), cell * 0.44, 0, Math.PI * 2);
+      ctx.lineWidth = 3; ctx.strokeStyle = color;
+      if (dash) ctx.setLineDash([5, 4]);
+      ctx.stroke(); ctx.restore();
+      if (label) {
+        ctx.fillStyle = labelColor || color;
+        ctx.font = '700 ' + Math.round(cell * 0.33) + 'px "PingFang SC","Microsoft YaHei",sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+        ctx.fillText(label, clampX(px(x)), Math.max(15, py(y) - cell * 0.5));
+      }
+    };
+    const drawArrow = (a, b, color, dash) => {
+      if (!a || !b || (a.x === b.x && a.y === b.y)) return;
+      const ax = px(a.x), ay = py(a.y), bx = px(b.x), by = py(b.y);
+      const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1;
+      const sx = ax + dx / len * cell * 0.46, sy = ay + dy / len * cell * 0.46;
+      const ex = bx - dx / len * cell * 0.46, ey = by - dy / len * cell * 0.46;
+      ctx.save();
+      ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 2.6;
+      if (dash) ctx.setLineDash([6, 5]);
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.stroke();
+      ctx.setLineDash([]);
+      const ang = Math.atan2(dy, dx), hs = cell * 0.26;
+      ctx.beginPath(); ctx.moveTo(ex, ey);
+      ctx.lineTo(ex - hs * Math.cos(ang - 0.45), ey - hs * Math.sin(ang - 0.45));
+      ctx.lineTo(ex - hs * Math.cos(ang + 0.45), ey - hs * Math.sin(ang + 0.45));
+      ctx.closePath(); ctx.fill();
+      ctx.restore();
+    };
     shown.forEach((m, i) => drawStoneAt(m.x, m.y, m.color, i + 1, 'stone'));
-    // 实战落子（红环）
+    const lessons = Array.isArray(coachState.rep && coachState.rep.moveLessons) ? coachState.rep.moveLessons : [];
+    const les = lessons.find(x => x && x.ply === mk.ply) || null;
+    const st = learnCoachStruct(mk, les);
+    const marks = (les && les.marks) || (st && st.marks) || {};
+    const quizHide = !!(coachState.quiz && !coachState.quizReveal);
     const played = (typeof mk.x === 'number') ? { x: mk.x, y: mk.y } : learnCoordParse(mk.played);
-    if (played && (mk.x === undefined || mk.y === undefined || true)) {
-      const color = mk.side === 'B' ? B : W;
-      if (!book.has(played.x + ',' + played.y) || true) drawStoneAt(played.x, played.y, color, mk.ply, 'stone');
-      ctx.save();
-      ctx.beginPath(); ctx.arc(px(played.x), py(played.y), cell * 0.46, 0, Math.PI * 2);
-      ctx.lineWidth = 3.2; ctx.strokeStyle = '#d4452e'; ctx.stroke();
-      ctx.restore();
-      ctx.fillStyle = '#c0392b'; ctx.font = '700 ' + Math.round(cell * 0.36) + 'px "PingFang SC","Microsoft YaHei",sans-serif';
-      ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-      ctx.fillText('实战', Math.max(18, Math.min(S - 18, px(played.x))), py(played.y) - cell * 0.52);
-    }
-    // 引擎推荐点（绿环）
     const best = learnCoordParse(mk.best);
-    if (best && (!played || best.x !== played.x || best.y !== played.y) && !book.has(best.x + ',' + best.y)) {
-      ctx.save();
-      ctx.beginPath(); ctx.arc(px(best.x), py(best.y), cell * 0.4, 0, Math.PI * 2);
-      ctx.lineWidth = 3.2; ctx.strokeStyle = '#1f8f55'; ctx.setLineDash([5, 4]); ctx.stroke();
-      ctx.restore();
-      ctx.fillStyle = '#177046'; ctx.font = '700 ' + Math.round(cell * 0.36) + 'px "PingFang SC","Microsoft YaHei",sans-serif';
-      ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-      ctx.fillText('推荐', Math.max(18, Math.min(S - 18, px(best.x))), py(best.y) - cell * 0.46);
+    if (quizHide) {
+      const pick = coachState.quizPick;
+      if (pick) {
+        const qr = coachState.quizResult;
+        const pcol = mk.side === 'B' ? B : W;
+        drawStoneAt(pick.x, pick.y, pcol, '你', 'ghost');
+        drawRing(pick.x, pick.y, qr && qr.ok ? '#1f8f55' : '#d97706', false, qr && qr.ok ? '✓' : '', qr && qr.ok ? '#177046' : '#b45309');
+      }
+      return;
     }
-    // 推荐后续主变（绿色虚影 + 序号）：主变首项固定是行棋方推荐点，按索引奇偶显式着色
+    const used = new Set(book);
+    if (played) {
+      const color = mk.side === 'B' ? B : W;
+      if (!used.has(played.x + ',' + played.y)) { drawStoneAt(played.x, played.y, color, mk.ply, 'stone'); used.add(played.x + ',' + played.y); }
+      drawRing(played.x, played.y, '#d4452e', false, '实战', '#c0392b');
+    }
+    if (best && (!played || best.x !== played.x || best.y !== played.y) && !used.has(best.x + ',' + best.y)) {
+      drawRing(best.x, best.y, '#1f8f55', true, '推荐', '#177046');
+    }
+    if (played && best && (best.x !== played.x || best.y !== played.y) && !book.has(best.x + ',' + best.y)) {
+      drawArrow(played, best, 'rgba(31,143,85,.82)', true);
+    }
+    (marks.threat || []).slice(0, 2).forEach(c => {
+      const p = learnCoordParse(c);
+      if (!p || used.has(p.x + ',' + p.y)) return;
+      if (best && best.x === p.x && best.y === p.y) return;
+      drawRing(p.x, p.y, '#d97706', true, '对手杀点', '#b45309');
+    });
+    (marks.myWin || []).slice(0, 2).forEach(c => {
+      const p = learnCoordParse(c);
+      if (!p || used.has(p.x + ',' + p.y)) return;
+      if (best && best.x === p.x && best.y === p.y) return;
+      drawRing(p.x, p.y, '#2f6fb3', true, '己方杀点', '#23558a');
+    });
     const pvLine = learnCoachAltLine(mk);
     if (coachState.showPv && pvLine.length) {
       const pvNow = Math.min(pvLine.length, Math.max(1, coachState.pvStep || 1));
-      const used = new Set(book);
-      if (played) used.add(played.x + ',' + played.y);
-      if (best) used.add(best.x + ',' + best.y);
+      const usedPv = new Set(used);
       const moverColor = mk.side === 'W' ? W : B;
       const otherColor = moverColor === B ? W : B;
+      let prevPt = best || played;
       for (let i = 0; i < pvNow; i++) {
         const pt = learnCoordParse(pvLine[i]);
-        if (!pt || used.has(pt.x + ',' + pt.y)) continue;
-        used.add(pt.x + ',' + pt.y);
+        if (!pt || usedPv.has(pt.x + ',' + pt.y)) continue;
+        usedPv.add(pt.x + ',' + pt.y);
+        drawArrow(prevPt, pt, 'rgba(31,143,85,.55)', false);
         drawStoneAt(pt.x, pt.y, (i % 2 === 0) ? moverColor : otherColor, i + 1, 'ghost');
+        prevPt = pt;
       }
     }
   }
-
   // 事件委托：整页只绑一次，重渲染后无需重复绑定
   (function learnBind() {
     const root = $('#mine-pane-learn');
@@ -17045,6 +17570,22 @@ window.__QJ_ENGINE_SRCS__ = {
       else if (act === 'coach-mode') { ev.preventDefault(); learnCoachOpen(el.getAttribute('data-step')); }
       else if (act === 'coach-open') { ev.preventDefault(); const sid = el.getAttribute('data-id'); learnCoachOpen(el.getAttribute('data-mode') === 'all' ? 'all' : 0, sid); }
       else if (act === 'saved-del') { ev.preventDefault(); learnDeleteSaved(el.getAttribute('data-id')); }
+      else if (act === 'err-tab') { ev.preventDefault(); learnErrTab = el.getAttribute('data-tab') || 'pending'; learnRender(); }
+      else if (act === 'err-state') {
+        ev.preventDefault();
+        const id = el.getAttribute('data-id'), state = el.getAttribute('data-state');
+        if (learnErrSetState(id, state, state === 'mastered' ? { masteredAt: Date.now() } : null)) {
+          toast(state === 'inbank' ? '已收入复盘错题本' : (state === 'mastered' ? '已标记为掌握' : '已丢弃这道复盘错题'));
+          learnRender();
+        }
+      }
+      else if (act === 'err-quiz') { ev.preventDefault(); learnErrOpenQuiz(el.getAttribute('data-id')); }
+      else if (act === 'care-drill') {
+        ev.preventDefault();
+        const tp = el.getAttribute('data-topic') || 'san', cat = el.getAttribute('data-cat') || '';
+        learnCareSnapDrill(cat, tp);
+        learnGoTopic(tp);
+      }
     });
     // 洞察页确认条 & 任意位置的确认按钮（document 委托，不受局部重渲染影响）
     document.addEventListener('click', function (ev) {
@@ -17077,7 +17618,7 @@ window.__QJ_ENGINE_SRCS__ = {
       else location.hash = '#/mine';
     });
   })();
-  try { window.__qjLearn = { openCoach: learnCoachOpen, confirm: learnConfirmGame, ignore: learnIgnoreGame, capture: learnCaptureInsight, rankOf: learnRankOf, saveToLibrary: learnSaveRepToLibrary, deleteSaved: learnDeleteSaved, savedList: learnLoadSaved }; } catch (e) {}
+  try { window.__qjLearn = { openCoach: learnCoachOpen, confirm: learnConfirmGame, ignore: learnIgnoreGame, capture: learnCaptureInsight, rankOf: learnRankOf, saveToLibrary: learnSaveRepToLibrary, deleteSaved: learnDeleteSaved, savedList: learnLoadSaved, errors: learnErrorsLoad, errOpenQuiz: learnErrOpenQuiz, careStats: learnCareStats, upgradeRep: learnUpgradeRep, coachState: function () { return coachState; } }; } catch (e) {}
   try {
     window.__qjLib = {
       snapshot: function () {

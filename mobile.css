@@ -1,4 +1,4 @@
-/* QJ_CSS_BUILD=20261229-1925 */
+/* QJ_CSS_BUILD=20270101-1025 */
 /* =====================================================================
    棋间 · 手机端独立设计系统  (mobile.css)
    ---------------------------------------------------------------------
@@ -1915,3 +1915,15 @@ html.is-mobile #view-course .page-head h1{font-size:22px}
 html.is-mobile .vc-lib-overlay{overflow:hidden}
 html.is-mobile .vc-lib-sheet{width:100%;max-width:100vw;min-width:0}
 html.is-mobile .vc-lib-item{min-width:0}
+
+/* ===== v340 mobile tweaks ===== */
+html.is-mobile .learn-care{padding:13px 12px 12px;border-radius:16px;margin-bottom:12px}
+html.is-mobile .learn-care-grid{grid-template-columns:minmax(0,1fr);gap:8px}
+html.is-mobile .coach-facts{grid-template-columns:minmax(0,1fr);gap:7px}
+html.is-mobile .coach-fact p{font-size:12px}
+html.is-mobile .coach-act-row{display:grid;grid-template-columns:minmax(0,1fr);gap:7px}
+html.is-mobile .coach-quiz-btn,html.is-mobile .coach-err-btn{width:100%;min-height:42px;padding:9px 12px;font-size:13px}
+html.is-mobile .learn-err-row{align-items:flex-start;padding:9px 10px}
+html.is-mobile .ler-acts{width:100%;gap:6px}
+html.is-mobile .learn-err-act{min-height:34px;padding:6px 11px;font-size:11.5px}
+html.is-mobile .learn-err-head span{font-size:11px}

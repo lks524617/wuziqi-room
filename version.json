@@ -1,7 +1,7 @@
 {
-  "build": "20261229-1925",
+  "build": "20270101-1025",
   "resources": {
-    "app.js": "338",
+    "app.js": "339",
     "peer-cloud.js": "1",
     "peerjs.min.js": "1",
     "local-cloud.js": "1",
@@ -10,14 +10,14 @@
     "renju-forbidden.js": "1",
     "puzzles-data.js": "2",
     "insight-worker.js": "106",
-    "styles.css": "116",
-    "mobile.css": "81",
+    "styles.css": "117",
+    "mobile.css": "82",
     "lizzie-assets.js": "4",
     "sabaki-assets.js": "1",
     "renju-search.js": "3",
     "renju-search-worker.js": "5",
     "renju-main-fallback.js": "3",
-    "note": "v339 (20261229-1925)：有声课件重构为 30 门深度课 / 242 页 / 1128 句（约 4.5 万字，26 种开局合并为 5 个家族定式，基础/战术/禁手/复盘合并去碎，每页 3–5 句、每课 6–10 页），每页支持独立 scene.moves 变化（开局家族一课内切换不同定式棋盘）；双声线（林老师/旁白）与 aiwzq 风格课堂布局、课程库抽屉、手机端 390px 无溢出保持不变；默认 1.25× / 最高 2.5×；app v338 / styles v116 / mobile v81 / worker v106（未改）/ sw wzq-cache-20261229-1925a",
+    "note": "v340 (20270101-1025)：AI 教练升级为结构化讲解卡（问题在哪 / 对手如何惩罚 / 更好下法 / 下一步计划），左棋盘标出实战落子、推荐点、对手杀点、主变箭头；棋理自然融入讲解、不再在讲解末尾外挂“棋理：”标签（旧收藏载入自动清理）；错题本新增「复盘错题本」：待审核 → 在练 → 已掌握 + 这步出题 / 换你来走（棋盘点选作答、答对自动记掌握）；学习中心新增「本周养护」Top3 错因与一键同型专项训练 + 练后对比；app v339 / styles v117 / mobile v82 / worker v106（未改）/ sw wzq-cache-20270101-1025a",
     "library-worker.js": "1",
     "renju-lib-loader.js": "1",
     "library-countries.js": "1"
