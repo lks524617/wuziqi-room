@@ -1,7 +1,7 @@
 {
-  "build": "20270101-1807",
+  "build": "20270101-1853",
   "resources": {
-    "app.js": "345",
+    "app.js": "346",
     "peer-cloud.js": "1",
     "peerjs.min.js": "1",
     "local-cloud.js": "1",
@@ -10,14 +10,14 @@
     "renju-forbidden.js": "1",
     "puzzles-data.js": "2",
     "insight-worker.js": "106",
-    "styles.css": "123",
-    "mobile.css": "88",
+    "styles.css": "124",
+    "mobile.css": "89",
     "lizzie-assets.js": "4",
     "sabaki-assets.js": "1",
     "renju-search.js": "3",
     "renju-search-worker.js": "5",
     "renju-main-fallback.js": "3",
-    "note": "v346 (20270101-1807) 收尾 v345 审计小项：残局地牢点已有棋子不再按失误扣血/耗护符，开局遗物三选一按第1层种子生成；有声课件按当前句台词提到的手数推进落子（纯点评句展示完整局面），棋盘标记/红叉/箭头随对应棋子出现后再画；单题错题回顾新增「下一道错题 ›」连刷；修正我的页玩法实验室入口文案；清理未挂接的孤儿文件 learn-site/ 与 learn-data.js；修复 engine-speed-test（分片权重读取、动态版本一致性、异步测试提前退出）与 insight-mobile-list-test（对齐 v335+ 滚动窗口）；引擎保持 044、worker v106 未改；app v345 / styles v123 / mobile v88 / sw wzq-cache-20270101-1807a",
+    "note": "v347 (20270101-1853) 在 v346 基础上新增「全部功能地图」：#/features 按学棋与训练/复盘与分析/对弈约棋三组列出全部入口（含解题错题本、玩法实验室、每日训练处方、拆棋分析、战绩等）；桌面与手机顶栏新增功能地图图标按钮，首页 hero 增加「全部功能」按钮，首页卡片补上解题训练、拆棋分析、玩法实验室、每日训练处方，并在栏目标题旁加「打开功能地图」文字链接；夜间主题同步适配，窄屏隐藏品牌文字防止头部溢出；保留 v346 的地牢占位保护、课件按句推进落子、错题连刷与测试修复；app v346 / styles v124 / mobile v89 / worker v106（未改）/ sw wzq-cache-20270101-1853a",
     "library-worker.js": "1",
     "renju-lib-loader.js": "1",
     "library-countries.js": "1"

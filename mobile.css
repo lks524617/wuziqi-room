@@ -1,4 +1,4 @@
-/* QJ_CSS_BUILD=20270101-1807 */
+/* QJ_CSS_BUILD=20270101-1853 */
 /* =====================================================================
    棋间 · 手机端独立设计系统  (mobile.css)
    ---------------------------------------------------------------------
@@ -1969,4 +1969,11 @@ html.is-mobile .m-mode-switch a::after{left:0;top:0;width:100%;height:100%;min-w
 @media(max-width:340px){
   html.is-mobile .mobile-nav a{font-size:9.5px;letter-spacing:-.1px}
   html.is-mobile .mobile-nav a svg{width:17px;height:17px}
+}
+
+/* ===== v347 全部功能入口：头部新增功能地图按钮，窄屏隐藏品牌文字留出空间 ===== */
+html.is-mobile .feature-map-btn{text-decoration:none}
+@media(max-width:440px){
+  html.is-mobile .site-header .brand{font-size:0;gap:0}
+  html.is-mobile .header-actions{gap:3px}
 }

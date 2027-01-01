@@ -15,7 +15,7 @@ window.__QJ_ENGINE_SRCS__ = {
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20270101-1807';
+  const QJ_BUILD = '20270101-1853';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -3926,6 +3926,7 @@ window.__QJ_ENGINE_SRCS__ = {
       showView('game'); startAI(rule); return;
     }
     if (parts[0] === 'rules') { showView('rules'); renderHome(); return; }
+    if (parts[0] === 'features') { showView('features'); return; }
     if (parts[0] === 'lab') { showView('lab'); labOpen(parts[1] || 'home'); return; }
     if (parts[0] === 'records') { showView('mine'); mineSetTab('records'); return; }
     if (parts[0] === 'library') { showView('library'); initLibrary(); return; }
@@ -3969,7 +3970,7 @@ window.__QJ_ENGINE_SRCS__ = {
   }
   function showView(name) {
     if (name !== 'lab') { try { if (typeof labOnLeave === 'function') labOnLeave(); } catch (e) {} }
-    ['home', 'rules', 'room', 'game', 'analysis', 'insight', 'puzzle', 'library', 'mine', 'course', 'lab'].forEach(v => { const el = $('#view-' + v); if (el) el.classList.toggle('hidden', v !== name); });
+    ['home', 'rules', 'room', 'game', 'analysis', 'insight', 'puzzle', 'library', 'mine', 'course', 'lab', 'features'].forEach(v => { const el = $('#view-' + v); if (el) el.classList.toggle('hidden', v !== name); });
     // 人机对弈面板只在 AI 模式显示；离开对局页停掉引擎后台搜索。
     const aiPanel = $('#ai-panel');
     if (aiPanel) aiPanel.classList.toggle('hidden', !(name === 'game' && mode === 'ai'));
@@ -3980,6 +3981,7 @@ window.__QJ_ENGINE_SRCS__ = {
       if (nav === name) return true;
       if ((name === 'game') && (nav === (mode === 'ai' ? 'ai' : 'local'))) return true;
       if (name === 'lab' && nav === 'mine') return true;
+      if (name === 'features' && nav === 'home') return true;
       return false;
     };
     var navMatchMobile = function (nav) {
@@ -3988,10 +3990,12 @@ window.__QJ_ENGINE_SRCS__ = {
       if (name === 'room' && nav === 'game') return true;
       if (name === 'lab' && nav === 'mine') return true;
       if (name === 'rules' && nav === 'home') return true;
+      if (name === 'features' && nav === 'home') return true;
       return false;
     };
     $$('#site-nav a').forEach(a => a.classList.toggle('active', navMatchDesktop(a.dataset.nav)));
     $$('#mobile-nav a').forEach(a => a.classList.toggle('active', navMatchMobile(a.dataset.nav)));
+    var fmBtn = $('#feature-map-btn'); if (fmBtn) fmBtn.classList.toggle('active', name === 'features');
     window.scrollTo({ top: 0, behavior: 'instant' });
     try { qjEnhanceSelects($('#view-' + name)); } catch (e) {}
     requestAnimationFrame(() => { try { qjEnhanceSelects($('#view-' + name)); } catch (e) {} redraw(); });
