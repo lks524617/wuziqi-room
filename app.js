@@ -15,7 +15,7 @@ window.__QJ_ENGINE_SRCS__ = {
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20270101-1211';
+  const QJ_BUILD = '20270101-1325';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -3817,7 +3817,7 @@ window.__QJ_ENGINE_SRCS__ = {
     const parts = String(location.hash || '').replace(/^#\/?/, '').split('/').filter(Boolean);
     const head = parts[0] || '';
     // analysis 也纳入深链白名单：拆棋页用户常刷新/分享当前局面，若被规范化回首页会丢失分析现场。
-    const keepDeepLink = ['room', 'game', 'local', 'ai', 'insight', 'analysis', 'library', 'puzzle', 'learn', 'records', 'mine', 'course', 'watch'].includes(head);
+    const keepDeepLink = ['room', 'game', 'local', 'ai', 'insight', 'analysis', 'library', 'puzzle', 'learn', 'records', 'mine', 'course', 'watch', 'lab'].includes(head);
     // 明确的分享/对局/拆棋深链：即使新标签首次打开也直达目标，不再被规范回首页；
     // 过去 analysis 没进这个名单，刷新/重开标签时会被 initialRoute 强制跳回首页并清空现场。
     const shareDeepLink = keepDeepLink;
@@ -3877,6 +3877,7 @@ window.__QJ_ENGINE_SRCS__ = {
       showView('game'); startAI(rule); return;
     }
     if (parts[0] === 'rules') { showView('rules'); renderHome(); return; }
+    if (parts[0] === 'lab') { showView('lab'); labOpen(parts[1] || 'home'); return; }
     if (parts[0] === 'records') { showView('mine'); mineSetTab('records'); return; }
     if (parts[0] === 'library') { showView('library'); initLibrary(); return; }
     if (parts[0] === 'puzzle') { showView('puzzle'); puzzleEnter(); return; }
@@ -3918,7 +3919,8 @@ window.__QJ_ENGINE_SRCS__ = {
     showView('home'); renderHome(); anPrewarmHomeSoon();
   }
   function showView(name) {
-    ['home', 'rules', 'room', 'game', 'analysis', 'insight', 'puzzle', 'library', 'mine', 'course'].forEach(v => { const el = $('#view-' + v); if (el) el.classList.toggle('hidden', v !== name); });
+    if (name !== 'lab') { try { if (typeof labOnLeave === 'function') labOnLeave(); } catch (e) {} }
+    ['home', 'rules', 'room', 'game', 'analysis', 'insight', 'puzzle', 'library', 'mine', 'course', 'lab'].forEach(v => { const el = $('#view-' + v); if (el) el.classList.toggle('hidden', v !== name); });
     // 人机对弈面板只在 AI 模式显示；离开对局页停掉引擎后台搜索。
     const aiPanel = $('#ai-panel');
     if (aiPanel) aiPanel.classList.toggle('hidden', !(name === 'game' && mode === 'ai'));
@@ -16030,7 +16032,7 @@ window.__QJ_ENGINE_SRCS__ = {
     try {
       const curRep = learnLoadCoach();
       if (curRep && curRep.v) { try { learnErrSyncFromRep(curRep); } catch (e) {} }
-      root.innerHTML = learnRenderPendingBar() + learnRenderCare() + '<div id="learn-grid">' +
+      root.innerHTML = learnRenderPendingBar() + learnRenderCare() + labRxCardHTML() + '<div id="learn-grid">' +
         '<div class="learn-col-main">' + learnRenderDaily() + learnRenderCoach() + learnRenderTrain() + '</div>' +
         '<div class="learn-col-side">' + learnRenderBook() + learnRenderCurve() + learnRenderRadar() + '</div>' +
         '</div>';
@@ -18175,4 +18177,1926 @@ window.__QJ_ENGINE_SRCS__ = {
       } catch (e) { title('ERR ' + (e && e.message || e)); }
     }, 1200);
   }
+
+/* ===== v343 玩法实验室模块开始 ===== */
+/* ================= v343 · 玩法实验室（11 个创意玩法第一版） =================
+ * 每个玩法都是纯前端本地实现，数据只存在本设备；不新增顶部主导航，从「我的」与 #/lab 进入。
+ * 复用复盘/教练/错题/题库能力；没有复盘时自动提供一份内置演示对局，保证所有玩法开箱可玩。
+ * ======================================================================== */
+const LAB_N = 15;
+const LAB_B = 1, LAB_W = 2, LAB_E = 0;
+const LAB_CANVAS_SIZE = 600, LAB_CANVAS_PAD = 34;
+const LAB_MODULES = [
+  { id: 'home', icon: '✦', name: '实验室总览', short: '11 个新玩法一次看全' },
+  { id: 'branch', icon: '🌌', name: '平行宇宙实验室', short: '从失误手重下，对照三条路线' },
+  { id: 'rogue', icon: '🏰', name: '残局地牢 Roguelike', short: '5 层残局闯关 + 三选一遗物' },
+  { id: 'doppel', icon: '🎭', name: '你的棋风分身', short: '拟合一个像你一样下棋的对手' },
+  { id: 'radio', icon: '📻', name: '复盘电台', short: '把一局复盘变成 2 分钟节目' },
+  { id: 'rescue', icon: '⚡', name: '逆风翻盘 · 接盘挑战', short: '接手低胜率残局，找出救命手' },
+  { id: 'ecg', icon: '💓', name: '棋局心电图', short: '可点击的胜率曲线与关键波动' },
+  { id: 'detective', icon: '🕵️', name: '残局侦探 · 每日谜案', short: '每天一桩棋局悬案，找出败着' },
+  { id: 'album', icon: '💿', name: '棋谱流派专辑', short: '4 张流派专辑 + 可播放教学谱' },
+  { id: 'rx', icon: '🩺', name: '每日训练处方', short: '每天 5 分钟：热身 / 错题 / 棋理 / 复盘' },
+  { id: 'guess', icon: '🎯', name: '观战 · 下一手竞猜', short: '看棋猜下一手，猜中攒积分' },
+  { id: 'animal', icon: '🐯', name: '棋风动物图鉴', short: '6 题测出你的棋风动物并出海报' }
+];
+const LAB_ZERO_BOARD = () => new Array(LAB_N * LAB_N).fill(LAB_E);
+
+let labCurrent = 'home';
+let labMem = {
+  branch: { mode: 'played', mkIdx: 0, freeBoard: null, freeOpen: false, freeMsg: '', freeAttempt: null },
+  rogue: { screen: 'intro', floor: 0, hp: 3, score: 0, shield: 0, peekLeft: 0, doubleNext: false, choices: [], msg: '', wrong: null, peekShow: false, cleared: false, lastCorrect: null },
+  doppel: { profile: null, quizOpen: false, quizAnswers: [], board: null, msg: '', over: false, moves: 0, quizIdx: 0 },
+  radio: { repId: '', segs: [], idx: 0, playing: false, token: 0, timer: null, done: false },
+  rescue: { idx: 0, attempts: 0, solved: false, msg: '', wrong: null },
+  ecg: { repId: '', ply: 1 },
+  detective: { caseIdx: 0, selected: null, attempts: 0, solved: false, msg: '' },
+  album: { album: 0, track: 0, step: 0, playing: false, timer: null },
+  guess: { shown: 1, score: 0, streak: 0, msg: '点击棋盘任意空点，猜下一手会下在哪里。', marks: [], done: false },
+  animal: { qi: 0, answers: [], result: null },
+  rx: {}
+};
+
+/* ---------------- 通用小工具 ---------------- */
+function labEsc(v) { return (typeof esc === 'function') ? esc(String(v == null ? '' : v)) : String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function labLSGet(key, dft) { try { const o = JSON.parse(localStorage.getItem(key) || 'null'); return (o === null || o === undefined) ? dft : o; } catch (e) { return dft; } }
+function labLSSet(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {} }
+function labClamp(v, a, b) { v = Number(v); if (!isFinite(v)) v = a; return Math.max(a, Math.min(b, v)); }
+function labToday() { try { return pzTodayKey(); } catch (e) {} const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function labHash(str) { let h = 2166136261; str = String(str || ''); for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+function labPad2(n) { return String(n).length < 2 ? '0' + n : String(n); }
+function labCoord(x, y) { return 'ABCDEFGHIJKLMNO'.charAt(x) + (15 - y); }
+function labParseCoord(s) {
+  const m = /^\s*([A-Oa-o])\s*(1[0-5]|[1-9])\s*$/.exec(String(s || ''));
+  if (!m) return null;
+  const x = 'ABCDEFGHIJKLMNO'.indexOf(m[1].toUpperCase());
+  const y = 15 - Number(m[2]);
+  if (x < 0 || y < 0 || y > 14) return null;
+  return { x: x, y: y };
+}
+function labColorName(side) { return side === 'W' || side === 2 || side === LAB_W ? '白方' : '黑方'; }
+function labSideColor(side) { return (side === 'W' || side === 'w' || side === 2) ? LAB_W : LAB_B; }
+function labIdx(x, y) { return y * LAB_N + x; }
+function labIn(x, y) { return x >= 0 && x < LAB_N && y >= 0 && y < LAB_N; }
+function labAt(board, x, y) { return labIn(x, y) ? board[y * LAB_N + x] : -1; }
+function labBoardFromMoves(moves, upto) {
+  const b = LAB_ZERO_BOARD();
+  const n = Math.min((moves || []).length, upto === undefined ? (moves || []).length : upto);
+  for (let i = 0; i < n; i++) {
+    const m = moves[i];
+    if (!m || !labIn(m.x, m.y)) continue;
+    const c = (m.color === W || m.color === 2 || m.side === 'W' || m.c === 2 || m.c === 'w') ? LAB_W : LAB_B;
+    if (!b[labIdx(m.x, m.y)]) b[labIdx(m.x, m.y)] = c;
+  }
+  return b;
+}
+function labBoardFromPairs(bp, wp) {
+  const b = LAB_ZERO_BOARD();
+  (bp || []).forEach(p => { if (p && labIn(p[0], p[1])) b[labIdx(p[0], p[1])] = LAB_B; });
+  (wp || []).forEach(p => { if (p && labIn(p[0], p[1])) b[labIdx(p[0], p[1])] = LAB_W; });
+  return b;
+}
+function labCheckWinAt(board, x, y, color) {
+  if (!labIn(x, y) || board[labIdx(x, y)] !== color) return false;
+  const dirs = [[1, 0], [0, 1], [1, 1], [1, -1]];
+  for (let d = 0; d < 4; d++) {
+    let n = 1;
+    for (let s = 1; s < 5; s++) { if (labAt(board, x + dirs[d][0] * s, y + dirs[d][1] * s) === color) n++; else break; }
+    for (let s = 1; s < 5; s++) { if (labAt(board, x - dirs[d][0] * s, y - dirs[d][1] * s) === color) n++; else break; }
+    if (n >= 5) return n;
+  }
+  return false;
+}
+function labPointScore(board, x, y, color) {
+  if (!labIn(x, y) || board[labIdx(x, y)] !== LAB_E) return -1e12;
+  const idx = labIdx(x, y);
+  board[idx] = color;
+  let total = 0;
+  const dirs = [[1, 0], [0, 1], [1, 1], [1, -1]];
+  for (let d = 0; d < 4; d++) {
+    const dx = dirs[d][0], dy = dirs[d][1];
+    let cnt = 1, l = 0, r = 0;
+    while (labAt(board, x + dx * (l + 1), y + dy * (l + 1)) === color) { cnt++; l++; }
+    while (labAt(board, x - dx * (r + 1), y - dy * (r + 1)) === color) { cnt++; r++; }
+    const openL = labAt(board, x + dx * (l + 1), y + dy * (l + 1)) === LAB_E;
+    const openR = labAt(board, x - dx * (r + 1), y - dy * (r + 1)) === LAB_E;
+    const open = (openL ? 1 : 0) + (openR ? 1 : 0);
+    if (cnt >= 5) total += 2000000;
+    else if (cnt === 4) total += open === 2 ? 120000 : (open === 1 ? 14000 : 0);
+    else if (cnt === 3) total += open === 2 ? 9000 : (open === 1 ? 900 : 0);
+    else if (cnt === 2) total += open === 2 ? 700 : (open === 1 ? 90 : 0);
+    else if (open === 2) total += 12;
+    else if (open === 1) total += 3;
+  }
+  board[idx] = LAB_E;
+  return total;
+}
+function labSideName(side) { return side === 'W' || side === 2 ? '白方' : '黑方'; }
+
+/* ---------------- 内置演示对局（没有复盘也能玩） ---------------- */
+let labDemoRepCache = null;
+function labDemoRep() {
+  if (labDemoRepCache) return labDemoRepCache;
+  const seq = [[7,7],[8,7],[7,6],[8,6],[6,7],[9,7],[7,8],[8,8],[6,6],[9,6],[6,8],[5,7],[7,5],[8,5],[10,7],[9,8]];
+  const moves = seq.map((p, i) => ({ x: p[0], y: p[1], color: i % 2 === 0 ? LAB_B : LAB_W }));
+  const code = seq.map(p => labCoord(p[0], p[1])).join('');
+  // 黑方视角胜率曲线（0-100），用来画出起伏
+  const bwAfter = [54, 48, 55, 50, 58, 52, 30, 34, 31, 38, 16, 21, 25, 28, 10, 13];
+  const mkDefs = [
+    { ply: 7, best: [6,8], alt: [[6,8],[9,6],[7,5],[10,7]], loss: 0.28, wb: 58, wa: 30, note: '第 7 手黑棋随手一扳，没有先占住 G7 的连接要点，把早盘先手让给了白棋。' },
+    { ply: 11, best: [7,5], alt: [[7,5],[8,5],[9,5],[10,6]], loss: 0.22, wb: 38, wa: 16, note: '第 11 手黑棋去补了左边，却漏看白棋在右上方的连续活三，胜率一下掉进深水区。' },
+    { ply: 15, best: [9,9], alt: [[9,9],[10,6],[11,7],[8,4]], loss: 0.18, wb: 28, wa: 10, note: '第 15 手黑棋还想着对攻，但白棋下一手就能在中央成四，此时必须先补 J6 这个防守要点。' }
+  ];
+  const mkByPly = {};
+  const mistakes = mkDefs.map((d, i) => {
+    const played = seq[d.ply - 1];
+    const mk = {
+      ply: d.ply, side: 'B', played: labCoord(played[0], played[1]), x: played[0], y: played[1],
+      best: labCoord(d.best[0], d.best[1]), sameBest: false,
+      altLine: d.alt.map(p => labCoord(p[0], p[1])),
+      loss: d.loss, wBefore: d.wb / 100, wAfter: d.wa / 100,
+      key: 'blunder', cat: 'miss_defense', note: d.note, phase: '中盘'
+    };
+    mkByPly[d.ply] = mk;
+    return mk;
+  });
+  const moveLessons = seq.map((p, i) => {
+    const ply = i + 1, side = i % 2 === 0 ? 'B' : 'W';
+    const bw = bwAfter[i];
+    const sideAfter = side === 'B' ? bw : (100 - bw);
+    const mk = mkByPly[ply];
+    if (mk) {
+      return {
+        ply: ply, side: side, point: labCoord(p[0], p[1]), tone: 'error', label: '败着', grade: '败着', color: '#c0392b',
+        loss: Math.round(mk.loss * 100), wBefore: mk.wBefore * 100, wAfter: mk.wAfter * 100,
+        best: mk.best, tag: '败着', key: 'blunder', cat: 'miss_defense', kind: 'openThree',
+        text: mk.note, struct: { why: mk.note, punish: '对手可以借机连续先手。', better: mk.best + '：先占住攻防要点。', plan: '先补关键点，再重新组织进攻。', marks: { played: mk.played, best: mk.best, threat: [mk.best], myWin: [] } },
+        marks: { played: mk.played, best: mk.best, threat: [mk.best], myWin: [] }
+      };
+    }
+    return {
+      ply: ply, side: side, point: labCoord(p[0], p[1]), tone: 'good', label: '良好', grade: '良好', color: '#4f8a70',
+      loss: 0, wBefore: sideAfter, wAfter: sideAfter, best: '', tag: '', key: 'good', cat: '', kind: 'openTwo',
+      text: '第 ' + ply + ' 手' + (side === 'B' ? '黑方' : '白方') + '落在 ' + labCoord(p[0], p[1]) + '，保持节奏，继续争夺先手。',
+      struct: null, marks: null
+    };
+  });
+  labDemoRepCache = {
+    v: 1, lossVer: 335, coachVer: 340, ts: Date.now() - 3600000, id: 'lab-demo-v343',
+    code: code, movesCode: code, plies: seq.length, nValid: seq.length,
+    ruleKey: 'freestyle', ruleName: '无禁手', familyName: '无禁手', black: '黑方（演示）', white: '白方（演示）',
+    result: '进行中', totalErrors: mistakes.length, counts: { miss_defense: mistakes.length }, mistakes: mistakes, moveLessons: moveLessons,
+    recTopics: ['vct'], recWhy: { vct: '本局漏防 3 次' }, summary: '这是一份内置演示复盘：用来体验实验室玩法，不代表你的真实对局。',
+    praise: ['中盘有连续进攻的意识', '落子节奏清楚'], mySide: 'B', B: null, W: null
+  };
+  return labDemoRepCache;
+}
+function labPickRep(needMistakes) {
+  try {
+    const cur = (typeof learnLoadCoach === 'function') ? learnLoadCoach() : null;
+    if (cur && cur.v && Array.isArray(cur.mistakes) && (!needMistakes || cur.mistakes.length)) return { rep: cur, isDemo: false };
+    if (typeof learnLoadSaved === 'function') {
+      const list = learnLoadSaved().list || [];
+      for (let i = 0; i < list.length; i++) {
+        const g = list[i];
+        if (g && Array.isArray(g.mistakes) && (!needMistakes || g.mistakes.length)) return { rep: g, isDemo: false };
+      }
+    }
+  } catch (e) {}
+  return { rep: labDemoRep(), isDemo: true };
+}
+function labRepMoves(rep) {
+  try { if (typeof learnCoachMoves === 'function') return learnCoachMoves(rep) || []; } catch (e) {}
+  const out = [];
+  try { if (typeof learnParseMovesCode === 'function') out.push.apply(out, learnParseMovesCode(rep && (rep.movesCode || rep.code)) || []); } catch (e) {}
+  if (!out.length) {
+    const code = String(rep && (rep.movesCode || rep.code) || '');
+    const re = /([A-O])(1[0-5]|[1-9])/g; let m;
+    while ((m = re.exec(code.toUpperCase()))) { const x = 'ABCDEFGHIJKLMNO'.indexOf(m[1]); const y = 15 - Number(m[2]); if (x >= 0 && y >= 0 && y < 15) out.push({ x: x, y: y, color: out.length % 2 === 0 ? LAB_B : LAB_W }); }
+  }
+  return out;
+}
+function labMistakes(rep) {
+  const arr = (rep && Array.isArray(rep.mistakes)) ? rep.mistakes.slice() : [];
+  return arr.filter(mk => mk && labIn(Number(mk.x), Number(mk.y))).sort((a, b) => (Number(a.ply) || 0) - (Number(b.ply) || 0));
+}
+function labPct(v) {
+  if (v === null || v === undefined || v === '' || !isFinite(Number(v))) return null;
+  const n = Number(v);
+  return Math.round(n <= 1 ? n * 100 : n);
+}
+function labMkPoints(mk) {
+  const side = labSideColor(mk && mk.side);
+  const played = { x: Number(mk.x), y: Number(mk.y) };
+  let best = played;
+  if (mk && mk.best) { const p = labParseCoord(mk.best); if (p) best = p; }
+  if (mk && mk.sameBest && mk.best) { const p = labParseCoord(mk.best); if (p) best = p; }
+  const alt = [];
+  const seen = {};
+  const addAlt = p => { if (!p || !labIn(p.x, p.y)) return; const k = p.x + ',' + p.y; if (seen[k]) return; seen[k] = 1; alt.push(p); };
+  if (!mk || !mk.sameBest) addAlt(best);
+  (mk && Array.isArray(mk.altLine) ? mk.altLine : []).forEach(c => addAlt(labParseCoord(c)));
+  if (!alt.length) addAlt(played);
+  return { side: side, played: played, best: best, alt: alt, sameBest: !!(mk && mk.sameBest) };
+}
+function labLessonFor(rep, ply) {
+  const arr = (rep && Array.isArray(rep.moveLessons)) ? rep.moveLessons : [];
+  return arr.find(l => l && Number(l.ply) === Number(ply)) || null;
+}
+
+/* ---------------- 棋盘 Canvas 绘制与点击 ---------------- */
+function labCanvasPoint(canvas, ev) {
+  const rect = canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  const lx = (ev.clientX - rect.left) / rect.width * LAB_CANVAS_SIZE;
+  const ly = (ev.clientY - rect.top) / rect.height * LAB_CANVAS_SIZE;
+  const cell = (LAB_CANVAS_SIZE - LAB_CANVAS_PAD * 2) / (LAB_N - 1);
+  const x = Math.round((lx - LAB_CANVAS_PAD) / cell);
+  const y = Math.round((ly - LAB_CANVAS_PAD) / cell);
+  if (!labIn(x, y)) return null;
+  const gx = LAB_CANVAS_PAD + x * cell, gy = LAB_CANVAS_PAD + y * cell;
+  if (Math.abs(lx - gx) > cell * 0.62 || Math.abs(ly - gy) > cell * 0.62) return null;
+  return { x: x, y: y };
+}
+function labDrawBoard(canvas, board, opts) {
+  if (!canvas) return;
+  opts = opts || {};
+  const S = LAB_CANVAS_SIZE, pad = LAB_CANVAS_PAD, cell = (S - pad * 2) / (LAB_N - 1);
+  if (canvas.width !== S) canvas.width = S;
+  if (canvas.height !== S) canvas.height = S;
+  let ctx = null;
+  try { ctx = canvas.getContext('2d'); } catch (e) { return; }
+  if (!ctx) return;
+  const bg = ctx.createLinearGradient(0, 0, S, S);
+  bg.addColorStop(0, '#efd3a2'); bg.addColorStop(0.55, '#e4be85'); bg.addColorStop(1, '#d5a96c');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, S, S);
+  // 木纹
+  ctx.save(); ctx.globalAlpha = 0.09; ctx.strokeStyle = '#7b4d21'; ctx.lineWidth = 1;
+  for (let i = 0; i < 26; i++) { const y = (i * 47 + 13) % S; ctx.beginPath(); ctx.moveTo(0, y); ctx.bezierCurveTo(S * 0.3, y + 8, S * 0.65, y - 10, S, y + 3); ctx.stroke(); }
+  ctx.restore();
+  // 外框
+  ctx.strokeStyle = 'rgba(94,59,25,.65)'; ctx.lineWidth = 2;
+  ctx.strokeRect(pad - 12, pad - 12, S - (pad - 12) * 2, S - (pad - 12) * 2);
+  // 网格
+  ctx.strokeStyle = 'rgba(77,48,20,.72)'; ctx.lineWidth = 1.15;
+  for (let i = 0; i < LAB_N; i++) {
+    const p = pad + i * cell;
+    ctx.beginPath(); ctx.moveTo(pad, p); ctx.lineTo(S - pad, p); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(p, pad); ctx.lineTo(p, S - pad); ctx.stroke();
+  }
+  // 星位
+  [[3,3],[11,3],[3,11],[11,11],[7,7]].forEach(p => {
+    ctx.beginPath(); ctx.fillStyle = 'rgba(61,37,14,.8)';
+    ctx.arc(pad + p[0] * cell, pad + p[1] * cell, 3.6, 0, Math.PI * 2); ctx.fill();
+  });
+  // 坐标
+  ctx.fillStyle = 'rgba(72,46,20,.72)'; ctx.font = '600 11px "Microsoft YaHei",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (let i = 0; i < LAB_N; i++) {
+    ctx.fillText('ABCDEFGHIJKLMNO'.charAt(i), pad + i * cell, pad * 0.52);
+    ctx.fillText('ABCDEFGHIJKLMNO'.charAt(i), pad + i * cell, S - pad * 0.5);
+    ctx.fillText(String(15 - i), pad * 0.52, pad + i * cell);
+    ctx.fillText(String(15 - i), S - pad * 0.5, pad + i * cell);
+  }
+  const drawStone = (x, y, color, alpha) => {
+    const cx = pad + x * cell, cy = pad + y * cell, r = cell * 0.43;
+    ctx.save(); if (alpha !== undefined) ctx.globalAlpha = alpha;
+    ctx.beginPath(); ctx.arc(cx + 1.5, cy + 2.5, r, 0, Math.PI * 2); ctx.fillStyle = 'rgba(40,24,8,.24)'; ctx.fill();
+    const g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.1, cx, cy, r);
+    if (color === LAB_B) { g.addColorStop(0, '#626973'); g.addColorStop(0.5, '#23282f'); g.addColorStop(1, '#0d1014'); }
+    else { g.addColorStop(0, '#ffffff'); g.addColorStop(0.62, '#f3efe5'); g.addColorStop(1, '#c7c0b3'); }
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fillStyle = g; ctx.fill();
+    ctx.strokeStyle = color === LAB_B ? 'rgba(0,0,0,.45)' : 'rgba(120,105,84,.5)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.restore();
+  };
+  for (let y = 0; y < LAB_N; y++) for (let x = 0; x < LAB_N; x++) {
+    const v = board[y * LAB_N + x];
+    if (v === LAB_B || v === LAB_W) drawStone(x, y, v);
+  }
+  // 最后一手
+  if (opts.last && labIn(opts.last.x, opts.last.y)) {
+    const cx = pad + opts.last.x * cell, cy = pad + opts.last.y * cell;
+    const col = board[labIdx(opts.last.x, opts.last.y)] === LAB_B ? '#f1c35e' : '#c2544a';
+    ctx.beginPath(); ctx.arc(cx, cy, cell * 0.14, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill();
+  }
+  // 标注
+  const marks = opts.marks || [];
+  marks.forEach(m => {
+    if (!m || !labIn(m.x, m.y)) return;
+    const cx = pad + m.x * cell, cy = pad + m.y * cell, r = cell * 0.48;
+    const color = m.color || (m.type === 'best' ? '#2f8a5b' : (m.type === 'bad' ? '#c0392b' : (m.type === 'hint' ? '#d98a1f' : (m.type === 'cand' ? '#7a55c2' : '#2c6f9e'))));
+    ctx.save();
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fillStyle = m.fill || 'rgba(255,255,255,.35)'; ctx.fill();
+    ctx.strokeStyle = color; ctx.lineWidth = Math.max(2.4, cell * 0.075);
+    if (m.dash) ctx.setLineDash([6, 5]);
+    ctx.stroke(); ctx.setLineDash([]);
+    if (m.label) {
+      const lx = cx + cell * 0.33, ly = cy - cell * 0.36;
+      ctx.beginPath(); ctx.arc(lx, ly, cell * 0.25, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.font = '700 ' + Math.round(cell * 0.32) + 'px "Microsoft YaHei",sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(m.label), lx, ly + 0.5);
+    }
+    ctx.restore();
+  });
+  // 幽灵点
+  (opts.ghosts || []).forEach(g => { if (g && labIn(g.x, g.y)) drawStone(g.x, g.y, g.color || LAB_B, 0.42); });
+}
+
+/* ---------------- 通用 UI 小积木 ---------------- */
+function labModuleMeta(id) { return LAB_MODULES.find(m => m.id === id) || LAB_MODULES[0]; }
+function labReportBadge(pick) {
+  return pick.isDemo
+    ? '<span class="lab-badge demo">演示对局</span> <span class="lab-note">当前设备还没有 AI 教练复盘，先用内置演示局体验；去「棋局洞察」复盘后这里会自动换成你的真实对局。</span>'
+    : '<span class="lab-badge live">你的复盘</span> <span class="lab-note">' + labEsc(pick.rep.black || '对局') + ' vs ' + labEsc(pick.rep.white || '对手') + (pick.rep.result ? ' · ' + labEsc(pick.rep.result) : '') + '</span>';
+}
+function labEmpty(text, href, btn) {
+  return '<div class="lab-empty"><b>' + labEsc(text) + '</b>' + (href ? '<a class="lab-btn primary" href="' + href + '">' + labEsc(btn || '去看看') + '</a>' : '') + '</div>';
+}
+function labPanelHead(icon, title, desc, extra) {
+  return '<div class="lab-panel-head"><div class="lab-panel-title"><span>' + icon + '</span><div><h2>' + title + '</h2><p>' + desc + '</p></div></div>' + (extra || '') + '</div>';
+}
+function labBoardHTML(kind, opts) {
+  opts = opts || {};
+  return '<div class="lab-board-wrap"><canvas class="lab-board" data-lab-board="' + kind + '" aria-label="实验室棋盘" width="600" height="600"></canvas>' + (opts.caption ? '<div class="lab-board-cap">' + opts.caption + '</div>' : '') + '</div>';
+}
+function labBoardCanvas(kind) { return document.querySelector('canvas[data-lab-board="' + kind + '"]'); }
+
+/* ---------------- 总览 ---------------- */
+function labHubHTML() {
+  const cards = LAB_MODULES.filter(m => m.id !== 'home').map((m, i) =>
+    '<a class="lab-hub-card" href="#/lab/' + m.id + '">' +
+      '<div class="lab-hub-top"><span class="lab-hub-ico">' + m.icon + '</span><em>0' + (i + 1) + '</em></div>' +
+      '<b>' + m.name + '</b><p>' + m.short + '</p><span class="lab-hub-go">进入玩法 →</span>' +
+    '</a>').join('');
+  const rogueBest = labLSGet('qj_lab_rogue_v1', {}).best || 0;
+  const guessSt = labLSGet('qj_lab_watchguess_v1', {});
+  const animal = labLSGet('qj_lab_animal_v1', null);
+  const rx = labRxLoad();
+  const rxDone = Object.keys(rx.steps || {}).filter(k => rx.steps[k]).length;
+  return labPanelHead('✦', '玩法实验室 <span class="lab-v">v343 首版</span>', '11 个脑洞玩法全部做成可直接玩的第一版：复盘驱动的玩法会自动用你的 AI 教练记录，没有复盘时用内置演示局兜底。') +
+    '<div class="lab-overview-stats">' +
+      '<div><b>11</b><span>个新玩法</span></div>' +
+      '<div><b>' + (rogueBest || 0) + '/5</b><span>残局地牢最佳</span></div>' +
+      '<div><b>' + (Number(guessSt.pts) || 0) + '</b><span>竞猜积分</span></div>' +
+      '<div><b>' + (animal ? animal.emoji + ' ' + animal.name : '未测') + '</b><span>棋风动物</span></div>' +
+      '<div><b>' + rxDone + '/4</b><span>今日处方</span></div>' +
+    '</div>' +
+    '<div class="lab-hub-grid">' + cards + '</div>' +
+    '<div class="lab-hub-foot"><a class="lab-btn" href="#/mine">← 返回我的·学习中心</a><span class="lab-note">所有玩法数据只保存在本设备。第一版先保证好玩、能玩、不打扰现有功能；玩得顺手的功能下一步再嵌入对应的原页面。</span></div>';
+}
+
+/* ---------------- 1. 平行宇宙实验室 ---------------- */
+function labBranchState(pick) {
+  const rep = pick.rep;
+  const mks = labMistakes(rep);
+  if (!labMem.branch.repId || labMem.branch.repId !== rep.id) {
+    labMem.branch = { repId: rep.id, mode: 'played', mkIdx: 0, freeBoard: null, freeOpen: false, freeMsg: '', freeAttempt: null };
+  }
+  if (labMem.branch.mkIdx >= mks.length) labMem.branch.mkIdx = 0;
+  return mks;
+}
+function labBranchHTML(pick) {
+  const rep = pick.rep, mks = labBranchState(pick);
+  if (!mks.length) return labPanelHead('🌌', '平行宇宙实验室', '从复盘失误手重下，看看另一条时间线。') + labEmpty('还没有带失误的复盘', '#/insight', '去棋局洞察复盘');
+  const st = labMem.branch, mk = mks[st.mkIdx];
+  const mp = labMkPoints(mk);
+  const wb = labPct(mk.wBefore), wa = labPct(mk.wAfter);
+  const loss = (wb !== null && wa !== null) ? Math.max(0, wb - wa) : Math.round((Number(mk.loss) || 0) * 100);
+  const sideName = labSideName(mp.side);
+  const opts = mks.map((m, i) => '<option value="' + i + '"' + (i === st.mkIdx ? ' selected' : '') + '>第 ' + m.ply + ' 手 · ' + labSideName(labSideColor(m.side)) + ' ' + labEsc(m.played || '') + '（损失 ' + Math.round((Number(m.loss) || 0) * 100) + '%）</option>').join('');
+  const modeBtns = [['played', '实战路线'], ['ai', 'AI 推荐路线'], ['free', '我自己重新走']].map(o =>
+    '<button type="button" class="lab-pill' + (st.mode === o[0] ? ' on' : '') + '" data-lab-act="branch-mode" data-mode="' + o[0] + '">' + o[1] + '</button>').join('');
+  let side = '';
+  if (st.mode === 'played') {
+    side = '<div class="lab-bigline"><span>实战这一手</span><b>' + labEsc(mk.played || labCoord(mp.played.x, mp.played.y)) + '</b></div>' +
+      '<div class="lab-vs-row"><div class="lab-vs-card good"><span>最佳选择</span><b>' + (wb !== null ? wb + '%' : '—') + '</b><em>AI 推荐 ' + labEsc(mk.best || '—') + '</em></div>' +
+      '<div class="lab-vs-arrow">→</div><div class="lab-vs-card bad"><span>实战落子</span><b>' + (wa !== null ? wa + '%' : '—') + '</b><em>损失 ' + loss + '% 胜率</em></div></div>' +
+      '<p class="lab-desc">' + labEsc(mk.note || '这一手让胜率明显下滑。切到「AI 推荐路线」看看另一条时间线，或点「我自己重新走」亲手改写结局。') + '</p>' +
+      '<button type="button" class="lab-btn primary" data-lab-act="branch-go-ai">进入 AI 推荐宇宙 →</button>';
+  } else if (st.mode === 'ai') {
+    side = '<div class="lab-bigline"><span>AI 改写的一手</span><b>' + labEsc(mk.best || labCoord(mp.best.x, mp.best.y)) + '</b></div>' +
+      '<div class="lab-vs-row"><div class="lab-vs-card good"><span>回到最佳胜率</span><b>' + (wb !== null ? wb + '%' : '—') + '</b><em>对比实战 ' + (wa !== null ? wa + '%' : '—') + '</em></div></div>' +
+      '<p class="lab-desc">绿色圈是 AI 首选，透明棋按引擎主变摆出后续变化：' + labEsc(mp.alt.slice(0, 5).map(p => labCoord(p.x, p.y)).join(' → ') || '—') + '。</p>' +
+      '<button type="button" class="lab-btn" data-lab-act="branch-mode" data-mode="free">我也想走一手 →</button>';
+  } else {
+    side = '<div class="lab-bigline"><span>轮到你改写</span><b>' + sideName + '</b></div>' +
+      '<p class="lab-desc">' + labEsc(st.freeMsg || ('第 ' + mk.ply + ' 手前，你执' + sideName + '。点棋盘空点，重新选择这一手；AI 会按推荐路线回应。')) + '</p>' +
+      '<div class="lab-hint-row"><span class="lab-hint-dot"></span>目标：找到 AI 首选（' + (wb !== null ? '最佳胜率 ' + wb + '%' : '更优的一手') + '）</div>' +
+      '<button type="button" class="lab-btn" data-lab-act="branch-free-reset">重新试走</button>';
+  }
+  return labPanelHead('🌌', '平行宇宙实验室', '从复盘失误手重下，支持「实战路线 / AI 推荐路线 / 我自己重新走」三条时间线，实时对照胜率。', '<span class="lab-badge">' + (pick.isDemo ? '演示局' : '你的复盘') + '</span>') +
+    '<div class="lab-toolbar"><label>选择失误手<select data-lab-change="branch-mk">' + opts + '</select></label><div class="lab-pills">' + modeBtns + '</div></div>' +
+    '<div class="lab-grid-2">' + labBoardHTML('branch') + '<div class="lab-sidecard">' + side + '<div class="lab-report-note">' + labReportBadge(pick) + '</div></div></div>';
+}
+function labBranchDraw(pick) {
+  const rep = pick.rep, mks = labMistakes(rep), st = labMem.branch;
+  const canvas = labBoardCanvas('branch'); if (!canvas || !mks.length) return;
+  const mk = mks[st.mkIdx], moves = labRepMoves(rep), mp = labMkPoints(mk);
+  if (st.mode === 'played') {
+    const board = labBoardFromMoves(moves, mk.ply);
+    labDrawBoard(canvas, board, { last: mp.played, marks: [{ x: mp.played.x, y: mp.played.y, type: 'bad', label: '实战' }] });
+  } else if (st.mode === 'ai') {
+    const board = labBoardFromMoves(moves, Math.max(0, mk.ply - 1));
+    const ghosts = [];
+    mp.alt.slice(0, 6).forEach((p, i) => {
+      if (i === 0) { if (board[labIdx(p.x, p.y)] === LAB_E) board[labIdx(p.x, p.y)] = mp.side; }
+      else if (board[labIdx(p.x, p.y)] === LAB_E) ghosts.push({ x: p.x, y: p.y, color: i % 2 === 0 ? mp.side : (mp.side === LAB_B ? LAB_W : LAB_B) });
+    });
+    labDrawBoard(canvas, board, { markers: mp.alt[0] ? [{ x: mp.alt[0].x, y: mp.alt[0].y, type: 'best', label: 'AI' }] : [], ghosts: ghosts, last: mp.alt[0] });
+  } else {
+    if (!st.freeBoard) { st.freeBoard = labBoardFromMoves(moves, Math.max(0, mk.ply - 1)); st.freeOpen = true; st.freeMsg = ''; st.freeAttempt = null; }
+    const marks = [];
+    if (st.freeAttempt) marks.push({ x: st.freeAttempt.x, y: st.freeAttempt.y, type: st.freeAttempt.ok ? 'best' : 'bad', label: st.freeAttempt.ok ? '✓' : '✗' });
+    if (st.freeAttempt && !st.freeAttempt.ok) marks.push({ x: mp.best.x, y: mp.best.y, type: 'best', label: 'AI' });
+    labDrawBoard(canvas, st.freeBoard, { marks: marks, last: st.freeAttempt });
+  }
+}
+function labBranchClick(pt) {
+  const pick = labPickRep(true), mks = labMistakes(pick.rep), st = labMem.branch;
+  if (!mks.length || st.mode !== 'free' || !st.freeOpen) return;
+  const mk = mks[st.mkIdx], mp = labMkPoints(mk);
+  if (st.freeBoard[labIdx(pt.x, pt.y)] !== LAB_E) { toast('这里已经有棋子了，换一个空点'); return; }
+  const ok = (pt.x === mp.best.x && pt.y === mp.best.y);
+  st.freeBoard[labIdx(pt.x, pt.y)] = mp.side;
+  const wb = labPct(mk.wBefore), wa = labPct(mk.wAfter);
+  st.freeAttempt = { x: pt.x, y: pt.y, ok: ok };
+  st.freeOpen = false;
+  if (labCheckWinAt(st.freeBoard, pt.x, pt.y, mp.side)) {
+    st.freeMsg = '你走出了一手直接成五！在平行宇宙里，' + labSideName(mp.side) + '立刻获胜。';
+  } else if (ok) {
+    st.freeMsg = '命中 AI 首选 ' + labCoord(pt.x, pt.y) + '！这条时间线里胜率回到 ' + (wb !== null ? wb + '%' : '更优位置') + '。';
+  } else {
+    st.freeMsg = '你走了 ' + labCoord(pt.x, pt.y) + '；AI 首选是 ' + labCoord(mp.best.x, mp.best.y) + (wb !== null ? '（可保持 ' + wb + '% 胜率）' : '') + '。';
+  }
+  // AI 按推荐主变回应一手（如果还有空位）
+  const reply = mp.alt[1] || mp.alt[0];
+  if (reply && reply.x === pt.x && reply.y === pt.y) {
+    const alt2 = mp.alt[2];
+    if (alt2 && st.freeBoard[labIdx(alt2.x, alt2.y)] === LAB_E) st.freeBoard[labIdx(alt2.x, alt2.y)] = (mp.side === LAB_B ? LAB_W : LAB_B);
+  } else if (reply && labIn(reply.x, reply.y) && st.freeBoard[labIdx(reply.x, reply.y)] === LAB_E) {
+    st.freeBoard[labIdx(reply.x, reply.y)] = (mp.side === LAB_B ? LAB_W : LAB_B);
+  }
+  labRenderMain();
+}
+
+/* ---------------- 2. 残局地牢 Roguelike ---------------- */
+const LAB_ROGUE_FLOORS = [
+  { title: '第一层 · 缺口成五', desc: '黑棋已经四连，只差最后一口气。点一个空点，连成五子。', bs: [[7,7],[8,7],[9,7],[10,7]], ws: [[7,6],[8,6],[9,6]], answers: [[6,7],[11,7]], hint: '四连的两端都能成五，选任意一端即可。' },
+  { title: '第二层 · 挡住必杀', desc: '白棋四连，轮到你执黑。必须堵住白棋的成五点，否则下一手就被终结。', bs: [[7,7],[8,7],[9,7]], ws: [[6,5],[7,5],[8,5],[9,5]], answers: [[5,5],[10,5]], hint: '白棋横线四连，只差最左或最右一格。' },
+  { title: '第三层 · 活四锁定', desc: '黑棋有一个活三。找出能把它变成「活四」的一手（两端都能成五）。', bs: [[7,7],[8,7],[9,7]], ws: [[6,4],[10,9],[4,11]], answers: [[6,7],[10,7]], hint: '落在三连的某一端，形成两头都能成五的四连。' },
+  { title: '第四层 · 双三交叉', desc: '黑棋需要一手同时做出两个活三，让对手防不胜防。找到交叉点。', bs: [[7,7],[8,8],[6,7],[6,8]], ws: [[4,5],[10,10],[11,5]], answers: [[6,6]], hint: '看两条线：一条斜线、一条竖线在同一个空点相交。' },
+  { title: '第五层 · 四三终结', desc: '最后一层：找出一手同时形成「活四」和「活三」的杀招，锁定胜局。', bs: [[7,7],[8,7],[9,7],[10,5],[10,6]], ws: [[6,4],[12,9],[4,10],[11,10]], answers: [[10,7]], hint: '横线补成四连，同时竖线连成三颗。' }
+];
+const LAB_RELICS = [
+  { id: 'peek', icon: '👁', name: '透视之眼', desc: '本层显示一次正确落点提示' },
+  { id: 'shield', icon: '🛡', name: '铁壁护符', desc: '抵消一次错误落点的扣血' },
+  { id: 'double', icon: '✦', name: '双倍星章', desc: '本层通关积分 ×2' },
+  { id: 'heart', icon: '❤', name: '回春丹', desc: '回复 1 点生命（上限 3）' }
+];
+function labRogueNewChoices() {
+  const idx = [0, 1, 2, 3];
+  idx.sort((a, b) => ((labHash(labToday() + 'r' + labMem.rogue.floor + a) % 100) - (labHash(labToday() + 'r' + labMem.rogue.floor + b) % 100)));
+  return idx.slice(0, 3).map(i => LAB_RELICS[i]);
+}
+function labRogueStart() {
+  labMem.rogue = { screen: 'relic', floor: 0, hp: 3, score: 0, shield: 0, peekLeft: 0, doubleNext: false, choices: labRogueNewChoices(), msg: '', wrong: null, peekShow: false, cleared: false, lastCorrect: null };
+  labRenderMain();
+}
+function labRogueHTML() {
+  const st = labMem.rogue;
+  const best = (labLSGet('qj_lab_rogue_v1', {}).best) || 0;
+  let head = labPanelHead('🏰', '残局地牢 Roguelike', '5 层残局闯关，每层通关后三选一遗物；3 点生命，走错扣血。', '<span class="lab-badge">最佳 ' + best + '/5</span>');
+  if (st.screen === 'intro') {
+    return head + '<div class="lab-intro-card"><div class="lab-intro-emoji">🏰</div><h3>地牢入口</h3><p>五层残局一层比一层刁钻：成五、挡杀、活四、双三、四三终结。每通一层可从三件遗物里挑一件，3 点生命耗尽则挑战失败。</p>' +
+      '<button type="button" class="lab-btn primary" data-lab-act="rogue-start">开始闯关</button></div>';
+  }
+  const hpDots = [0,1,2].map(i => '<span class="lab-hp-dot' + (i < st.hp ? ' on' : '') + '">●</span>').join('');
+  const relicBar = '<div class="lab-relic-bar"><span>生命 ' + hpDots + '</span><span>积分 <b>' + st.score + '</b></span><span>层数 <b>' + Math.min(5, st.floor + 1) + '/5</b></span>' + (st.peekLeft ? '<span>👁 透视 ×' + st.peekLeft + '</span>' : '') + (st.shield ? '<span>🛡 护符 ×' + st.shield + '</span>' : '') + '</div>';
+  if (st.screen === 'relic') {
+    const cards = st.choices.map((r, i) => '<button type="button" class="lab-relic-card" data-lab-act="rogue-relic" data-i="' + i + '"><span>' + r.icon + '</span><b>' + r.name + '</b><p>' + r.desc + '</p><em>选择 →</em></button>').join('');
+    return head + relicBar + '<div class="lab-subhead">第 ' + (st.floor + 1) + ' 层前 · 三选一遗物</div><div class="lab-relic-grid">' + cards + '</div>';
+  }
+  if (st.screen === 'win') {
+    const c = '通关！你带着 ' + st.hp + ' 点生命打通了 5 层残局地牢，总分 ' + st.score + '。';
+    return head + '<div class="lab-intro-card win"><div class="lab-intro-emoji">🏆</div><h3>地牢通关</h3><p>' + c + '</p><div class="lab-btn-row"><button type="button" class="lab-btn primary" data-lab-act="rogue-start">再来一局</button><a class="lab-btn" href="#/lab/rescue">去接盘挑战 →</a></div></div>';
+  }
+  if (st.screen === 'lose') {
+    return head + '<div class="lab-intro-card lose"><div class="lab-intro-emoji">💀</div><h3>生命耗尽</h3><p>倒在第 ' + (st.floor + 1) + ' 层，本次得分 ' + st.score + '。别灰心，看清提示再来一次。</p><button type="button" class="lab-btn primary" data-lab-act="rogue-start">重新挑战</button></div>';
+  }
+  const f = LAB_ROGUE_FLOORS[st.floor] || LAB_ROGUE_FLOORS[0];
+  const marks = [];
+  if (st.wrong) marks.push({ x: st.wrong.x, y: st.wrong.y, type: 'bad', label: '✗' });
+  if (st.lastCorrect) marks.push({ x: st.lastCorrect.x, y: st.lastCorrect.y, type: 'best', label: '✓' });
+  if (st.peekShow) f.answers.forEach(a => marks.push({ x: a[0], y: a[1], type: 'hint', label: '?' }));
+  const footer = st.cleared
+    ? '<div class="lab-result good"><b>' + labEsc(st.msg) + '</b><button type="button" class="lab-btn primary" data-lab-act="rogue-next">' + (st.floor >= 4 ? '领取通关奖励 →' : '进入下一层 →') + '</button></div>'
+    : '<div class="lab-result' + (st.wrong ? ' bad' : '') + '">' + labEsc(st.msg || f.desc) + '</div>' +
+      '<div class="lab-btn-row">' + (st.peekLeft ? '<button type="button" class="lab-btn" data-lab-act="rogue-peek">👁 使用透视（剩 ' + st.peekLeft + '）</button>' : '') + '<button type="button" class="lab-btn" data-lab-act="rogue-exit">放弃本局</button></div>';
+  return head + relicBar + '<div class="lab-rogue-grid">' + labBoardHTML('rogue') + '<div class="lab-sidecard"><div class="lab-rogue-floor-tag">第 ' + (st.floor + 1) + ' / 5 层</div><h3>' + f.title + '</h3><p class="lab-desc">' + f.desc + '</p>' + footer + '<div class="lab-hint-row"><span class="lab-hint-dot"></span>' + (st.cleared ? '本层完成，继续前进。' : '提示：' + f.hint) + '</div></div></div>';
+}
+function labRogueDraw() {
+  const st = labMem.rogue;
+  const canvas = labBoardCanvas('rogue'); if (!canvas || st.screen !== 'floor') return;
+  const f = LAB_ROGUE_FLOORS[st.floor] || LAB_ROGUE_FLOORS[0];
+  const board = labBoardFromPairs(f.bs, f.ws);
+  if (st.lastCorrect) board[labIdx(st.lastCorrect.x, st.lastCorrect.y)] = LAB_B;
+  const marks = [];
+  if (st.wrong) marks.push({ x: st.wrong.x, y: st.wrong.y, type: 'bad', label: '✗' });
+  if (st.lastCorrect) marks.push({ x: st.lastCorrect.x, y: st.lastCorrect.y, type: 'best', label: '✓' });
+  if (st.peekShow) f.answers.forEach(a => marks.push({ x: a[0], y: a[1], type: 'hint', label: '?' }));
+  labDrawBoard(canvas, board, { marks: marks, last: st.lastCorrect || st.wrong });
+}
+function labRogueClick(pt) {
+  const st = labMem.rogue;
+  if (st.screen !== 'floor' || st.cleared) return;
+  const f = LAB_ROGUE_FLOORS[st.floor];
+  const ok = f.answers.some(a => a[0] === pt.x && a[1] === pt.y);
+  if (ok) {
+    st.cleared = true; st.wrong = null; st.lastCorrect = pt; st.peekShow = false;
+    const base = 10 + st.floor * 5;
+    const gain = base * (st.doubleNext ? 2 : 1);
+    st.doubleNext = false; st.score += gain;
+    st.msg = '第 ' + (st.floor + 1) + ' 层通过！+' + gain + ' 分' + (st.msg && st.msg.indexOf('×2') >= 0 ? '' : '') + ' · ' + f.hint;
+    toast('通关第 ' + (st.floor + 1) + ' 层！+' + gain + ' 分');
+  } else {
+    st.wrong = pt;
+    if (st.shield > 0) {
+      st.shield--;
+      st.msg = '护符替你挡下了这次失误，再想想。' + f.hint;
+    } else {
+      st.hp--;
+      st.msg = '不对，扣 1 点生命。' + f.hint;
+      if (st.hp <= 0) {
+        st.screen = 'lose';
+        const old = labLSGet('qj_lab_rogue_v1', {});
+        old.best = Math.max(Number(old.best) || 0, st.floor);
+        labLSSet('qj_lab_rogue_v1', old);
+      }
+    }
+  }
+  labRenderMain();
+}
+
+/* ---------------- 3. 你的棋风分身 ---------------- */
+const LAB_DOPPEL_QUIZ = [
+  { q: '开局第一感，你更想做什么？', opts: [
+    { t: '抢中心、先手压上去', s: { atk: 3, def: 0, calc: 1, stable: 0 } },
+    { t: '先补形、站稳再看', s: { atk: 0, def: 3, calc: 1, stable: 2 } },
+    { t: '留变化，等对手先露破绽', s: { atk: 1, def: 2, calc: 3, stable: 0 } }
+  ]},
+  { q: '对手做出活三，你的第一反应？', opts: [
+    { t: '我也冲四，抢回先手对攻', s: { atk: 3, def: 0, calc: 1, stable: 0 } },
+    { t: '先看清楚，堵住最危险的点', s: { atk: 0, def: 3, calc: 2, stable: 1 } },
+    { t: '把整条杀法算完再决定', s: { atk: 1, def: 1, calc: 3, stable: 1 } }
+  ]},
+  { q: '你更享受哪种赢法？', opts: [
+    { t: '连续做杀，一路压到对手喘不过气', s: { atk: 3, def: 0, calc: 0, stable: 0 } },
+    { t: '防住必杀后，抓对手一个失误反杀', s: { atk: 1, def: 3, calc: 1, stable: 2 } },
+    { t: '找到全场唯一的妙手', s: { atk: 1, def: 0, calc: 3, stable: 0 } }
+  ]},
+  { q: '复盘时，你最在意什么？', opts: [
+    { t: '我的进攻有没有打痛对手', s: { atk: 3, def: 0, calc: 1, stable: 0 } },
+    { t: '我漏防了几个杀点', s: { atk: 0, def: 3, calc: 1, stable: 1 } },
+    { t: '关键手有没有算准', s: { atk: 0, def: 0, calc: 3, stable: 2 } },
+    { t: '整盘棋的胜率稳不稳', s: { atk: 0, def: 1, calc: 1, stable: 3 } }
+  ]}
+];
+function labProfileFromDims(d, src, extra) {
+  const atk = Math.round(labClamp(d.atk, 10, 99)), def = Math.round(labClamp(d.def, 10, 99));
+  const calc = Math.round(labClamp(d.calc, 10, 99)), stable = Math.round(labClamp(d.stable, 10, 99));
+  const scores = { tiger: atk * 1.15 + stable * 0.25, fox: calc * 1.15 + atk * 0.35, turtle: def * 1.3 + stable * 0.35, spider: calc * 0.8 + def * 0.85 + stable * 0.2, owl: stable * 1.15 + calc * 0.45, leopard: atk * 0.8 + calc * 0.75 };
+  const meta = {
+    tiger: { name: '猛虎', emoji: '🐯', tag: '进攻猎手', desc: '你像猛虎一样喜欢主动扑杀：先手重、胆子大，擅长连续做杀把对手压进防守。', tip: '优势时记得回头补一手自己的反击点，别让对手用一手反冲四翻盘。' },
+    fox: { name: '灵狐', emoji: '🦊', tag: '计算刺客', desc: '你像灵狐一样精于计算：不急着硬碰硬，更喜欢找唯一妙手和对手的缝隙。', tip: '多练 VCF/VCT 连续算杀，把灵光一闪变成稳定的杀法储备。' },
+    turtle: { name: '铁甲龟', emoji: '🐢', tag: '铁壁防守', desc: '你像铁甲龟一样稳：先补漏洞再找机会，很少被对手一波流带走。', tip: '防守很好，但优势时也要敢于落子进攻，别把先手拖成和棋。' },
+    spider: { name: '织网蜘蛛', emoji: '🕷️', tag: '布局大师', desc: '你像蜘蛛一样织网：落子互相呼应，喜欢把多个方向连成一张大网。', tip: '继续强化连接感，但也要训练一手直接的杀棋，避免网织好了却收不了官。' },
+    owl: { name: '猫头鹰', emoji: '🦉', tag: '冷静复盘', desc: '你像猫头鹰一样冷静：重视胜率曲线和整盘节奏，不容易被情绪带着走。', tip: '稳健是你的底牌，偶尔也可以试试更激进的选择，提高上限。' },
+    leopard: { name: '猎豹', emoji: '🐆', tag: '速度奇袭', desc: '你像猎豹一样追求速度：喜欢快节奏、突然转变方向，用速度和计算偷袭。', tip: '快之余多确认对手的必杀点，把奇袭建立在算清的前提下。' }
+  };
+  let best = 'tiger', bv = -1;
+  Object.keys(scores).forEach(k => { if (scores[k] > bv) { bv = scores[k]; best = k; } });
+  return Object.assign({ src: src || 'quiz', atk: atk, def: def, calc: calc, stable: stable }, meta[best], { key: best }, extra || {});
+}
+function labDoppelEnsure() {
+  const st = labMem.doppel;
+  if (st.profile) return st.profile;
+  if (st.quizOpen) return null;
+  let prof = null;
+  try {
+    const hist = (typeof learnLoadHistory === 'function') ? learnLoadHistory() : null;
+    const games = (hist && hist.games) || [];
+    const rows = (games.length && typeof learnRadarRows === 'function') ? learnRadarRows(games, 'auto') : [];
+    if (rows.length) {
+      const avg = { atk: 0, def: 0, calc: 0, key: 0, acc: 0, stab: 0 };
+      rows.forEach(r => { Object.keys(avg).forEach(k => { avg[k] += Number(r[k]) || 0; }); });
+      Object.keys(avg).forEach(k => { avg[k] = avg[k] / rows.length; });
+      prof = labProfileFromDims({ atk: avg.atk, def: avg.def, calc: avg.calc, stable: avg.stab }, 'history', { games: rows.length });
+    }
+  } catch (e) {}
+  if (!prof) {
+    const saved = labLSGet('qj_lab_doppel_v1', null);
+    if (saved && saved.key && !saved.quizOpen) prof = saved;
+  }
+  if (prof) st.profile = prof;
+  return st.profile;
+}
+function labDoppelInitBoard() {
+  const st = labMem.doppel;
+  if (!st.board) { st.board = LAB_ZERO_BOARD(); st.board[labIdx(7, 7)] = LAB_B; st.board[labIdx(8, 7)] = LAB_W; st.msg = '你执黑先行，棋风分身执白。'; st.over = false; st.moves = 2; st.turn = LAB_B; }
+  return st.board;
+}
+function labDoppelPickMove(board, prof) {
+  const my = LAB_W, opp = LAB_B;
+  const cands = [];
+  let anyStone = false;
+  for (let i = 0; i < board.length; i++) if (board[i]) { anyStone = true; break; }
+  if (!anyStone) return { x: 7, y: 7 };
+  for (let y = 0; y < LAB_N; y++) for (let x = 0; x < LAB_N; x++) {
+    if (board[labIdx(x, y)] !== LAB_E) continue;
+    let near = false;
+    for (let dy = -2; dy <= 2 && !near; dy++) for (let dx = -2; dx <= 2; dx++) {
+      if (labIn(x + dx, y + dy) && board[labIdx(x + dx, y + dy)]) { near = true; break; }
+    }
+    if (!near) continue;
+    const own = labPointScore(board, x, y, my), block = labPointScore(board, x, y, opp);
+    if (own >= 2000000) return { x: x, y: y, why: '成五' };
+    cands.push({ x: x, y: y, own: own, block: block });
+  }
+  if (!cands.length) return { x: 7, y: 7 };
+  const mustBlock = cands.filter(c => c.block >= 2000000);
+  if (mustBlock.length) { mustBlock.sort((a, b) => b.block - a.block); return { x: mustBlock[0].x, y: mustBlock[0].y, why: '挡杀' }; }
+  cands.forEach(c => {
+    const center = 14 - Math.abs(c.x - 7) - Math.abs(c.y - 7);
+    c.score = c.own * (0.55 + prof.atk / 150) + c.block * (0.55 + prof.def / 150) + center * (1 + prof.calc / 80);
+  });
+  cands.sort((a, b) => b.score - a.score);
+  const pick = cands[0];
+  return { x: pick.x, y: pick.y, why: pick.own > pick.block ? '进攻' : '防守' };
+}
+function labDoppelHTML() {
+  labDoppelEnsure();
+  const st = labMem.doppel;
+  const head = labPanelHead('🪞', '你的棋风分身', '用已计入成长的复盘雷达拟合一个「像你一样下棋」的分身；没有足够历史时做 4 道题生成。', '<span class="lab-badge">' + (st.profile && st.profile.src === 'history' ? '基于 ' + st.profile.games + ' 局复盘' : (st.profile ? '4 题测试生成' : '待生成')) + '</span>');
+  if (!st.profile) {
+    const qi = Math.min(st.quizIdx || 0, LAB_DOPPEL_QUIZ.length - 1), q = LAB_DOPPEL_QUIZ[qi];
+    const opts = q.opts.map((o, i) => '<button type="button" class="lab-quiz-opt" data-lab-act="doppel-opt" data-i="' + i + '"><b>' + 'ABC'[i] + '</b><span>' + o.t + '</span></button>').join('');
+    const dots = LAB_DOPPEL_QUIZ.map((_, i) => '<span class="lab-quiz-dot' + (i < qi ? ' done' : (i === qi ? ' now' : '')) + '"></span>').join('');
+    return head + '<div class="lab-quiz-card"><div class="lab-quiz-dots">' + dots + '</div><div class="lab-quiz-kicker">问题 ' + (qi + 1) + ' / ' + LAB_DOPPEL_QUIZ.length + '</div><h3>' + q.q + '</h3><div class="lab-quiz-opts">' + opts + '</div></div>';
+  }
+  const prof = st.profile;
+  labDoppelInitBoard();
+  const bars = [['进攻', prof.atk], ['防守', prof.def], ['计算', prof.calc], ['稳健', prof.stable]].map(b =>
+    '<div class="lab-bar-row"><span>' + b[0] + '</span><div class="lab-bar"><i style="width:' + labClamp(b[1], 4, 100) + '%"></i></div><b>' + b[1] + '</b></div>').join('');
+  const side = '<div class="lab-avatar-row"><div class="lab-avatar">' + prof.emoji + '</div><div><span class="lab-kicker">你的棋风分身</span><h3>' + prof.name + '型 <em>' + prof.tag + '</em></h3></div></div>' +
+    '<p class="lab-desc">' + prof.desc + '</p>' + bars +
+    '<div class="lab-hint-row"><span class="lab-hint-dot"></span>' + labEsc(st.msg || '你执黑先行，棋风分身执白。') + '</div>' +
+    '<div class="lab-btn-row"><button type="button" class="lab-btn" data-lab-act="doppel-reset">重开一局</button><button type="button" class="lab-btn" data-lab-act="doppel-retake">重新测试棋风</button></div>';
+  return head + '<div class="lab-grid-2">' + labBoardHTML('doppel') + '<div class="lab-sidecard">' + side + '</div></div>';
+}
+function labDoppelDraw() {
+  const canvas = labBoardCanvas('doppel'); if (!canvas) return;
+  const st = labMem.doppel;
+  if (!st.profile) return;
+  const b = labDoppelInitBoard();
+  labDrawBoard(canvas, b, { last: st.last || null });
+}
+function labDoppelClick(pt) {
+  const st = labMem.doppel;
+  if (!st.profile) return;
+  const b = labDoppelInitBoard();
+  if (st.over) { toast('本局已经结束，点「重开一局」再来'); return; }
+  if (b[labIdx(pt.x, pt.y)] !== LAB_E) { toast('这里已经有棋子了'); return; }
+  b[labIdx(pt.x, pt.y)] = LAB_B; st.moves = (st.moves || 0) + 1; st.last = pt;
+  if (labCheckWinAt(b, pt.x, pt.y, LAB_B)) { st.over = true; st.msg = '你击败了自己的棋风分身！这局你的进攻比平时更果断。'; labRenderMain(); return; }
+  const mv = labDoppelPickMove(b, st.profile);
+  if (!mv || b[labIdx(mv.x, mv.y)] !== LAB_E) { st.over = true; st.msg = '棋盘下满了，本局和棋。'; labRenderMain(); return; }
+  b[labIdx(mv.x, mv.y)] = LAB_W; st.last = mv; st.moves++;
+  if (labCheckWinAt(b, mv.x, mv.y, LAB_W)) { st.over = true; st.msg = '分身赢了：它在 ' + labCoord(mv.x, mv.y) + ' 连成五子。它用你的风格打败了你。'; labRenderMain(); return; }
+  st.msg = '分身落子 ' + labCoord(mv.x, mv.y) + '（' + (mv.why === '成五' ? '直接成五' : mv.why === '挡杀' ? '先挡你的杀点' : '按你的' + (mv.why === '进攻' ? '进攻' : '防守') + '偏好') + '）。轮到你。';
+  labRenderMain();
+}
+
+/* ---------------- 4. 复盘电台 / 棋局广播剧 ---------------- */
+function labRadioEnsure(pick) {
+  const rep = pick.rep;
+  const st = labMem.radio;
+  if (st.repId === rep.id && st.segs && st.segs.length) return st;
+  const moves = labRepMoves(rep), mks = labMistakes(rep);
+  const segs = [];
+  const firstMove = moves[0];
+  segs.push({ role: 'narrator', title: '开场', ply: 1, mark: firstMove ? { x: firstMove.x, y: firstMove.y, type: 'info', label: '1' } : null,
+    text: '欢迎收听棋间复盘电台。今天这盘棋一共 ' + moves.length + ' 手，' + (rep.black || '黑方') + ' 对阵 ' + (rep.white || '对手') + '。我们挑出最关键的几手，陪你用几分钟听懂整盘棋。' });
+  if (firstMove) {
+    const firstLesson = labLessonFor(rep, 1);
+    segs.push({ role: 'teacher', title: '第 1 手', ply: 1, mark: { x: firstMove.x, y: firstMove.y, type: 'info', label: '1' },
+      text: (firstLesson && firstLesson.text) ? firstLesson.text : ('开局第一手落在 ' + labCoord(firstMove.x, firstMove.y) + '，先把棋形铺开，看看对手怎么回应。') });
+  }
+  mks.slice(0, 3).forEach((mk, i) => {
+    const mp = labMkPoints(mk);
+    const les = labLessonFor(rep, mk.ply);
+    let text = (les && les.text) ? String(les.text) : (mk.note || ('第 ' + mk.ply + ' 手' + labSideName(mp.side) + '落在 ' + (mk.played || labCoord(mp.played.x, mp.played.y)) + '，这一手让胜率明显下滑。'));
+    if (text.length > 180) text = text.slice(0, 176) + '……';
+    segs.push({ role: 'teacher', title: '第 ' + mk.ply + ' 手', ply: mk.ply, mark: { x: mp.played.x, y: mp.played.y, type: 'bad', label: '?' },
+      best: { x: mp.best.x, y: mp.best.y },
+      text: text });
+    const wb = labPct(mk.wBefore), wa = labPct(mk.wAfter);
+    segs.push({ role: 'narrator', title: '转折 ' + (i + 1), ply: mk.ply, mark: { x: mp.played.x, y: mp.played.y, type: 'bad', label: '?' }, best: { x: mp.best.x, y: mp.best.y },
+      text: '把镜头停在第 ' + mk.ply + ' 手。' + (wb !== null && wa !== null ? '落子方胜率从 ' + wb + '% 掉到 ' + wa + '%，' : '') + '引擎推荐的是 ' + labCoord(mp.best.x, mp.best.y) + '。记住这个画面，下次别再走同样的弯路。' });
+  });
+  if (moves.length) {
+    const goodLes = (rep.moveLessons || []).find(l => l && l.tone === 'good' && Number(l.ply) > 3);
+    if (goodLes) {
+      const p = labParseCoord(goodLes.point);
+      segs.push({ role: 'teacher', title: '第 ' + goodLes.ply + ' 手 · 好手', ply: goodLes.ply, mark: p ? { x: p.x, y: p.y, type: 'best', label: '好' } : null,
+        text: String(goodLes.text || '').slice(0, 180) });
+    }
+    const last = moves[moves.length - 1];
+    segs.push({ role: 'narrator', title: '收尾', ply: moves.length, mark: last ? { x: last.x, y: last.y, type: 'info', label: '末' } : null,
+      text: '复盘电台到这里就结束了。下一盘棋，先记住今天的这 ' + Math.min(3, mks.length || 1) + ' 个瞬间：先看对手杀点，再找自己的先手。我们下期再见。' });
+  }
+  st.repId = rep.id; st.segs = segs; st.idx = 0; st.playing = false; st.done = false;
+  return st;
+}
+function labRadioStopSpeak() {
+  const st = labMem.radio;
+  st.token = (st.token || 0) + 1;
+  if (st.timer) { clearTimeout(st.timer); st.timer = null; }
+  try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
+}
+function labRadioPickVoice(role) {
+  try {
+    if (typeof vcZhVoices === 'function') {
+      const vs = vcZhVoices();
+      if (vs && vs.length) {
+        const prefer = role === 'teacher' ? /Xiaoxiao|Xiaoyi|Huihui|Yaoyao|Female|女/i : /Yunxi|Yunjian|Kangkang|Male|男/i;
+        let v = vs.find(x => prefer.test(String(x.name || ''))) || vs[role === 'narrator' ? Math.min(1, vs.length - 1) : 0];
+        return v || null;
+      }
+    }
+  } catch (e) {}
+  return null;
+}
+function labRadioUpdateUI() {
+  const st = labMem.radio;
+  const play = document.getElementById('lab-radio-play');
+  if (play) play.textContent = st.playing ? '⏸ 暂停电台' : '▶ 播放电台';
+  document.querySelectorAll('.lab-radio-seg').forEach((el, i) => el.classList.toggle('on', i === st.idx));
+  const seg = st.segs[st.idx];
+  if (seg) {
+    const cap = document.getElementById('lab-radio-now');
+    if (cap) cap.textContent = seg.title + ' · ' + (seg.role === 'teacher' ? '林老师' : '旁白');
+    const pick = labPickRep(false);
+    const moves = labRepMoves(pick.rep);
+    const canvas = labBoardCanvas('radio');
+    if (canvas) {
+      const board = labBoardFromMoves(moves, seg.ply);
+      const marks = [];
+      if (seg.mark) marks.push(seg.mark);
+      if (seg.best) marks.push({ x: seg.best.x, y: seg.best.y, type: 'best', label: 'AI' });
+      const lastMv = moves[Math.min(moves.length, seg.ply || 1) - 1];
+      labDrawBoard(canvas, board, { marks: marks, last: lastMv || null });
+    }
+  }
+}
+function labRadioSpeak() {
+  const st = labMem.radio;
+  if (!st.playing) return;
+  const seg = st.segs[st.idx]; if (!seg) { st.playing = false; labRadioUpdateUI(); return; }
+  const token = ++st.token;
+  if (st.timer) { clearTimeout(st.timer); st.timer = null; }
+  const text = String(seg.text || '').replace(/\s+/g, ' ').trim();
+  let advanced = false;
+  const done = () => {
+    if (advanced || token !== st.token || !st.playing) return;
+    advanced = true; if (st.timer) { clearTimeout(st.timer); st.timer = null; }
+    if (st.idx + 1 < st.segs.length) {
+      st.idx++; st.playing = true;
+      labRadioUpdateUI();
+      labRadioSpeak();
+    } else {
+      st.playing = false; st.done = true;
+      labRadioUpdateUI();
+      toast('复盘电台播放完毕');
+    }
+  };
+  let spoke = false;
+  try {
+    if (window.speechSynthesis && typeof SpeechSynthesisUtterance !== 'undefined') {
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'zh-CN'; u.rate = 1.06; u.pitch = seg.role === 'teacher' ? 1.02 : 0.94;
+      const v = labRadioPickVoice(seg.role); if (v) u.voice = v;
+      u.onend = done; u.onerror = done;
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(u);
+      spoke = true;
+    }
+  } catch (e) { spoke = false; }
+  // 无论语音是否可用，都挂一个兜底计时，避免卡在某一段；语音正常结束时 done 内部会清掉
+  st.timer = setTimeout(done, Math.max(2600, Math.min(18000, text.length * (spoke ? 190 : 92))));
+}
+function labRadioToggle() {
+  const st = labMem.radio;
+  if (st.playing) {
+    st.playing = false; labRadioStopSpeak(); labRadioUpdateUI();
+  } else {
+    if (!st.segs || !st.segs.length) return;
+    if (st.done) { st.done = false; st.idx = 0; }
+    st.playing = true; labRadioUpdateUI(); labRadioSpeak();
+  }
+}
+function labRadioMove(delta) {
+  const st = labMem.radio;
+  if (!st.segs || !st.segs.length) return;
+  labRadioStopSpeak();
+  st.playing = false; st.done = false;
+  st.idx = Math.max(0, Math.min(st.segs.length - 1, (st.idx || 0) + delta));
+  labRadioUpdateUI();
+}
+function labRadioSeg(i) {
+  const st = labMem.radio;
+  labRadioStopSpeak();
+  st.playing = false; st.done = false;
+  st.idx = Math.max(0, Math.min(st.segs.length - 1, i));
+  labRadioUpdateUI();
+}
+function labRadioHTML(pick) {
+  const st = labRadioEnsure(pick);
+  const segs = st.segs.map((s, i) =>
+    '<button type="button" class="lab-radio-seg' + (i === st.idx ? ' on' : '') + '" data-lab-act="radio-seg" data-i="' + i + '">' +
+      '<span class="lab-radio-role ' + s.role + '">' + (s.role === 'teacher' ? '师' : '旁') + '</span>' +
+      '<div><b>' + labEsc(s.title) + '</b><p>' + labEsc(s.text.slice(0, 56)) + (s.text.length > 56 ? '…' : '') + '</p></div>' +
+    '</button>').join('');
+  const seg = st.segs[st.idx] || { title: '', text: '', role: 'narrator' };
+  return labPanelHead('📻', '复盘电台 · 棋局广播剧', '把单局复盘编排成 2–3 分钟的林老师 + 旁白节目：字幕、棋盘同步推进，可复制节目单分享。', '<span class="lab-badge">' + (pick.isDemo ? '演示局' : '你的复盘') + '</span>') +
+    '<div class="lab-radio-layout">' + labBoardHTML('radio') +
+    '<div class="lab-sidecard lab-radio-side">' +
+      '<div class="lab-radio-player"><div><span class="lab-kicker">NOW PLAYING</span><b id="lab-radio-now">' + labEsc(seg.title) + ' · ' + (seg.role === 'teacher' ? '林老师' : '旁白') + '</b></div>' +
+      '<div class="lab-radio-ctrls"><button type="button" class="lab-icon-btn" data-lab-act="radio-prev" aria-label="上一段">⏮</button><button type="button" class="lab-btn primary" id="lab-radio-play" data-lab-act="radio-toggle">' + (st.playing ? '⏸ 暂停电台' : '▶ 播放电台') + '</button><button type="button" class="lab-icon-btn" data-lab-act="radio-next" aria-label="下一段">⏭</button></div></div>' +
+      '<div class="lab-radio-script">' + segs + '</div>' +
+      '<div class="lab-radio-foot"><span class="lab-note">首版使用设备语音朗读（支持时自动分配老师/旁白声线），棋盘与字幕始终同步；也可静音当分镜脚本看。</span><button type="button" class="lab-btn" data-lab-act="radio-share">复制节目单</button></div>' +
+    '</div></div>';
+}
+function labRadioShare(pick) {
+  const st = labRadioEnsure(pick);
+  const lines = ['【棋间·复盘电台】' + (pick.rep.black || '黑方') + ' vs ' + (pick.rep.white || '白方') + (pick.rep.result ? ' · ' + pick.rep.result : '')];
+  st.segs.forEach((s, i) => lines.push((i + 1) + '. [' + (s.role === 'teacher' ? '林老师' : '旁白') + '] ' + s.title + '：' + s.text));
+  lines.push('来自棋间 · https://lks524617.github.io/wuziqi-room/#/lab/radio');
+  labCopyText(lines.join('\n'), '已复制复盘电台节目单');
+}
+
+/* ---------------- 5. 逆风翻盘 · 接盘挑战 ---------------- */
+function labRescueChallenges(pick) {
+  const mks = labMistakes(pick.rep);
+  return mks.slice().sort((a, b) => {
+    const wa = labPct(a.wBefore), wb = labPct(b.wBefore);
+    return (wa === null ? 99 : wa) - (wb === null ? 99 : wb);
+  }).slice(0, 6);
+}
+function labRescueState(pick) {
+  const st = labMem.rescue;
+  const day = labToday();
+  if (st.day !== day) { st.day = day; st.idx = labHash('rescue-' + day) % Math.max(1, labRescueChallenges(pick).length); st.attempts = 0; st.solved = false; st.msg = ''; st.wrong = null; }
+  const list = labRescueChallenges(pick);
+  if (!list.length) return [];
+  if (st.idx >= list.length) st.idx = 0;
+  return list;
+}
+function labRescueHTML(pick) {
+  const st = labMem.rescue;
+  const list = labRescueState(pick);
+  if (!list.length) return labPanelHead('⚡', '逆风翻盘 · 接盘挑战', '接手真实对局里的低胜率残局，找出翻盘手。', '') + labEmpty('还没有可接盘的失误局面', '#/insight', '先去复盘一局');
+  const mk = list[st.idx], mp = labMkPoints(mk);
+  const wb = labPct(mk.wBefore), wa = labPct(mk.wAfter);
+  const solvedDays = labLSGet('qj_lab_rescue_v1', {});
+  const todayDone = solvedDays.date === labToday() && (solvedDays.solved || []).indexOf(mk.ply) >= 0;
+  const tabs = list.map((m, i) => '<button type="button" class="lab-pill' + (i === st.idx ? ' on' : '') + '" data-lab-act="rescue-pick" data-i="' + i + '">第 ' + m.ply + ' 手</button>').join('');
+  let side;
+  if (st.solved) {
+    const score = st.attempts === 0 ? 100 : (st.attempts === 1 ? 70 : 45);
+    side = '<div class="lab-result good"><b>接盘成功！</b><p>你在第 ' + (st.attempts + 1) + ' 次尝试找到了 ' + labEsc(mk.best || labCoord(mp.best.x, mp.best.y)) + '，本局评分 <b>' + score + '</b> / 100。</p>' +
+      '<p class="lab-desc">最佳胜率 ' + (wb !== null ? wb + '%' : '—') + '，实战走了 ' + labEsc(mk.played || '') + ' 只剩 ' + (wa !== null ? wa + '%' : '—') + '。接盘手就是要在这 15%–35% 的深水里把局面拉回来。</p>' +
+      (st.attempts === 0 ? '<span class="lab-badge ok">一次命中 ✓</span>' : '') + '</div>' +
+      '<div class="lab-btn-row"><button type="button" class="lab-btn primary" data-lab-act="rescue-next">下一局接盘 →</button><button type="button" class="lab-btn" data-lab-act="rescue-retry">再试一次</button></div>';
+  } else {
+    side = '<div class="lab-rescue-alarm"><span>当前胜率</span><b>' + (wb !== null ? wb + '%' : '低') + '</b><em>' + labSideName(mp.side) + '接手</em></div>' +
+      '<p class="lab-desc">' + labEsc(st.msg || ('这盘棋走到第 ' + mk.ply + ' 手前，' + labSideName(mp.side) + '的胜率只剩 ' + (wb !== null ? wb + '%' : '很低') + '。点棋盘找出你心目中的救命一手！')) + '</p>' +
+      (st.attempts >= 2 ? '<div class="lab-hint-row"><span class="lab-hint-dot"></span>提示：绿圈是引擎推荐点，看看它补住了哪里。</div>' : '<div class="lab-hint-row"><span class="lab-hint-dot"></span>最多试 3 次；试错后会自动出现提示。</div>') +
+      '<div class="lab-btn-row"><button type="button" class="lab-btn" data-lab-act="rescue-retry">清空重来</button></div>';
+  }
+  return labPanelHead('⚡', '逆风翻盘 · 接盘挑战', '从真实对局里截取低胜率局面，你来接手翻盘；每日一局按日期轮换，评分看第几次找到救命手。', '<span class="lab-badge">' + (pick.isDemo ? '演示局' : '你的复盘') + '</span>') +
+    '<div class="lab-toolbar"><span class="lab-tool-label">选择接盘局面</span><div class="lab-pills">' + tabs + '</div>' + (todayDone ? '<span class="lab-badge ok">今日已接盘 ✓</span>' : '') + '</div>' +
+    '<div class="lab-grid-2">' + labBoardHTML('rescue') + '<div class="lab-sidecard">' + side + '<div class="lab-report-note">' + labReportBadge(pick) + '</div></div></div>';
+}
+function labRescueDraw(pick) {
+  const canvas = labBoardCanvas('rescue'); if (!canvas) return;
+  const list = labRescueState(pick), st = labMem.rescue;
+  if (!list.length) return;
+  const mk = list[st.idx], mp = labMkPoints(mk), moves = labRepMoves(pick.rep);
+  const board = labBoardFromMoves(moves, Math.max(0, mk.ply - 1));
+  const marks = [];
+  if (st.wrong) marks.push({ x: st.wrong.x, y: st.wrong.y, type: 'bad', label: '✗' });
+  if (st.solved || st.attempts >= 2) marks.push({ x: mp.best.x, y: mp.best.y, type: 'best', label: '救命' });
+  labDrawBoard(canvas, board, { marks: marks, last: st.wrong || null });
+}
+function labRescueClick(pt, pick) {
+  const st = labMem.rescue, list = labRescueState(pick);
+  if (!list.length || st.solved) return;
+  const mk = list[st.idx], mp = labMkPoints(mk);
+  const ok = pt.x === mp.best.x && pt.y === mp.best.y;
+  if (ok) {
+    st.solved = true; st.wrong = null;
+    const store = labLSGet('qj_lab_rescue_v1', {});
+    const today = labToday();
+    if (store.date !== today) { store.date = today; store.solved = []; }
+    if ((store.solved || []).indexOf(mk.ply) < 0) store.solved.push(mk.ply);
+    labLSSet('qj_lab_rescue_v1', store);
+    toast('接盘成功！');
+  } else {
+    st.attempts++; st.wrong = pt;
+    st.msg = st.attempts >= 3 ? '三次机会用完，先看看绿圈提示点，再点「清空重来」试一次。' : ('这手还不够救命。' + (st.attempts === 1 ? '再算算对手的杀点和自己的先手。' : '再想想：哪一点既堵住对手又能连接自己？'));
+  }
+  labRenderMain();
+}
+
+/* ---------------- 6. 棋局心电图 ---------------- */
+function labEcgSeries(rep) {
+  const lessons = (rep && Array.isArray(rep.moveLessons) ? rep.moveLessons : []).slice().filter(l => l && Number(l.ply) > 0).sort((a, b) => Number(a.ply) - Number(b.ply));
+  const series = [{ ply: 0, wr: 50, lesson: null }];
+  lessons.forEach(l => {
+    const side = l.side === 'W' ? 'W' : 'B';
+    let v = (l.wAfter !== null && l.wAfter !== undefined && l.wAfter !== '' && isFinite(Number(l.wAfter))) ? Number(l.wAfter) : Number(l.wBefore);
+    if (!isFinite(v)) v = 50;
+    let bw = side === 'W' ? (100 - v) : v;
+    bw = labClamp(Math.round(bw), 0, 100);
+    series.push({ ply: Number(l.ply) || series.length, wr: bw, lesson: l });
+  });
+  return series;
+}
+function labEcgEnsure(rep) {
+  const st = labMem.ecg;
+  if (st.repId !== rep.id) { st.repId = rep.id; st.ply = 1; }
+  const series = labEcgSeries(rep);
+  if (st.ply > series.length - 1) st.ply = Math.max(0, series.length - 1);
+  return series;
+}
+function labEcgSVG(series, selectedPly) {
+  const W = 760, H = 300, padL = 42, padR = 16, padT = 18, padB = 32;
+  const maxPly = Math.max(1, series[series.length - 1].ply || 1);
+  const X = ply => padL + (ply / maxPly) * (W - padL - padR);
+  const Y = wr => padT + (1 - labClamp(wr, 0, 100) / 100) * (H - padT - padB);
+  const pts = series.map(p => [X(p.ply), Y(p.wr)]);
+  const line = pts.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
+  const area = 'M' + pts[0][0].toFixed(1) + ',' + (H - padB) + ' L' + pts.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' L') + ' L' + pts[pts.length - 1][0].toFixed(1) + ',' + (H - padB) + ' Z';
+  let grid = '';
+  [0, 25, 50, 75, 100].forEach(v => {
+    const y = Y(v);
+    grid += '<line x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + y.toFixed(1) + '" class="lab-ecg-grid' + (v === 50 ? ' mid' : '') + '"/>' +
+      '<text x="' + (padL - 8) + '" y="' + (y + 4).toFixed(1) + '" text-anchor="end" class="lab-ecg-axis">' + v + '%</text>';
+  });
+  const stepLabel = Math.max(1, Math.ceil(maxPly / 8));
+  for (let p = 0; p <= maxPly; p += stepLabel) {
+    grid += '<text x="' + X(p).toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle" class="lab-ecg-axis">' + (p === 0 ? '开局' : p + '手') + '</text>';
+  }
+  let dots = '';
+  series.forEach((p, i) => {
+    if (i === 0 && series.length > 2) { dots += '<circle cx="' + X(p.ply).toFixed(1) + '" cy="' + Y(p.wr).toFixed(1) + '" r="3" class="lab-ecg-dot"/>'; return; }
+    const bad = p.lesson && p.lesson.tone === 'error';
+    const sel = p.ply === selectedPly;
+    dots += '<circle cx="' + X(p.ply).toFixed(1) + '" cy="' + Y(p.wr).toFixed(1) + '" r="' + (bad ? 6 : 3.6) + '" class="lab-ecg-dot' + (bad ? ' bad' : '') + (sel ? ' sel' : '') + '"/>';
+  });
+  const selPoint = series.find(p => p.ply === selectedPly) || series[0];
+  const guide = selPoint ? '<line x1="' + X(selPoint.ply).toFixed(1) + '" y1="' + padT + '" x2="' + X(selPoint.ply).toFixed(1) + '" y2="' + (H - padB) + '" class="lab-ecg-guide"/>' : '';
+  return '<svg class="lab-ecg-svg" data-lab-ecg="1" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="棋局心电图：黑方胜率曲线">' +
+    '<defs><linearGradient id="labEcgFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c98a42" stop-opacity=".34"/><stop offset="1" stop-color="#c98a42" stop-opacity=".02"/></linearGradient></defs>' +
+    grid + guide + '<path d="' + area + '" fill="url(#labEcgFill)"/>' +
+    '<polyline points="' + line + '" class="lab-ecg-line"/>' + dots +
+    '<text x="' + (W - padR) + '" y="' + (padT - 4) + '" text-anchor="end" class="lab-ecg-axis">黑方胜率</text></svg>';
+}
+function labEcgHTML(pick) {
+  const rep = pick.rep;
+  const series = labEcgEnsure(rep);
+  if (series.length < 3) return labPanelHead('💓', '棋局心电图', '可点击的胜率曲线。', '') + labEmpty('这局复盘还没有逐手胜率数据', '#/insight', '去复盘一局');
+  const st = labMem.ecg, cur = series.find(p => p.ply === st.ply) || series[1];
+  const moves = labRepMoves(rep);
+  // 关键波动：相对上一手的胜率变化最大的几下
+  const swings = series.slice(1).map(p => {
+    const prev = series[series.indexOf(p) - 1] || { wr: 50 };
+    return { ply: p.ply, delta: p.wr - prev.wr, wr: p.wr, from: prev.wr, lesson: p.lesson };
+  }).sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta)).slice(0, 4);
+  const swingHTML = swings.map(s => '<button type="button" class="lab-ecg-key' + (s.ply === st.ply ? ' on' : '') + '" data-lab-act="ecg-goto" data-ply="' + s.ply + '"><b>第 ' + s.ply + ' 手</b><span>' + s.from + '% → ' + s.wr + '%</span><em class="' + (s.delta < 0 ? 'down' : 'up') + '">' + (s.delta > 0 ? '▲ +' : '▼ ') + Math.abs(s.delta) + '%</em></button>').join('');
+  const les = cur.lesson;
+  let detail;
+  if (!les) {
+    detail = '<div class="lab-bigline"><span>开局</span><b>50%</b></div><p class="lab-desc">点击上方曲线或关键波动按钮，跳到任意一手查看棋盘与胜率。</p>';
+  } else {
+    const pt = labParseCoord(les.point || '');
+    const wr = Math.round(cur.wr), pb = labPct(les.wBefore), pa = labPct(les.wAfter);
+    detail = '<div class="lab-bigline"><span>第 ' + cur.ply + ' 手 · ' + labSideName(les.side) + ' ' + (pt ? labCoord(pt.x, pt.y) : labEsc(les.point || '')) + '</span><b>' + wr + '% <small>黑方胜率</small></b></div>' +
+      '<div class="lab-vs-row"><div class="lab-vs-card ' + (les.tone === 'error' ? 'bad' : 'good') + '"><span>' + labEsc(les.grade || les.label || '落子') + '</span><b>' + (les.tone === 'error' ? '损失 ' + labEsc(les.loss || 0) + '%' : '保持节奏') + '</b><em>' + (pb !== null && pa !== null ? '落子方 ' + pb + '% → ' + pa + '%' : '') + '</em></div></div>' +
+      '<p class="lab-desc">' + labEsc(les.text || '') + '</p>' +
+      (les.best ? '<div class="lab-hint-row"><span class="lab-hint-dot"></span>引擎推荐：' + labEsc(les.best) + '</div>' : '');
+  }
+  return labPanelHead('💓', '棋局心电图', '整盘棋的胜率曲线像心电图一样起伏：点击任意点位即可跳到那一手，红点是最刺眼的失误/波动。', '<span class="lab-badge">' + (pick.isDemo ? '演示局' : '你的复盘') + '</span>') +
+    '<div class="lab-ecg-card">' + labEcgSVG(series, st.ply) + '</div>' +
+    '<div class="lab-ecg-keys">' + swingHTML + '</div>' +
+    '<div class="lab-grid-2 lab-ecg-lower">' + labBoardHTML('ecg') + '<div class="lab-sidecard">' + detail +
+      '<div class="lab-btn-row"><button type="button" class="lab-btn" data-lab-act="ecg-step" data-d="-1">← 上一手</button><button type="button" class="lab-btn" data-lab-act="ecg-step" data-d="1">下一手 →</button><button type="button" class="lab-btn" data-lab-act="ecg-share">复制心电图摘要</button></div>' +
+      '<div class="lab-report-note">' + labReportBadge(pick) + '</div></div></div>';
+}
+function labEcgDraw(pick) {
+  const canvas = labBoardCanvas('ecg'); if (!canvas) return;
+  const rep = pick.rep, series = labEcgEnsure(rep), st = labMem.ecg;
+  const cur = series.find(p => p.ply === st.ply) || series[1];
+  if (!cur) return;
+  const moves = labRepMoves(rep);
+  const board = labBoardFromMoves(moves, cur.ply);
+  const marks = [];
+  let last = moves[Math.min(moves.length, cur.ply) - 1] || null;
+  const les = cur.lesson;
+  if (les) {
+    const p = labParseCoord(les.point || '');
+    if (p) { last = p; if (les.tone === 'error') marks.push({ x: p.x, y: p.y, type: 'bad', label: '?' }); }
+    if (les.best) { const bp = labParseCoord(les.best); if (bp) marks.push({ x: bp.x, y: bp.y, type: 'best', label: 'AI' }); }
+  }
+  labDrawBoard(canvas, board, { marks: marks, last: last });
+}
+function labEcgPickX(clientX, svg, series) {
+  const rect = svg.getBoundingClientRect();
+  if (!rect.width) return;
+  const vx = (clientX - rect.left) / rect.width * 760;
+  const padL = 42, padR = 16;
+  const maxPly = Math.max(1, series[series.length - 1].ply || 1);
+  const ply = Math.round(((vx - padL) / (760 - padL - padR)) * maxPly);
+  let best = series[1] || series[0];
+  series.forEach(p => { if (Math.abs(p.ply - ply) < Math.abs(best.ply - ply)) best = p; });
+  labMem.ecg.ply = best.ply;
+  labRenderMain();
+}
+function labEcgShare(pick) {
+  const series = labEcgEnsure(pick.rep);
+  let maxSwing = { from: 50, to: 50, ply: 1, d: 0 };
+  for (let i = 1; i < series.length; i++) {
+    const d = Math.abs(series[i].wr - series[i - 1].wr);
+    if (d > maxSwing.d) maxSwing = { from: series[i - 1].wr, to: series[i].wr, ply: series[i].ply, d: d };
+  }
+  const text = '【棋间·棋局心电图】' + (pick.rep.black || '黑方') + ' vs ' + (pick.rep.white || '白方') + '：共 ' + (series.length - 1) + ' 手，最大心跳在第 ' + maxSwing.ply + ' 手（黑方胜率 ' + maxSwing.from + '% → ' + maxSwing.to + '%）。来棋间看你的棋局心电图：https://lks524617.github.io/wuziqi-room/#/lab/ecg';
+  labCopyText(text, '已复制心电图摘要');
+}
+
+/* ---------------- 7. 残局侦探 · 每日谜案 ---------------- */
+function labDetectiveCases(pick) {
+  const rep = pick.rep, moves = labRepMoves(rep);
+  let mks = labMistakes(rep).map(mk => ({ mk: mk, mp: labMkPoints(mk) })).filter(o => o.mp.best.x !== o.mp.played.x || o.mp.best.y !== o.mp.played.y);
+  if (!mks.length) {
+    const demo = labDemoRep();
+    mks = labMistakes(demo).map(mk => ({ mk: mk, mp: labMkPoints(mk) })).filter(o => o.mp.best.x !== o.mp.played.x || o.mp.best.y !== o.mp.played.y);
+    rep = demo;
+  }
+  return mks.map((o, idx) => {
+    const mk = o.mk, mp = o.mp, ply = Number(mk.ply) || 1;
+    const prefix = labBoardFromMoves(moves, Math.max(0, ply - 1));
+    // 找一个靠近主战区、且不是实战/推荐的诱饵点
+    let decoy = { x: 7, y: 7 };
+    const around = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,-1],[1,-1],[-1,1],[2,0],[0,2],[-2,0],[0,-2]];
+    for (let i = 0; i < around.length; i++) {
+      const p = { x: mp.played.x + around[(i + idx) % around.length][0], y: mp.played.y + around[(i + idx) % around.length][1] };
+      if (labIn(p.x, p.y) && prefix[labIdx(p.x, p.y)] === LAB_E && !(p.x === mp.played.x && p.y === mp.played.y) && !(p.x === mp.best.x && p.y === mp.best.y)) { decoy = p; break; }
+    }
+    const cands = [
+      { x: mp.played.x, y: mp.played.y, role: 'actual' },
+      { x: mp.best.x, y: mp.best.y, role: 'best' },
+      { x: decoy.x, y: decoy.y, role: 'decoy' }
+    ];
+    // 用日期+序号做确定性洗牌
+    const order = [0, 1, 2];
+    order.sort((a, b) => (labHash(labToday() + 'det' + idx + a) % 97) - (labHash(labToday() + 'det' + idx + b) % 97));
+    const candidates = order.map((k, i) => Object.assign({ label: 'ABC'[i] }, cands[k]));
+    return { mk: mk, mp: mp, prefix: prefix, candidates: candidates, idx: idx };
+  });
+}
+function labDetectiveEnsure(pick) {
+  const st = labMem.detective;
+  const cases = labDetectiveCases(pick);
+  const day = labToday();
+  if (st.day !== day || st.initDay !== 1 || st.caseIdx === undefined || st.caseIdx === null || st.caseIdx < 0 || st.caseIdx >= cases.length) {
+    st.day = day; st.initDay = 1; st.caseIdx = labHash('det-' + day) % Math.max(1, cases.length);
+    st.selected = null; st.attempts = 0; st.solved = false; st.msg = '';
+  }
+  return cases;
+}
+function labDetectiveHTML(pick) {
+  const st = labMem.detective, cases = labDetectiveEnsure(pick);
+  if (!cases.length) return labPanelHead('🕵️', '残局侦探 · 每日谜案', '每天一桩棋局悬案。', '') + labEmpty('暂时没有可用的谜案', '#/insight', '去复盘一局');
+  const c = cases[st.caseIdx], mk = c.mk, mp = c.mp;
+  const wb = labPct(mk.wBefore), wa = labPct(mk.wAfter);
+  const solvedStore = labLSGet('qj_lab_detective_v1', { days: [], streak: 0 });
+  const todaySolved = (solvedStore.days || []).indexOf(labToday()) >= 0;
+  const reveal = st.solved || st.attempts >= 2;
+  const opts = c.candidates.map((p, i) => {
+    let cls = 'lab-det-opt';
+    if (st.selected === i || reveal) {
+      if (p.role === 'actual') cls += ' actual';
+      else if (p.role === 'best') cls += ' best';
+      else cls += ' decoy';
+    }
+    let note = '';
+    if (st.selected === i && !st.solved && p.role !== 'actual') note = p.role === 'best' ? '这是引擎推荐的好手，不是败着' : '这不是实战落点';
+    if (reveal) note = p.role === 'actual' ? '实战败着' : (p.role === 'best' ? '引擎推荐好手' : '干扰项');
+    return '<button type="button" class="' + cls + '" data-lab-act="det-pick" data-i="' + i + '"' + ((st.solved || st.attempts >= 2) ? ' disabled' : '') + '><b>' + p.label + '</b><span>候选点</span>' + (note ? '<em>' + note + '</em>' : '') + '</button>';
+  }).join('');
+  let side;
+  if (st.solved) {
+    side = '<div class="lab-result good"><b>破案！</b><p>' + labEsc(st.msg) + '</p><p class="lab-desc">败着是候选 <b>' + c.candidates.find(p => p.role === 'actual').label + '</b>（' + labEsc(mk.played || labCoord(mp.played.x, mp.played.y)) + '）；引擎推荐的好手是候选 <b>' + c.candidates.find(p => p.role === 'best').label + '</b>（' + labEsc(mk.best || labCoord(mp.best.x, mp.best.y)) + '），可保持 ' + (wb !== null ? wb + '%' : '更高') + ' 胜率。</p>' +
+      '<p class="lab-desc">' + labEsc(mk.note || '') + '</p></div>' +
+      '<div class="lab-btn-row"><button type="button" class="lab-btn primary" data-lab-act="det-next">换一桩旧案</button><button type="button" class="lab-btn" data-lab-act="det-retry">重新审案</button></div>';
+  } else {
+    side = '<div class="lab-det-clue"><span>线索 ①</span><p>这一手落下后，落子方的胜率从 <b>' + (wb !== null ? wb + '%' : '更高') + '</b> 跌到 <b>' + (wa !== null ? wa + '%' : '很低') + '</b>，损失约 ' + Math.max(0, Math.round((Number(mk.loss) || 0) * 100)) + '%。</p></div>' +
+      '<div class="lab-det-clue"><span>线索 ②</span><p>棋盘上有 3 个候选点：一个是实战败着，一个是引擎推荐的救命手，一个是干扰项。找出实战真正下出的那一手。</p></div>' +
+      '<div class="lab-result' + (st.msg ? ' bad' : '') + '">' + labEsc(st.msg || '点击棋盘上带字母的候选点，或点下面按钮提交你的判断。') + '</div>' +
+      (todaySolved ? '<div class="lab-badge ok">今日谜案已破 ✓</div>' : '') +
+      '<div class="lab-btn-row"><button type="button" class="lab-btn" data-lab-act="det-retry">重来</button></div>';
+  }
+  return labPanelHead('🕵️', '残局侦探 · 每日谜案', '每天一桩棋局悬案：先看棋盘与两条线索，找出实战真正下出的败着。', '<span class="lab-badge">' + (pick.isDemo ? '演示局' : '你的复盘') + '</span>') +
+    '<div class="lab-toolbar"><span class="lab-tool-label">今日谜案 #' + (st.caseIdx + 1) + '</span><span class="lab-note">' + (todaySolved ? '今日已破案，可以点「换一桩旧案」继续玩。' : '每日 0 点更新；破案记录保存在本设备。') + '</span></div>' +
+    '<div class="lab-grid-2">' + labBoardHTML('detective') + '<div class="lab-sidecard">' + side + '<div class="lab-det-opts">' + opts + '</div><div class="lab-report-note">' + labReportBadge(pick) + '</div></div></div>';
+}
+function labDetectiveDraw(pick) {
+  const canvas = labBoardCanvas('detective'); if (!canvas) return;
+  const cases = labDetectiveEnsure(pick), st = labMem.detective;
+  if (!cases.length) return;
+  const c = cases[st.caseIdx], reveal = st.solved || st.attempts >= 2;
+  const marks = c.candidates.map((p, i) => {
+    let type = 'cand';
+    if (st.selected === i || reveal) {
+      if (p.role === 'actual') type = 'bad';
+      else if (p.role === 'best') type = 'best';
+      else type = 'info';
+    }
+    return { x: p.x, y: p.y, type: type, label: p.label, dash: type === 'cand' };
+  });
+  labDrawBoard(canvas, c.prefix, { marks: marks });
+}
+function labDetectivePick(i, pick) {
+  const st = labMem.detective, cases = labDetectiveEnsure(pick);
+  if (!cases.length) return;
+  const c = cases[st.caseIdx];
+  if (st.solved || st.attempts >= 2) return;
+  const cand = c.candidates[i]; if (!cand) return;
+  st.selected = i;
+  if (cand.role === 'actual') {
+    st.solved = true;
+    st.msg = '破案成功！实战败着就是候选 ' + cand.label + '（' + labCoord(cand.x, cand.y) + '）。';
+    const store = labLSGet('qj_lab_detective_v1', { days: [], streak: 0 });
+    const today = labToday();
+    store.days = Array.isArray(store.days) ? store.days : [];
+    if (store.days.indexOf(today) < 0) {
+      store.days.push(today);
+      if (store.days.length > 60) store.days = store.days.slice(-60);
+      store.streak = (store.streak || 0) + 1;
+    }
+    labLSSet('qj_lab_detective_v1', store);
+    toast('破案成功！');
+  } else {
+    st.attempts++;
+    st.msg = cand.role === 'best' ? '不对，候选 ' + cand.label + ' 是引擎推荐的好手，不是实战败着。' : '不对，候选 ' + cand.label + ' 只是干扰项，没有出现在实战记录里。';
+  }
+  labRenderMain();
+}
+
+/* ---------------- 8. 棋谱流派专辑 ---------------- */
+function labAlbumData() {
+  return [
+    { id: 'puyue', title: '浦月 · 闪电速攻', icon: '⚡', color: '#c96a3a', desc: '用最直接的三条线——斜线、横线、竖线——演示什么叫“先手压到死”。',
+      intro: '欢迎收听浦月流派专辑。浦月讲究开局就抢占外势，用连续的先手逼对手跟着应。这一辑用三盘短小教学谱，听黑棋怎么在九手之内把线连成五子。',
+      tracks: [
+        { title: '斜线穿透', note: '黑棋沿左上到右下的斜线连续施压，白棋虽然也在中间落子，但始终慢半拍。',
+          moves: [[7,7],[8,7],[6,6],[8,8],[5,5],[9,6],[4,4],[10,7],[3,3]],
+          comments: { 1: '黑棋落 H8，先占天元。', 3: '黑棋 G9，斜线开始连接。', 5: '黑棋 F10，斜线三连。', 7: '黑棋 E11，斜线四连，白棋已经拦不住。', 9: '黑棋 D12，五子连珠，闪电收官！' } },
+        { title: '横线压制', note: '黑棋一路横推，白棋在下方同样连成四子，但黑棋先一步成五。',
+          moves: [[7,7],[7,6],[8,7],[8,6],[9,7],[9,6],[10,7],[10,6],[11,7]],
+          comments: { 1: '黑棋 H8 起手。', 3: '黑棋 I8，横向二连。', 5: '黑棋 J8，继续压。', 7: '黑棋 K8，已经四连，两端都能成五。', 9: '黑棋 L8，五连命中！' } },
+        { title: '竖线冲天', note: '黑棋把横线让给对手，自己闷头向上冲，九手成五。',
+          moves: [[7,7],[6,7],[7,8],[6,8],[7,9],[6,9],[7,10],[6,10],[7,11]],
+          comments: { 1: '黑棋 H8。', 3: '黑棋 H7，竖线二连。', 5: '黑棋 H6，三连。', 7: '黑棋 H5，四连。', 9: '黑棋 H4，竖向五连，白棋低头认负。' } }
+      ] },
+    { id: 'yunyue', title: '云月 · 套路杀法', icon: '☁️', color: '#4d7fa8', desc: '像云层一样层层叠加：活二、活三、再做杀。看布局如何转成连续威胁。',
+      intro: '这一辑是云月套路专辑。云月不急着直接冲五，而是一层一层把棋子铺开，等对手一露空档就切换成连续活三与做杀。',
+      tracks: [
+        { title: '活三接力', note: '黑棋先把两个方向都铺成活二，再同时发展成两个活三。',
+          moves: [[7,7],[8,7],[6,6],[8,8],[7,6],[9,6],[5,5],[9,7],[8,9]],
+          comments: { 1: '黑棋 H8 占中。', 3: '黑棋 G9，斜线呼应。', 5: '黑棋 H9，与中心形成连接。', 7: '黑棋 F10，斜线三连开始施压。', 9: '黑棋 I6，另一头也做出活三，白棋左右难顾。' } },
+        { title: '交换与反先', note: '白棋试图反先，黑棋用一个四手逼应重新拿回节奏。',
+          moves: [[7,7],[8,8],[6,7],[9,9],[7,8],[9,7],[8,6],[10,8],[8,9]],
+          comments: { 1: '黑棋 H8。', 3: '黑棋 G8，放弃斜线改走横线。', 5: '黑棋 H7，先补住自己的断点。', 7: '黑棋 I9，反手做出冲四威胁。', 9: '黑棋 I6，继续连攻，白棋完全被牵着走。' } },
+        { title: '双活三陷阱', note: '看似随手的一手，其实同时制造两个活三，白棋无法同时防守。',
+          moves: [[7,7],[8,7],[7,6],[8,8],[6,7],[9,7],[7,8],[9,6],[7,9]],
+          comments: { 1: '黑棋 H8。', 3: '黑棋 H9，竖向发展。', 5: '黑棋 G8，横向也伸出一手。', 7: '黑棋 H7，竖线活三成形。', 9: '黑棋 H6，竖线变成活四，白棋已经无解。' } }
+      ] },
+    { id: 'ironwall', title: '铁壁 · 防守反击', icon: '🛡', color: '#4f8a70', desc: '白棋后手也能赢：先站稳，再抓对手进攻留下的空档反杀。',
+      intro: '铁壁专辑专门讲防守反击。白棋虽然后手，但只要守住关键点，对手的每一次冒进都会变成自己的机会。',
+      tracks: [
+        { title: '后手垂直反击', note: '黑棋四处落子，白棋默默把竖线连成五。',
+          moves: [[7,7],[8,7],[6,7],[8,8],[7,6],[8,9],[6,6],[8,10],[5,7],[8,11]],
+          comments: { 2: '白棋 I8，先站住中线。', 4: '白棋 I7，竖向二连。', 6: '白棋 I6，三连。', 8: '白棋 I5，四连，黑棋才反应过来。', 10: '白棋 I4，五连！后手反击成功。' } },
+        { title: '横线反杀', note: '黑棋中央施压，白棋悄悄在左边横线蓄力，十手终结。',
+          moves: [[7,7],[6,7],[7,8],[5,7],[7,9],[4,7],[8,8],[3,7],[8,9],[2,7]],
+          comments: { 2: '白棋 G8，挡在黑棋旁边。', 4: '白棋 F8，横线二连。', 6: '白棋 E8，三连。', 8: '白棋 D8，四连。', 10: '白棋 C8，横线五连，黑棋的进攻全部落空。' } },
+        { title: '先补后攻', note: '白棋先补自己的断点，逼黑棋来攻，再用反四拿到主动。',
+          moves: [[7,7],[8,8],[7,6],[8,7],[8,6],[9,7],[6,5],[7,8],[6,7],[10,7]],
+          comments: { 2: '白棋 I7，先补斜线。', 4: '白棋 I8，横向连接。', 6: '白棋 J8，继续压住黑棋。', 8: '白棋 H7，堵住黑棋竖向。', 10: '白棋 K8，横向四连并反先。' } }
+      ] },
+    { id: 'master', title: '名局 · 攻防节奏', icon: '🏆', color: '#8a5db8', desc: '三盘节奏不同的教学名局：中央绞杀、边线奇袭、白棋逆转。',
+      intro: '最后一辑是名局赏析。我们挑选三盘节奏完全不同的教学谱：有中央绞杀，有边线奇袭，也有白棋逆转。听的时候注意每一手的方向感。',
+      tracks: [
+        { title: '中央绞杀', note: '黑棋从天元出发，斜线一路贯穿中央。',
+          moves: [[7,7],[6,7],[8,8],[6,6],[9,9],[8,6],[10,10],[9,7],[11,11]],
+          comments: { 1: '黑棋 H8。', 3: '黑棋 I7，斜线起步。', 5: '黑棋 J6，三连。', 7: '黑棋 K5，四连，两端全开。', 9: '黑棋 L4，中央斜线五连。' } },
+        { title: '边线奇袭', note: '黑棋舍弃中央，在上边线悄悄连成五子。',
+          moves: [[4,3],[7,7],[5,3],[8,7],[6,3],[9,7],[7,3],[10,7],[8,3]],
+          comments: { 1: '黑棋 E12，直接落在边线。', 3: '黑棋 F12，边线二连。', 5: '黑棋 G12，三连。', 7: '黑棋 H12，四连。', 9: '黑棋 I12，边线五连，奇袭得手。' } },
+        { title: '白棋逆转', note: '黑棋开局占优，白棋用一条斜线完成逆转。',
+          moves: [[7,7],[8,8],[7,8],[9,9],[9,7],[10,10],[6,9],[11,11],[10,7],[12,12]],
+          comments: { 2: '白棋 I7，先跟随黑棋。', 4: '白棋 J6，斜线二连。', 6: '白棋 K5，三连，开始反压。', 8: '白棋 L4，四连。', 10: '白棋 M3，斜线五连，完成逆转！' } }
+      ] }
+  ];
+}
+function labAlbumEnsure() {
+  const st = labMem.album;
+  const data = labAlbumData();
+  if (st.album === undefined || st.album === null || st.album >= data.length) st.album = 0;
+  if (st.track === undefined || st.track === null || st.track >= data[st.album].tracks.length) st.track = 0;
+  if (!st.step || st.step < 1) st.step = 1;
+  return data;
+}
+function labAlbumStopTimer() {
+  const st = labMem.album;
+  if (st.timer) { clearTimeout(st.timer); st.timer = null; }
+  st.playing = false;
+}
+function labAlbumHTML() {
+  const st = labMem.album, data = labAlbumEnsure();
+  const al = data[st.album], tr = al.tracks[st.track];
+  const maxStep = tr.moves.length;
+  st.step = Math.max(1, Math.min(maxStep, st.step));
+  const albums = data.map((a, i) => '<button type="button" class="lab-album-card' + (i === st.album ? ' on' : '') + '" style="--ac:' + a.color + '" data-lab-act="album-pick" data-i="' + i + '"><span>' + a.icon + '</span><b>' + a.title + '</b><em>' + a.tracks.length + ' 首教学谱</em></button>').join('');
+  const tracks = al.tracks.map((t, i) => '<button type="button" class="lab-album-track' + (i === st.track ? ' on' : '') + '" data-lab-act="album-track" data-i="' + i + '"><b>0' + (i + 1) + ' · ' + t.title + '</b><span>' + t.moves.length + ' 手 · ' + labEsc(t.note) + '</span></button>').join('');
+  const comment = tr.comments[st.step] || ('第 ' + st.step + ' 手 · ' + ((st.step - 1) % 2 === 0 ? '黑方' : '白方') + '落在 ' + labCoord(tr.moves[st.step - 1][0], tr.moves[st.step - 1][1]) + '。');
+  return labPanelHead('💿', '棋谱流派专辑', '把棋谱做成专辑：4 张流派专辑、12 首可播放教学谱，当前手有文字解说，可听导读。', '<button type="button" class="lab-btn" data-lab-act="album-audio">🔊 听专辑导读</button>') +
+    '<div class="lab-album-cards">' + albums + '</div>' +
+    '<div class="lab-album-intro"><div><span class="lab-kicker">' + al.icon + ' ALBUM</span><h3>' + al.title + '</h3><p>' + al.desc + '</p></div><p class="lab-note">' + al.intro + '</p></div>' +
+    '<div class="lab-album-layout">' + labBoardHTML('album') + '<div class="lab-sidecard lab-album-side">' +
+      '<div class="lab-album-now"><span class="lab-kicker">NOW PLAYING</span><h3>' + tr.title + '</h3><p>' + labEsc(tr.note) + '</p></div>' +
+      '<div class="lab-album-progress"><span>第 ' + st.step + ' / ' + maxStep + ' 手</span><div class="lab-bar"><i style="width:' + Math.round(st.step / maxStep * 100) + '%"></i></div></div>' +
+      '<div class="lab-album-comment">' + labEsc(comment) + '</div>' +
+      '<div class="lab-album-ctrls"><button type="button" class="lab-btn" data-lab-act="album-step" data-d="-1">← 上一手</button><button type="button" class="lab-btn primary" data-lab-act="album-play">' + (st.playing ? '⏸ 暂停' : '▶ 播放') + '</button><button type="button" class="lab-btn" data-lab-act="album-step" data-d="1">下一手 →</button></div>' +
+      '<div class="lab-album-tracks">' + tracks + '</div>' +
+      '<div class="lab-btn-row"><a class="lab-btn" href="#/library">去棋谱库 →</a><a class="lab-btn" href="#/course">去有声课件 →</a></div>' +
+    '</div></div>';
+}
+function labAlbumDraw() {
+  const canvas = labBoardCanvas('album'); if (!canvas) return;
+  const st = labMem.album, data = labAlbumEnsure(), tr = data[st.album].tracks[st.track];
+  const moves = tr.moves.slice(0, Math.max(1, st.step)).map((p, i) => ({ x: p[0], y: p[1], color: i % 2 === 0 ? LAB_B : LAB_W }));
+  const board = labBoardFromMoves(moves, moves.length);
+  const last = moves[moves.length - 1];
+  labDrawBoard(canvas, board, { last: last });
+}
+function labAlbumStep(delta) {
+  labAlbumStopTimer();
+  const st = labMem.album, data = labAlbumEnsure(), tr = data[st.album].tracks[st.track];
+  const next = Math.max(1, Math.min(tr.moves.length, st.step + delta));
+  st.step = next;
+  labRenderMain();
+}
+function labAlbumPlay() {
+  const st = labMem.album, data = labAlbumEnsure(), tr = data[st.album].tracks[st.track];
+  if (st.playing) { labAlbumStopTimer(); labRenderMain(); return; }
+  if (st.step >= tr.moves.length) st.step = 1;
+  st.playing = true;
+  const tick = () => {
+    if (!st.playing) return;
+    if (st.step >= tr.moves.length) { labAlbumStopTimer(); labRenderMain(); return; }
+    st.step++;
+    labRenderMain();
+    if (st.playing) st.timer = setTimeout(tick, 950);
+  };
+  labRenderMain();
+  st.timer = setTimeout(tick, 500);
+}
+function labAlbumSpeakIntro() {
+  try {
+    if (!window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') { toast('当前浏览器不支持语音朗读'); return; }
+    const st = labMem.album, data = labAlbumEnsure(), al = data[st.album], tr = al.tracks[st.track];
+    const text = al.intro + ' 当前播放：' + tr.title + '。' + tr.note;
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'zh-CN'; u.rate = 1.05; u.pitch = 0.98;
+    const v = labRadioPickVoice('teacher'); if (v) u.voice = v;
+    window.speechSynthesis.speak(u);
+    toast('正在播放专辑导读');
+  } catch (e) { toast('当前环境不支持语音朗读'); }
+}
+
+/* ---------------- 10. 观战 · 下一手竞猜（练习 + 真实联机观战挂件） ---------------- */
+function labGuessStore() { const o = labLSGet('qj_lab_watchguess_v1', { pts: 0, streak: 0, best: 0 }); return { pts: Number(o.pts) || 0, streak: Number(o.streak) || 0, best: Number(o.best) || 0 }; }
+function labGuessSave(o) { labLSSet('qj_lab_watchguess_v1', o); }
+function labGuessReset() {
+  labMem.guess = { shown: 1, score: 0, streak: 0, msg: '点击棋盘任意空点，猜下一手会下在哪里。', marks: [], done: false };
+  labRenderMain();
+}
+function labGuessHTML() {
+  const st = labMem.guess, demo = labDemoRep(), moves = labRepMoves(demo);
+  const store = labGuessStore();
+  const nextSide = (st.shown % 2 === 0) ? '黑方' : '白方';
+  return labPanelHead('🎯', '观战 · 下一手竞猜', '看棋猜下一手：猜中攒积分，纯娱乐。真实联机观战时，右侧会自动出现竞猜面板，直接点棋盘猜下一手；下面先开一局演练。', '<span class="lab-badge">积分 ' + store.pts + ' · 连中 ' + store.streak + '</span>') +
+    '<div class="lab-toolbar"><span class="lab-badge">单机演练</span><span class="lab-note">演练用内置演示棋谱：每步在棋盘空点猜下一手，猜完自动亮出答案并进入下一步。真实观战入口：</span><a class="lab-btn primary" href="#/room">去联机房间 →</a></div>' +
+    '<div class="lab-grid-2">' + labBoardHTML('guess') + '<div class="lab-sidecard">' +
+      '<div class="lab-bigline"><span>轮到 ' + nextSide + ' 落子</span><b>' + (st.done ? '演练结束' : (st.shown + 1) + ' / ' + moves.length + ' 手') + '</b></div>' +
+      '<div class="lab-stat-row"><div><span>本局得分</span><b>' + st.score + '</b></div><div><span>连续猜中</span><b>' + st.streak + '</b></div><div><span>累计积分</span><b>' + store.pts + '</b></div></div>' +
+      '<div class="lab-result' + (st.done ? ' good' : '') + '">' + labEsc(st.msg) + '</div>' +
+      '<div class="lab-btn-row"><button type="button" class="lab-btn" data-lab-act="guess-reset">重新演练</button><a class="lab-btn" href="#/lab/animal">去测棋风动物 →</a></div>' +
+      '<div class="lab-hint-row"><span class="lab-hint-dot"></span>真实观战：进入别人房间的观战链接后，点棋盘任意空点即可竞猜；猜中 +10 分，新对局自动重置竞猜状态。</div>' +
+    '</div></div>';
+}
+function labGuessDraw() {
+  const canvas = labBoardCanvas('guess'); if (!canvas) return;
+  const st = labMem.guess, moves = labRepMoves(labDemoRep());
+  const shown = Math.max(1, Math.min(moves.length, st.shown));
+  const board = labBoardFromMoves(moves, shown);
+  const last = moves[shown - 1];
+  labDrawBoard(canvas, board, { last: last, marks: st.marks || [] });
+}
+function labGuessClick(pt) {
+  const st = labMem.guess, moves = labRepMoves(labDemoRep());
+  if (st.done) { toast('演练已结束，点「重新演练」再来'); return; }
+  if (st.shown >= moves.length) { st.done = true; st.msg = '全部手数已经猜完，演练结束！'; labRenderMain(); return; }
+  const board = labBoardFromMoves(moves, st.shown);
+  if (board[labIdx(pt.x, pt.y)] !== LAB_E) { toast('这里已经有棋子了'); return; }
+  const actual = moves[st.shown];
+  const ok = pt.x === actual.x && pt.y === actual.y;
+  st.score += ok ? 10 : 0;
+  st.streak = ok ? st.streak + 1 : 0;
+  const store = labGuessStore(); store.pts += ok ? 10 : 0; store.best = Math.max(store.best, st.streak); store.streak = st.streak; labGuessSave(store);
+  st.marks = [];
+  if (!ok) st.marks.push({ x: pt.x, y: pt.y, type: 'bad', label: '猜' });
+  st.marks.push({ x: actual.x, y: actual.y, type: 'best', label: '正' });
+  st.msg = (ok ? '猜中了！下一手确实是 ' : '没猜中，下一手是 ') + labCoord(actual.x, actual.y) + '（' + (st.shown % 2 === 0 ? '黑方' : '白方') + '）。' + (ok ? ' +10 分' : '');
+  st.shown++;
+  if (st.shown >= moves.length) { st.done = true; st.msg += ' 全谱猜完，本局得分 ' + st.score + '！'; }
+  labRenderMain();
+}
+/* 真实观战挂件 */
+let labWatchState = { gameKey: '', guess: null, guessLen: 0, lastResult: '', lastHtml: '', scoreInGame: 0 };
+let labWatchTimer = null;
+function labWatchSpectating() {
+  try { return typeof mode !== 'undefined' && mode === 'room' && typeof mySeat !== 'undefined' && mySeat === null && typeof room !== 'undefined' && !!room && typeof game !== 'undefined' && !!game && game.status === 'playing'; } catch (e) { return false; }
+}
+function labWatchTick() {
+  try {
+    let wg = document.getElementById('lab-watch-guess');
+    const col = document.querySelector('#view-game .side-column');
+    const gameEl = document.getElementById('view-game');
+    const spectator = labWatchSpectating() && gameEl && !gameEl.classList.contains('hidden');
+    if (!spectator) {
+      if (wg) wg.classList.add('hidden');
+      labWatchState.gameKey = ''; labWatchState.guess = null; labWatchState.lastHtml = '';
+      return;
+    }
+    if (!wg && col) { wg = document.createElement('div'); wg.id = 'lab-watch-guess'; wg.className = 'lab-watch-guess hidden'; col.insertBefore(wg, col.firstChild); }
+    if (!wg) return;
+    wg.classList.remove('hidden');
+    const gameKey = (room && room.code ? room.code : '') + '|' + (game.startedAt || 0);
+    if (labWatchState.gameKey !== gameKey) {
+      labWatchState = { gameKey: gameKey, guess: null, guessLen: 0, lastResult: '新对局开始！点击棋盘空点猜下一手。', lastHtml: '', scoreInGame: 0 };
+    }
+    const moves = Array.isArray(game.moves) ? game.moves : [];
+    const len = moves.length;
+    // 有新落子：结算上一注
+    if (labWatchState.guess && len > labWatchState.guessLen) {
+      const nm = moves[labWatchState.guessLen];
+      const store = labGuessStore();
+      if (nm && labWatchState.guess.x === nm.x && labWatchState.guess.y === nm.y) {
+        store.pts += 10; store.streak += 1; store.best = Math.max(store.best, store.streak);
+        labWatchState.scoreInGame += 10;
+        labWatchState.lastResult = '🎉 猜中了 ' + labCoord(nm.x, nm.y) + '！+10 分，连中 ' + store.streak + ' 手。';
+        try { toast('猜中下一手！+10 分'); } catch (e) {}
+      } else {
+        store.streak = 0;
+        labWatchState.lastResult = '没猜中，实际下一手是 ' + (nm ? labCoord(nm.x, nm.y) : '—') + '。继续猜下一手！';
+      }
+      labGuessSave(store);
+      labWatchState.guess = null;
+    }
+    labWatchState.guessLen = len;
+    const store = labGuessStore();
+    let guessTxt = '';
+    if (labWatchState.guess) guessTxt = '<div class="lab-wg-picked">你已猜 <b>' + labCoord(labWatchState.guess.x, labWatchState.guess.y) + '</b>，等下一手落子… <button type="button" class="lab-wg-link" data-lab-act="wg-cancel">取消</button></div>';
+    else guessTxt = '<div class="lab-wg-prompt">轮到 <b>' + (len % 2 === 0 ? '黑方' : '白方') + '</b> 落子 · 直接点击棋盘空点猜下一手</div>';
+    const html = '<div class="lab-wg-head"><b>🎯 观战 · 下一手竞猜</b><span>积分 <b>' + store.pts + '</b> · 连中 <b>' + store.streak + '</b></span></div>' +
+      guessTxt + (labWatchState.lastResult ? '<div class="lab-wg-result">' + labEsc(labWatchState.lastResult) + '</div>' : '') +
+      '<div class="lab-wg-foot"><span>娱乐玩法，不影响对局</span><button type="button" class="lab-wg-link" data-lab-act="wg-reset">重置积分</button></div>';
+    if (html !== labWatchState.lastHtml) { wg.innerHTML = html; labWatchState.lastHtml = html; }
+    else if (!wg.firstChild) { wg.innerHTML = html; labWatchState.lastHtml = html; }
+  } catch (e) {}
+}
+function labWatchCanvasClick(ev) {
+  const wg = document.getElementById('lab-watch-guess');
+  if (!wg || wg.classList.contains('hidden') || !labWatchSpectating()) return;
+  if (labWatchState.guess) { try { toast('已经猜了一手，等下一手落子'); } catch (e) {} ev.preventDefault(); ev.stopImmediatePropagation(); return; }
+  const canvas = document.getElementById('board-canvas');
+  if (!canvas || ev.target !== canvas) return;
+  const rect = canvas.getBoundingClientRect();
+  const S = Math.min(rect.width, rect.height), pad = S * 0.055, cell = (S - pad * 2) / (LAB_N - 1);
+  const cx = ev.clientX - rect.left, cy = ev.clientY - rect.top;
+  const x = Math.round((cx - pad) / cell), y = Math.round((cy - pad) / cell);
+  if (!labIn(x, y) || Math.abs(cx - (pad + x * cell)) > cell * 0.62 || Math.abs(cy - (pad + y * cell)) > cell * 0.62) return;
+  const moves = Array.isArray(game.moves) ? game.moves : [];
+  const board = labBoardFromMoves(moves, moves.length);
+  ev.preventDefault(); ev.stopImmediatePropagation();
+  if (board[labIdx(x, y)] !== LAB_E) { try { toast('这里已经有棋子了，换个空点猜'); } catch (e) {} return; }
+  labWatchState.guess = { x: x, y: y };
+  labWatchState.guessLen = moves.length;
+  labWatchState.lastResult = '';
+  labWatchTick();
+  try { toast('已猜 ' + labCoord(x, y) + '，等下一手'); } catch (e) {}
+}
+
+/* ---------------- 9. 每日训练处方 ---------------- */
+const LAB_RX_STEPS = [
+  { key: 'warm', icon: '🔥', name: '热身一题', desc: '今日一题 · 约 1 分钟' },
+  { key: 'error', icon: '🧩', name: '错题重做', desc: '把复盘错题重新走一遍' },
+  { key: 'theory', icon: '📜', name: '棋理卡', desc: '每天一句能立刻用上的棋理' },
+  { key: 'review', icon: '🎞', name: '复盘复习', desc: '回看最近一次 AI 教练复盘' }
+];
+const LAB_RX_THEORIES = [
+  { title: '先手比速度更重要', text: '连续先手才是进攻的命脉。每落一手先问：这手之后，对手是必须应，还是可以反过来攻我？' },
+  { title: '冲四不是越多越好', text: '没有后续的冲四只是帮对手做棋。冲四前先算清：对手挡在哪里，我下一手还能不能继续先手？' },
+  { title: '落子前先数对手的杀点', text: '对手活三、冲四、成五点先数一遍，再想自己的进攻。漏防一次，可能整盘努力都白费。' },
+  { title: '活三的两端都要看', text: '判断活三强不强，不只看三颗子，还要看两端有没有被堵、能不能升级成活四。' },
+  { title: '优势时先补反击点', text: '领先之后最怕的不是慢，而是给对手留一个反冲四。优势局先补掉自己的断点，再扩大战果。' },
+  { title: '禁手是黑棋的边界', text: '黑棋占优时越要留意三三、四四和长连。落子前先看落点合法性，棋形再漂亮也不能踩线。' },
+  { title: '连续冲四要算到成五', text: 'VCF 不是走一步看一步，而是倒着算：最后一手怎么成五，前面每一手都必须带四逼应。' },
+  { title: '做杀要有后续', text: '做杀不是摆一个好看的三，而是让对手怎么防都挡不住下一波。没有后续的“杀形”只是空架子。' },
+  { title: '别替对手做棋', text: '有些挡法会把自己的棋形撞坏，反而帮对手连成好形。防守也要选方向，能用反先的挡法优先。' },
+  { title: '中央不等于一切', text: '中央好，但边线的连续先手同样能赢。看的是连接和速度，不是棋子离中心有多近。' },
+  { title: '败着常藏在顺手一挡', text: '很多败着看起来像“自然的一手”。落子前多停一秒：这手是挡住了对手，还是只挡住了自己的路？' },
+  { title: '复盘只看关键三手', text: '一盘棋不需要每手都完美。抓住最伤胜率的关键三手，弄懂为什么错、正确的一手在哪里，就足够进步。' }
+];
+function labRxLoad() {
+  const key = labToday();
+  let o = labLSGet('qj_lab_rx_v1', null);
+  if (!o || o.date !== key || !o.steps) { o = { date: key, steps: { warm: false, error: false, theory: false, review: false }, stamps: 0 }; labLSSet('qj_lab_rx_v1', o); }
+  ['warm', 'error', 'theory', 'review'].forEach(k => { o.steps[k] = !!o.steps[k]; });
+  return o;
+}
+function labRxTheory() { const list = LAB_RX_THEORIES; return list[labHash('rx-' + labToday()) % list.length]; }
+function labRxErr() {
+  try { const items = learnErrorsLoad().items || []; return items.find(x => x.state === 'pending' || x.state === 'inbank' || !x.state) || null; } catch (e) { return null; }
+}
+function labRxStepMeta(key, rx) {
+  const th = labRxTheory(), err = labRxErr();
+  let desc = '';
+  if (key === 'warm') { let doneDaily = false; try { const p = pzLoadProgress(); const d = pzDailyPick(); doneDaily = !!(p.daily && p.daily[d.date] && p.daily[d.date].done); } catch (e) {} desc = doneDaily ? '今日一题已解 ✓ 再刷一题巩固' : '今日一题，保持手感'; }
+  else if (key === 'error') desc = err ? ('还有一道「' + (err.cat ? '复盘' : '') + '错题」待重做') : '暂无待练错题，随机来一题';
+  else if (key === 'theory') desc = th.title;
+  else if (key === 'review') desc = (function () { try { return learnLoadCoach() ? '打开最近 AI 教练复盘' : '去棋局洞察复盘一局'; } catch (e) { return '去复盘一局'; } })();
+  return desc;
+}
+function labRxCardHTML() {
+  const rx = labRxLoad();
+  const done = LAB_RX_STEPS.filter(s => rx.steps[s.key]).length;
+  const rows = LAB_RX_STEPS.map(s => {
+    const on = !!rx.steps[s.key];
+    return '<div class="lab-rx-step' + (on ? ' done' : '') + '">' +
+      '<button type="button" class="lab-rx-check" data-lab-rx-act="toggle" data-step="' + s.key + '" aria-label="标记' + s.name + '完成" aria-pressed="' + on + '">' + (on ? '✓' : '') + '</button>' +
+      '<div class="lab-rx-info"><b>' + s.icon + ' ' + s.name + '</b><span>' + labEsc(labRxStepMeta(s.key, rx)) + '</span></div>' +
+      '<button type="button" class="lab-rx-go" data-lab-rx-act="go" data-step="' + s.key + '">' + (on ? '再做' : '开始') + ' →</button>' +
+    '</div>';
+  }).join('');
+  const allDone = done >= 4;
+  return '<section class="lab-rx-card" id="lab-rx-card">' +
+    '<div class="lab-rx-head"><div><b>🩺 今日训练处方</b><span>每天 5 分钟：热身 → 错题 → 棋理 → 复盘，今天已盖章 <b>' + done + ' / 4</b>' + (allDone ? ' · 今日处方完成 🎉' : '') + '</span></div>' +
+    '<div class="lab-rx-stamps">' + LAB_RX_STEPS.map(s => '<i class="' + (rx.steps[s.key] ? 'on' : '') + '" title="' + s.name + '"></i>').join('') + '</div></div>' +
+    '<div class="lab-rx-grid">' + rows + '</div>' +
+    '<div class="lab-rx-foot"><button type="button" class="lab-btn primary" data-lab-rx-act="start">' + (allDone ? '今日已完成 · 点我回顾' : '一键开始今日处方 →') + '</button><a class="lab-btn" href="#/lab/rx">在实验室里看完整处方</a></div>' +
+  '</section>';
+}
+function labRxPanelHTML() {
+  const rx = labRxLoad(), th = labRxTheory();
+  return labPanelHead('🩺', '每日训练处方', '每天自动生成一张 5 分钟处方：热身题 + 复盘错题 + 棋理卡 + 复盘复习，完成一步盖一个章。', '<span class="lab-badge">今天 ' + rx.date + '</span>') +
+    labRxCardHTML() +
+    '<div class="lab-rx-theory"><span class="lab-kicker">TODAY\'S 棋理卡</span><h3>' + th.title + '</h3><p>' + th.text + '</p></div>' +
+    '<div class="lab-grid-2 lab-rx-extra"><div class="lab-sidecard"><h3>为什么这样安排？</h3><p class="lab-desc">先用一道简单题把手感热起来，再趁记忆新鲜重做一道复盘错题；棋理卡负责把方法讲清楚，最后用 AI 教练复盘把方法放回整盘棋里。四步合计约 5 分钟，适合每天固定打卡。</p></div>' +
+    '<div class="lab-sidecard"><h3>今日进度</h3><div class="lab-stat-row"><div><span>已完成</span><b>' + Object.keys(rx.steps).filter(k => rx.steps[k]).length + ' / 4</b></div><div><span>今日一题</span><b>可重复</b></div><div><span>记录</span><b>仅本设备</b></div></div></div></div>';
+}
+function labRxRefresh() {
+  try { const el = document.getElementById('lab-rx-card'); if (el) el.outerHTML = labRxCardHTML(); } catch (e) {}
+  if (labCurrent === 'rx') { const main = document.getElementById('lab-main'); if (main) { main.innerHTML = labMainHTML(); labAfterMain(); } }
+}
+function labRxToggle(step) {
+  const rx = labRxLoad();
+  rx.steps[step] = !rx.steps[step];
+  rx.stamps = Object.keys(rx.steps).filter(k => rx.steps[k]).length;
+  labLSSet('qj_lab_rx_v1', rx);
+  labRxRefresh();
+}
+function labRxGo(step) {
+  if (step === 'warm') {
+    try { learnGoPuzzle({ type: 'daily' }); } catch (e) { location.hash = '#/puzzle'; }
+    return;
+  }
+  if (step === 'error') {
+    const err = labRxErr();
+    if (err) { try { const ok = learnErrOpenQuiz(err.id); if (ok) return; } catch (e) {} }
+    try { learnGoPuzzle({ type: 'random' }); } catch (e) { location.hash = '#/puzzle'; }
+    return;
+  }
+  if (step === 'theory') {
+    if (labCurrent === 'rx') { labRxToggle('theory'); }
+    else { location.hash = '#/lab/rx'; }
+    return;
+  }
+  if (step === 'review') {
+    let opened = false;
+    try { const rep = learnLoadCoach(); if (rep && rep.v && typeof learnCoachOpen === 'function') opened = learnCoachOpen(0); } catch (e) { opened = false; }
+    if (!opened) location.hash = '#/insight';
+  }
+}
+
+/* ---------------- 11. 棋风动物图鉴 ---------------- */
+const LAB_ANIMAL_QUIZ = [
+  { q: '开局第一手，你通常会……', opts: [
+    { t: '直奔中心，先抢气势', s: { atk: 3, def: 0, calc: 1, stable: 0 } },
+    { t: '先看边角和连接，稳一点', s: { atk: 0, def: 3, calc: 1, stable: 1 } },
+    { t: '布一个后面能用的陷阱', s: { atk: 1, def: 1, calc: 3, stable: 0 } }
+  ]},
+  { q: '对手突然冲四，你会……', opts: [
+    { t: '反手冲四，看谁先怕', s: { atk: 3, def: 0, calc: 1, stable: 0 } },
+    { t: '先挡再说，稳住局面', s: { atk: 0, def: 3, calc: 1, stable: 2 } },
+    { t: '把对手所有后续杀点算一遍', s: { atk: 0, def: 2, calc: 3, stable: 1 } }
+  ]},
+  { q: '发现一个可能成五的杀法，但有点冒险，你……', opts: [
+    { t: '先冲了再说，机会难得', s: { atk: 3, def: 0, calc: 0, stable: 0 } },
+    { t: '算清楚没有反杀才动手', s: { atk: 1, def: 1, calc: 3, stable: 2 } },
+    { t: '太冒险了，先补厚自己', s: { atk: 0, def: 3, calc: 1, stable: 2 } }
+  ]},
+  { q: '你最喜欢的一盘棋是……', opts: [
+    { t: '从头攻到尾，压得对手抬不起头', s: { atk: 3, def: 0, calc: 0, stable: 0 } },
+    { t: '对手怎么攻都被我挡住，最后反杀', s: { atk: 0, def: 3, calc: 1, stable: 2 } },
+    { t: '中盘突然下出一手谁也没想到的妙手', s: { atk: 1, def: 0, calc: 3, stable: 0 } },
+    { t: '整盘胜率平稳，几乎不犯错', s: { atk: 0, def: 1, calc: 1, stable: 3 } }
+  ]},
+  { q: '连输两盘之后，你更像……', opts: [
+    { t: '不服，马上再来一局继续攻', s: { atk: 3, def: 0, calc: 0, stable: 0 } },
+    { t: '先停下来复盘漏防', s: { atk: 0, def: 3, calc: 1, stable: 2 } },
+    { t: '翻出棋谱找新套路', s: { atk: 1, def: 1, calc: 3, stable: 0 } }
+  ]},
+  { q: '如果给棋风起个外号，你希望是……', opts: [
+    { t: '进攻猎手', s: { atk: 3, def: 0, calc: 0, stable: 0 } },
+    { t: '铁壁大师', s: { atk: 0, def: 3, calc: 0, stable: 2 } },
+    { t: '计算刺客', s: { atk: 1, def: 0, calc: 3, stable: 0 } },
+    { t: '冷静复盘者', s: { atk: 0, def: 1, calc: 2, stable: 2 } }
+  ]}
+];
+const LAB_ANIMAL_META = {
+  tiger: { name: '猛虎', emoji: '🐯', tag: '进攻猎手', color: '#c96a3a', desc: '你下棋像猛虎下山：先手重、进攻欲望强，喜欢连续做杀把对手压进防守。', tip: '优势时记得补一手自己的反击点，别让对手用反冲四翻盘。' },
+  fox: { name: '灵狐', emoji: '🦊', tag: '计算刺客', color: '#d18432', desc: '你像灵狐一样精于计算：不急着硬碰硬，擅长找唯一妙手和对手的缝隙。', tip: '多练 VCF / VCT，把灵光一闪变成稳定的杀法储备。' },
+  turtle: { name: '铁甲龟', emoji: '🐢', tag: '铁壁防守', color: '#4f8a70', desc: '你像铁甲龟一样稳：先补漏洞再找机会，很少被对手一波流带走。', tip: '防守很好，但优势时也要敢于落子进攻，别把先手拖成和棋。' },
+  spider: { name: '织网蜘蛛', emoji: '🕷️', tag: '布局大师', color: '#6a5a9a', desc: '你像蜘蛛织网：落子互相呼应，喜欢把多个方向连成一张大网。', tip: '继续强化连接感，同时训练直接收官的杀棋。' },
+  owl: { name: '猫头鹰', emoji: '🦉', tag: '冷静复盘', color: '#4d7fa8', desc: '你像猫头鹰一样冷静：重视胜率曲线和整盘节奏，不容易被情绪带着走。', tip: '稳健是底牌，偶尔试试更激进的选择，提高上限。' },
+  leopard: { name: '猎豹', emoji: '🐆', tag: '速度奇袭', color: '#b28a32', desc: '你像猎豹一样追求速度：快节奏、突然转向，用速度加计算偷袭。', tip: '快之余多确认对手的必杀点，把奇袭建立在算清的前提下。' }
+};
+function labAnimalStored() { const o = labLSGet('qj_lab_animal_v1', null); return (o && o.key && LAB_ANIMAL_META[o.key]) ? o : null; }
+function labAnimalResultFromScores(s) {
+  const atk = Math.round(labClamp(36 + (s.atk || 0) * 4.6, 26, 98));
+  const def = Math.round(labClamp(36 + (s.def || 0) * 4.6, 26, 98));
+  const calc = Math.round(labClamp(36 + (s.calc || 0) * 4.6, 26, 98));
+  const stable = Math.round(labClamp(36 + (s.stable || 0) * 4.6, 26, 98));
+  const sc = { tiger: atk * 1.15 + stable * 0.25, fox: calc * 1.15 + atk * 0.35, turtle: def * 1.3 + stable * 0.35, spider: calc * 0.8 + def * 0.85 + stable * 0.2, owl: stable * 1.15 + calc * 0.45, leopard: atk * 0.8 + calc * 0.75 };
+  let best = 'tiger', bv = -1; Object.keys(sc).forEach(k => { if (sc[k] > bv) { bv = sc[k]; best = k; } });
+  return Object.assign({ key: best, dims: { atk: atk, def: def, calc: calc, stable: stable }, ts: Date.now() }, LAB_ANIMAL_META[best]);
+}
+function labAnimalHTML() {
+  const stored = labAnimalStored();
+  const st = labMem.animal;
+  if (!stored && st.result) labLSSet('qj_lab_animal_v1', st.result);
+  const res = stored || st.result;
+  if (!res) {
+    const qi = Math.min(st.qi || 0, LAB_ANIMAL_QUIZ.length - 1), q = LAB_ANIMAL_QUIZ[qi];
+    const opts = q.opts.map((o, i) => '<button type="button" class="lab-quiz-opt" data-lab-act="animal-opt" data-i="' + i + '"><b>' + 'ABCD'[i] + '</b><span>' + o.t + '</span></button>').join('');
+    const dots = LAB_ANIMAL_QUIZ.map((_, i) => '<span class="lab-quiz-dot' + (i < qi ? ' done' : (i === qi ? ' now' : '')) + '"></span>').join('');
+    return labPanelHead('🐯', '棋风动物图鉴', '6 道题测出你的棋风动物：猛虎 / 灵狐 / 铁甲龟 / 织网蜘蛛 / 猫头鹰 / 猎豹，生成可保存分享的海报。', '') +
+      '<div class="lab-quiz-card"><div class="lab-quiz-dots">' + dots + '</div><div class="lab-quiz-kicker">问题 ' + (qi + 1) + ' / ' + LAB_ANIMAL_QUIZ.length + '</div><h3>' + q.q + '</h3><div class="lab-quiz-opts">' + opts + '</div></div>';
+  }
+  const dims = res.dims || { atk: 60, def: 60, calc: 60, stable: 60 };
+  const bars = [['进攻', dims.atk], ['防守', dims.def], ['计算', dims.calc], ['稳健', dims.stable]].map(b =>
+    '<div class="lab-bar-row"><span>' + b[0] + '</span><div class="lab-bar"><i style="width:' + labClamp(b[1], 4, 100) + '%"></i></div><b>' + b[1] + '</b></div>').join('');
+  return labPanelHead('🐯', '棋风动物图鉴', '你的棋风动物已经生成，保存海报或复制文案分享给棋友（娱乐测试，不用于棋力评定）。', '') +
+    '<div class="lab-animal-layout">' +
+      '<div class="lab-animal-canvas-wrap"><canvas id="lab-animal-poster" width="600" height="800" aria-label="棋风动物海报"></canvas></div>' +
+      '<div class="lab-sidecard"><div class="lab-avatar-row"><div class="lab-avatar" style="background:' + res.color + '">' + res.emoji + '</div><div><span class="lab-kicker">你的棋风动物</span><h2 class="lab-animal-title">' + res.name + ' <em>' + res.tag + '</em></h2></div></div>' +
+      '<p class="lab-desc">' + res.desc + '</p>' + bars +
+      '<div class="lab-hint-row"><span class="lab-hint-dot"></span>给你的建议：' + res.tip + '</div>' +
+      '<div class="lab-btn-row"><button type="button" class="lab-btn primary" data-lab-act="animal-save">保存海报 PNG</button><button type="button" class="lab-btn" data-lab-act="animal-copy">复制分享文案</button><button type="button" class="lab-btn" data-lab-act="animal-restart">重新测试</button></div></div>' +
+    '</div>';
+}
+function labAnimalDrawPoster(res) {
+  const canvas = document.getElementById('lab-animal-poster'); if (!canvas || !res) return;
+  const W = 600, H = 800, ctx = canvas.getContext('2d'); if (!ctx) return;
+  canvas.width = W; canvas.height = H;
+  const dims = res.dims || { atk: 60, def: 60, calc: 60, stable: 60 };
+  const color = res.color || '#c96a3a';
+  const bg = ctx.createLinearGradient(0, 0, W, H); bg.addColorStop(0, '#fffaf1'); bg.addColorStop(1, '#f4e8d6');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  ctx.save(); ctx.globalAlpha = 0.14; ctx.fillStyle = color; ctx.beginPath(); ctx.arc(W + 40, 80, 240, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.arc(-40, H - 40, 200, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+  ctx.strokeStyle = 'rgba(120,90,50,.22)'; ctx.lineWidth = 2; ctx.strokeRect(22, 22, W - 44, H - 44);
+  ctx.textAlign = 'center'; ctx.fillStyle = '#7b6b55'; ctx.font = '600 15px "Microsoft YaHei",sans-serif';
+  ctx.fillText('棋 间 · 棋 风 动 物 图 鉴', W / 2, 68);
+  ctx.font = '148px "Segoe UI Emoji","Microsoft YaHei",sans-serif'; ctx.fillText(res.emoji || '🐯', W / 2, 228);
+  ctx.fillStyle = color; ctx.font = '800 58px "Microsoft YaHei",sans-serif'; ctx.fillText(res.name, W / 2, 316);
+  ctx.fillStyle = '#4a515a'; ctx.font = '600 21px "Microsoft YaHei",sans-serif'; ctx.fillText('「' + res.tag + '」', W / 2, 352);
+  // 描述换行
+  ctx.font = '400 19px "Microsoft YaHei",sans-serif'; ctx.fillStyle = '#3f464f';
+  const words = String(res.desc || '').split('');
+  let line = '', y = 402;
+  words.forEach(ch => {
+    if (ctx.measureText(line + ch).width > 460) { ctx.fillText(line, W / 2, y); line = ch; y += 30; }
+    else line += ch;
+  });
+  if (line) { ctx.fillText(line, W / 2, y); y += 34; }
+  // 四维条
+  const bars = [['进攻', dims.atk], ['防守', dims.def], ['计算', dims.calc], ['稳健', dims.stable]];
+  const startY = Math.max(520, y + 22);
+  bars.forEach((b, i) => {
+    const by = startY + i * 46;
+    ctx.fillStyle = '#6a6963'; ctx.font = '600 17px "Microsoft YaHei",sans-serif'; ctx.textAlign = 'left'; ctx.fillText(b[0], 92, by + 8);
+    ctx.fillStyle = 'rgba(120,100,80,.15)'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(160, by - 8, 330, 16, 8) : ctx.rect(160, by - 8, 330, 16); ctx.fill();
+    ctx.fillStyle = color; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(160, by - 8, Math.max(18, 330 * labClamp(b[1], 0, 100) / 100), 16, 8) : ctx.rect(160, by - 8, Math.max(18, 330 * b[1] / 100), 16); ctx.fill();
+    ctx.fillStyle = '#3f464f'; ctx.font = '700 17px "Microsoft YaHei",sans-serif'; ctx.textAlign = 'right'; ctx.fillText(String(b[1]), 532, by + 8);
+  });
+  ctx.textAlign = 'center'; ctx.fillStyle = '#7b6b55'; ctx.font = '500 15px "Microsoft YaHei",sans-serif';
+  ctx.fillText('来棋间测测你的棋风动物 → lks524617.github.io/wuziqi-room', W / 2, H - 48);
+}
+
+/* ---------------- 页面渲染 ---------------- */
+function labMainHTML() {
+  if (labCurrent === 'branch') return labBranchHTML(labPickRep(true));
+  if (labCurrent === 'rogue') return labRogueHTML();
+  if (labCurrent === 'doppel') return labDoppelHTML();
+  if (labCurrent === 'radio') return labRadioHTML(labPickRep(false));
+  if (labCurrent === 'rescue') return labRescueHTML(labPickRep(true));
+  if (labCurrent === 'ecg') return labEcgHTML(labPickRep(false));
+  if (labCurrent === 'detective') return labDetectiveHTML(labPickRep(true));
+  if (labCurrent === 'album') return labAlbumHTML();
+  if (labCurrent === 'rx') return labRxPanelHTML();
+  if (labCurrent === 'guess') return labGuessHTML();
+  if (labCurrent === 'animal') return labAnimalHTML();
+  return labHubHTML();
+}
+function labAfterMain() {
+  if (labCurrent === 'branch') { labBranchDraw(labPickRep(true)); return; }
+  if (labCurrent === 'rogue') { labRogueDraw(); return; }
+  if (labCurrent === 'doppel') { labDoppelDraw(); return; }
+  if (labCurrent === 'radio') { labRadioUpdateUI(); return; }
+  if (labCurrent === 'rescue') { labRescueDraw(labPickRep(true)); return; }
+  if (labCurrent === 'ecg') { labEcgDraw(labPickRep(false)); return; }
+  if (labCurrent === 'detective') { labDetectiveDraw(labPickRep(true)); return; }
+  if (labCurrent === 'album') { labAlbumDraw(); return; }
+  if (labCurrent === 'guess') { labGuessDraw(); return; }
+  if (labCurrent === 'animal') { const r = labAnimalStored() || labMem.animal.result; if (r) labAnimalDrawPoster(r); return; }
+}
+function labRenderMain() {
+  const main = document.getElementById('lab-main'); if (!main) return;
+  main.innerHTML = '<div class="lab-panel">' + labMainHTML() + '</div>';
+  labAfterMain();
+}
+function labRender() {
+  const root = document.getElementById('lab-root'); if (!root) return;
+  const nav = LAB_MODULES.map(m => '<a class="lab-side-link' + (m.id === labCurrent ? ' on' : '') + '" href="#/lab' + (m.id === 'home' ? '' : '/' + m.id) + '"><span>' + m.icon + '</span><div><b>' + m.name + '</b><em>' + m.short + '</em></div></a>').join('');
+  root.innerHTML = '<div class="lab-shell"><aside class="lab-side" aria-label="玩法列表">' +
+      '<div class="lab-side-head"><b>玩法实验室</b><span>v343 · 11 个玩法首版</span></div>' + nav +
+      '<div class="lab-side-foot"><a href="#/mine">← 返回我的</a></div></aside>' +
+      '<div class="lab-main" id="lab-main"></div></div>';
+  labRenderMain();
+}
+function labStopAudio() {
+  try { const r = labMem.radio; if (r && (r.playing || r.timer)) { labRadioStopSpeak(); r.playing = false; } } catch (e) {}
+  try { labAlbumStopTimer(); } catch (e) {}
+  try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
+}
+function labOpen(id) {
+  const valid = LAB_MODULES.map(m => m.id);
+  const next = valid.indexOf(id) >= 0 ? id : 'home';
+  if (next !== labCurrent || next === 'home') labStopAudio();
+  labCurrent = next;
+  if (next === 'album') { labAlbumStopTimer(); }
+  if (next === 'animal') { const st = labMem.animal; if (!st.result && labAnimalStored()) st.result = labAnimalStored(); }
+  labRender();
+}
+function labOnLeave() { labStopAudio(); }
+
+/* ---------------- 事件处理 ---------------- */
+function labCopyText(text, okMsg) {
+  const done = () => { try { toast(okMsg || '已复制'); } catch (e) {} };
+  const fallback = () => {
+    try {
+      const ta = document.createElement('textarea'); ta.value = text;
+      ta.style.position = 'fixed'; ta.style.left = '-9999px'; document.body.appendChild(ta);
+      ta.select(); document.execCommand('copy'); document.body.removeChild(ta); done();
+    } catch (e) { try { toast('复制失败，请手动复制'); } catch (e2) {} }
+  };
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done).catch(fallback);
+    else fallback();
+  } catch (e) { fallback(); }
+}
+function labHandleAct(el, ev) {
+  const act = el.getAttribute('data-lab-act');
+  const pick = () => labPickRep(true);
+  if (act === 'branch-mode') {
+    labMem.branch.mode = el.getAttribute('data-mode') || 'played';
+    if (labMem.branch.mode === 'free') { labMem.branch.freeBoard = null; labMem.branch.freeMsg = ''; labMem.branch.freeAttempt = null; labMem.branch.freeOpen = false; }
+    labRenderMain(); return;
+  }
+  if (act === 'branch-go-ai') { labMem.branch.mode = 'ai'; labRenderMain(); return; }
+  if (act === 'branch-free-reset') { labMem.branch.freeBoard = null; labMem.branch.freeMsg = ''; labMem.branch.freeAttempt = null; labMem.branch.freeOpen = false; labRenderMain(); return; }
+  if (act === 'rogue-start') { labRogueStart(); return; }
+  if (act === 'rogue-relic') {
+    const i = Number(el.getAttribute('data-i')); const st = labMem.rogue; const r = st.choices[i]; if (!r) return;
+    if (r.id === 'peek') st.peekLeft = (st.peekLeft || 0) + 1;
+    else if (r.id === 'shield') st.shield = (st.shield || 0) + 1;
+    else if (r.id === 'double') st.doubleNext = true;
+    else if (r.id === 'heart') st.hp = Math.min(3, st.hp + 1);
+    st.screen = 'floor'; st.cleared = false; st.wrong = null; st.lastCorrect = null; st.peekShow = false; st.msg = '';
+    labRenderMain(); return;
+  }
+  if (act === 'rogue-peek') { const st = labMem.rogue; if (st.peekLeft > 0) { st.peekLeft--; st.peekShow = true; labRenderMain(); } return; }
+  if (act === 'rogue-exit') { labMem.rogue = { screen: 'intro', floor: 0, hp: 3, score: 0, shield: 0, peekLeft: 0, doubleNext: false, choices: [], msg: '', wrong: null, peekShow: false, cleared: false, lastCorrect: null }; labRenderMain(); return; }
+  if (act === 'rogue-next') {
+    const st = labMem.rogue;
+    if (st.floor >= 4) {
+      st.screen = 'win';
+      const store = labLSGet('qj_lab_rogue_v1', {}); store.best = 5; labLSSet('qj_lab_rogue_v1', store);
+      labRenderMain(); return;
+    }
+    st.floor++; st.screen = 'relic'; st.choices = labRogueNewChoices(); st.cleared = false; st.wrong = null; st.lastCorrect = null; st.peekShow = false; st.msg = '';
+    const store = labLSGet('qj_lab_rogue_v1', {}); store.best = Math.max(Number(store.best) || 0, st.floor); labLSSet('qj_lab_rogue_v1', store);
+    labRenderMain(); return;
+  }
+  if (act === 'doppel-opt') {
+    const st = labMem.doppel, qi = st.quizIdx || 0, q = LAB_DOPPEL_QUIZ[qi], oi = Number(el.getAttribute('data-i')), o = q && q.opts[oi]; if (!o) return;
+    st.quizAnswers = st.quizAnswers || []; st.quizAnswers[qi] = oi;
+    const sums = { atk: 0, def: 0, calc: 0, stable: 0 };
+    st.quizAnswers.forEach((idx, i) => { const op = LAB_DOPPEL_QUIZ[i] && LAB_DOPPEL_QUIZ[i].opts[idx]; if (op) Object.keys(sums).forEach(k => { sums[k] += op.s[k] || 0; }); });
+    if (qi + 1 >= LAB_DOPPEL_QUIZ.length) {
+      const dims = { atk: 34 + sums.atk * 5, def: 34 + sums.def * 5, calc: 34 + sums.calc * 5, stable: 34 + sums.stable * 5 };
+      st.profile = labProfileFromDims(dims, 'quiz');
+      st.quizOpen = false; st.board = null; st.last = null; st.over = false; st.moves = 0;
+      labLSSet('qj_lab_doppel_v1', st.profile);
+    } else st.quizIdx = qi + 1;
+    labRenderMain(); return;
+  }
+  if (act === 'doppel-reset') { const st = labMem.doppel; st.board = null; st.last = null; st.over = false; st.moves = 0; st.msg = '你执黑先行，棋风分身执白。'; labRenderMain(); return; }
+  if (act === 'doppel-retake') { const st = labMem.doppel; st.profile = null; st.quizIdx = 0; st.quizAnswers = []; st.quizOpen = true; st.board = null; st.msg = ''; try { localStorage.removeItem('qj_lab_doppel_v1'); } catch (e) {} labRenderMain(); return; }
+  if (act === 'radio-toggle') { labRadioToggle(); return; }
+  if (act === 'radio-prev') { labRadioMove(-1); return; }
+  if (act === 'radio-next') { labRadioMove(1); return; }
+  if (act === 'radio-seg') { labRadioSeg(Number(el.getAttribute('data-i')) || 0); return; }
+  if (act === 'radio-share') { labRadioShare(labPickRep(false)); return; }
+  if (act === 'rescue-pick') {
+    const st = labMem.rescue; st.idx = Number(el.getAttribute('data-i')) || 0; st.attempts = 0; st.solved = false; st.msg = ''; st.wrong = null; labRenderMain(); return;
+  }
+  if (act === 'rescue-next') {
+    const p = pick(), list = labRescueChallenges(p.rep), st = labMem.rescue;
+    st.idx = (st.idx + 1) % Math.max(1, list.length); st.attempts = 0; st.solved = false; st.msg = ''; st.wrong = null; labRenderMain(); return;
+  }
+  if (act === 'rescue-retry') { const st = labMem.rescue; st.attempts = 0; st.solved = false; st.msg = ''; st.wrong = null; labRenderMain(); return; }
+  if (act === 'ecg-goto') { labMem.ecg.ply = Number(el.getAttribute('data-ply')) || 1; labRenderMain(); return; }
+  if (act === 'ecg-step') {
+    const p = labPickRep(false), series = labEcgEnsure(p.rep), st = labMem.ecg;
+    const idx = Math.max(0, series.findIndex(x => x.ply === st.ply));
+    const ni = Math.max(0, Math.min(series.length - 1, idx + (Number(el.getAttribute('data-d')) || 1)));
+    st.ply = series[ni].ply; labRenderMain(); return;
+  }
+  if (act === 'ecg-share') { labEcgShare(labPickRep(false)); return; }
+  if (act === 'det-pick') { labDetectivePick(Number(el.getAttribute('data-i')) || 0, labPickRep(true)); return; }
+  if (act === 'det-next') {
+    const p = pick(), cases = labDetectiveEnsure(p), st = labMem.detective;
+    st.caseIdx = (st.caseIdx + 1) % Math.max(1, cases.length); st.selected = null; st.attempts = 0; st.solved = false; st.msg = ''; labRenderMain(); return;
+  }
+  if (act === 'det-retry') { const st = labMem.detective; st.selected = null; st.attempts = 0; st.solved = false; st.msg = ''; labRenderMain(); return; }
+  if (act === 'album-pick') {
+    labAlbumStopTimer(); labMem.album.album = Number(el.getAttribute('data-i')) || 0; labMem.album.track = 0; labMem.album.step = 1; labRenderMain(); return;
+  }
+  if (act === 'album-track') {
+    labAlbumStopTimer(); labMem.album.track = Number(el.getAttribute('data-i')) || 0; labMem.album.step = 1; labRenderMain(); return;
+  }
+  if (act === 'album-step') { labAlbumStep(Number(el.getAttribute('data-d')) || 1); return; }
+  if (act === 'album-play') { labAlbumPlay(); return; }
+  if (act === 'album-audio') { labAlbumSpeakIntro(); return; }
+  if (act === 'guess-reset') { labGuessReset(); return; }
+  if (act === 'animal-opt') {
+    const st = labMem.animal, qi = st.qi || 0, q = LAB_ANIMAL_QUIZ[qi], oi = Number(el.getAttribute('data-i')), o = q && q.opts[oi]; if (!o) return;
+    st.answers = st.answers || []; st.answers[qi] = oi;
+    if (qi + 1 >= LAB_ANIMAL_QUIZ.length) {
+      const sums = { atk: 0, def: 0, calc: 0, stable: 0 };
+      st.answers.forEach((idx, i) => { const op = LAB_ANIMAL_QUIZ[i] && LAB_ANIMAL_QUIZ[i].opts[idx]; if (op) Object.keys(sums).forEach(k => { sums[k] += op.s[k] || 0; }); });
+      st.result = labAnimalResultFromScores(sums);
+      labLSSet('qj_lab_animal_v1', st.result);
+    } else st.qi = qi + 1;
+    labRenderMain(); return;
+  }
+  if (act === 'animal-restart') { labMem.animal = { qi: 0, answers: [], result: null }; try { localStorage.removeItem('qj_lab_animal_v1'); } catch (e) {} labRenderMain(); return; }
+  if (act === 'animal-copy') {
+    const res = labAnimalStored() || labMem.animal.result; if (!res) return;
+    const text = '【棋间·棋风动物图鉴】我是「' + res.emoji + ' ' + res.name + ' · ' + res.tag + '」：' + res.desc + ' 来测测你的棋风动物：https://lks524617.github.io/wuziqi-room/#/lab/animal';
+    labCopyText(text, '已复制分享文案'); return;
+  }
+  if (act === 'animal-save') {
+    const res = labAnimalStored() || labMem.animal.result; if (!res) return;
+    labAnimalDrawPoster(res);
+    const canvas = document.getElementById('lab-animal-poster'); if (!canvas) return;
+    try {
+      canvas.toBlob(blob => {
+        if (!blob) { toast('海报生成失败'); return; }
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = '棋风动物-' + res.name + '.png';
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+        setTimeout(() => { try { URL.revokeObjectURL(a.href); } catch (e) {} }, 2000);
+        toast('海报已保存：棋风动物-' + res.name + '.png');
+      }, 'image/png');
+    } catch (e) { toast('当前环境无法保存海报'); }
+    return;
+  }
+  if (act === 'wg-cancel') { labWatchState.guess = null; labWatchState.lastResult = ''; labWatchState.lastHtml = ''; labWatchTick(); return; }
+  if (act === 'wg-reset') { labGuessSave({ pts: 0, streak: 0, best: 0 }); labWatchState.lastResult = '积分已重置'; labWatchState.lastHtml = ''; labWatchTick(); return; }
+}
+function labHandleRx(el) {
+  const act = el.getAttribute('data-lab-rx-act');
+  if (act === 'toggle') { labRxToggle(el.getAttribute('data-step')); return; }
+  if (act === 'go') { labRxGo(el.getAttribute('data-step')); return; }
+  if (act === 'start') {
+    const rx = labRxLoad();
+    const next = LAB_RX_STEPS.find(s => !rx.steps[s.key]);
+    if (!next) { toast('今天 4 步处方都完成了，明天再来！'); if (labCurrent !== 'rx') location.hash = '#/lab/rx'; return; }
+    labRxGo(next.key);
+  }
+}
+function labGlobalClick(ev) {
+  const t = ev.target;
+  if (!t || !t.closest) return;
+  const svg = t.closest('svg[data-lab-ecg]');
+  if (svg) { try { const pick = labPickRep(false); const series = labEcgEnsure(pick.rep); labEcgPickX(ev.clientX, svg, series); } catch (e) {} return; }
+  const rxEl = t.closest('[data-lab-rx-act]');
+  if (rxEl && !rxEl.disabled) { labHandleRx(rxEl); return; }
+  const el = t.closest('[data-lab-act]');
+  if (el && !el.disabled) { labHandleAct(el, ev); return; }
+  const canvas = t.closest('canvas[data-lab-board]');
+  if (canvas) {
+    const pt = labCanvasPoint(canvas, ev); if (!pt) return;
+    const kind = canvas.getAttribute('data-lab-board');
+    try {
+      if (kind === 'branch') labBranchClick(pt);
+      else if (kind === 'rogue') labRogueClick(pt);
+      else if (kind === 'doppel') labDoppelClick(pt);
+      else if (kind === 'rescue') labRescueClick(pt, labPickRep(true));
+      else if (kind === 'detective') {
+        const pick = labPickRep(true), cases = labDetectiveEnsure(pick), st = labMem.detective;
+        const c = cases[st.caseIdx];
+        if (c) { const hit = c.candidates.findIndex(p => p.x === pt.x && p.y === pt.y); if (hit >= 0) labDetectivePick(hit, pick); else toast('请点棋盘上标有 A / B / C 的候选点'); }
+      }
+      else if (kind === 'guess') labGuessClick(pt);
+    } catch (e) { try { console.warn('[lab] board click', e); } catch (e2) {} }
+  }
+}
+function labGlobalChange(ev) {
+  const t = ev.target;
+  if (!t || !t.getAttribute) return;
+  const ch = t.getAttribute('data-lab-change');
+  if (ch === 'branch-mk') {
+    labMem.branch.mkIdx = Number(t.value) || 0;
+    labMem.branch.freeBoard = null; labMem.branch.freeMsg = ''; labMem.branch.freeAttempt = null; labMem.branch.freeOpen = false;
+    labRenderMain();
+  }
+}
+function labInit() {
+  document.addEventListener('click', labGlobalClick);
+  document.addEventListener('change', labGlobalChange);
+  try { const bc = document.getElementById('board-canvas'); if (bc) bc.addEventListener('click', labWatchCanvasClick, true); } catch (e) {}
+  if (!labWatchTimer) labWatchTimer = setInterval(function () { labWatchTick(); }, 700);
+  try {
+    window.__qjLab = {
+      version: 343,
+      modules: LAB_MODULES.map(m => m.id),
+      open: function (id) { if (typeof location !== 'undefined') location.hash = '#/lab' + (id && id !== 'home' ? '/' + id : ''); },
+      render: labRender,
+      current: function () { return labCurrent; },
+      demoRep: labDemoRep,
+      rxHTML: labRxCardHTML,
+      watchTick: labWatchTick,
+      animalResult: function (sums) { return labAnimalResultFromScores(sums); }
+    };
+  } catch (e) {}
+}
+labInit();
+
+/* ===== v343 玩法实验室模块结束 ===== */
 })();

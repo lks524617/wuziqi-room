@@ -1,7 +1,7 @@
 {
-  "build": "20270101-1211",
+  "build": "20270101-1325",
   "resources": {
-    "app.js": "341",
+    "app.js": "342",
     "peer-cloud.js": "1",
     "peerjs.min.js": "1",
     "local-cloud.js": "1",
@@ -10,14 +10,14 @@
     "renju-forbidden.js": "1",
     "puzzles-data.js": "2",
     "insight-worker.js": "106",
-    "styles.css": "119",
-    "mobile.css": "84",
+    "styles.css": "120",
+    "mobile.css": "85",
     "lizzie-assets.js": "4",
     "sabaki-assets.js": "1",
     "renju-search.js": "3",
     "renju-search-worker.js": "5",
     "renju-main-fallback.js": "3",
-    "note": "v342 (20270101-1211) 我的-学习中心布局重排：宽屏（>1180px）改为「主栏（每日一题/教练/训练营/成长曲线）+ 侧栏（错题本/棋风雷达）」双栏并放宽我的页最大宽度到 1560px，消除卡片高度不齐留下的大片空白；<=1180px 与手机端保持原 1→6 单栏顺序；其余功能与 v341 一致；app v341 / styles v119 / mobile v84 / worker v106（未改）/ sw wzq-cache-20270101-1211a",
+    "note": "v343 (20270101-1325) 新增「玩法实验室」11 个创意玩法第一版：平行宇宙实验室、残局地牢 Roguelike、你的棋风分身、复盘电台、逆风翻盘接盘挑战、棋局心电图、残局侦探每日谜案、棋谱流派专辑、每日训练处方（嵌入我的·学习中心顶部）、联机观战下一手竞猜、棋风动物图鉴；不新增主导航，从我的快捷入口与 #/lab 进入；app v342 / styles v120 / mobile v85 / worker v106（未改）/ sw wzq-cache-20270101-1325a",
     "library-worker.js": "1",
     "renju-lib-loader.js": "1",
     "library-countries.js": "1"
