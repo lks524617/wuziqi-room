@@ -1,200 +1,81 @@
-/* 手机端洞察：棋盘满宽 + 评估/轨迹位于棋盘下最上面 + 逐手一览可收放 回归测试 */
+/* 手机端洞察「逐手一览」现行设计回归测试（v335+：固定滚动窗口 + 仅显示已分析手数 + 贴底跟随/回看保持）
+ * 旧 v322「折叠按钮 + 末尾 6 手」方案已被 v335 滚动窗口取代，本测试直接抽取 app.js 现行源码片段在 VM 中执行。 */
+'use strict';
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
 const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
 const css = fs.readFileSync(path.join(__dirname, 'mobile.css'), 'utf8');
+const app = fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8');
+const sw = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8');
+const ver = JSON.parse(fs.readFileSync(path.join(__dirname, 'version.json'), 'utf8'));
 
 let pass = 0, fail = 0;
 function ok(cond, name) {
-  if (cond) { pass++; } else { fail++; console.log('FAIL:', name); }
+  if (cond) pass++;
+  else { fail++; console.log('FAIL:', name); }
 }
 
-// 1. DOM 顺序：棋盘 → 局面评估 → 胜率轨迹 → 逐手一览（直接由 HTML 决定，不靠 CSS order）
+// 1. 结构与顺序：棋盘列含棋盘+逐手一览，右列含评估/轨迹，报告列含深度分析库
 const boardAt = html.indexOf('<section class="insight-board-col">');
+const listAt = html.indexOf('<div class="ins-card list-card">');
+const infoColAt = html.indexOf('<div class="insight-col insight-col-info">');
 const evalAt = html.indexOf('<div class="ins-card eval-card">');
 const curveAt = html.indexOf('<div class="ins-card curve-card">');
-const listAt = html.indexOf('id="insight-list-card"');
+const reportColAt = html.indexOf('<div class="insight-col insight-col-report">');
 const deepAt = html.indexOf('<div class="ins-card deep-card">');
-ok(boardAt > 0 && evalAt > boardAt, '局面评估紧跟棋盘之后');
-ok(evalAt > 0 && curveAt > evalAt, '胜率轨迹紧跟局面评估之后');
-ok(curveAt > 0 && listAt > curveAt, '逐手一览在胜率轨迹之后');
-ok(listAt > 0 && deepAt > listAt, '深度分析库在逐手一览之后');
-ok(!/html\.is-mobile \.insight-col[^}]*display:contents/.test(css), '已彻底移除会把棋盘压窄的 display:contents');
+ok(boardAt > 0 && listAt > boardAt, '逐手一览位于棋盘所在的第一列内');
+ok(infoColAt > listAt && evalAt > infoColAt && curveAt > evalAt, '局面评估与胜率轨迹位于信息列且在棋盘列之后');
+ok(reportColAt > infoColAt && deepAt > reportColAt, '深度分析库位于最后的报告列');
+ok(html.includes('id="insight-move-list"') && html.includes('id="insight-list-count"'), '逐手列表容器与计数徽标存在');
+ok(!/html\.is-mobile \.insight-col[^}]*display:contents/.test(css), '无会把棋盘压窄的 display:contents');
 
-// 2. 棋盘满宽与折叠结构
-ok(/class="ins-card list-card is-collapsed" id="insight-list-card"/.test(html), '逐手一览默认折叠');
-ok(/id="insight-list-toggle"/.test(html) && /aria-expanded="false"/.test(html), '标题切换按钮存在且初始收起');
-ok(/id="insight-list-more"/.test(html), '底部展开按钮存在');
-ok(/mobile\.css\?v=67/.test(html), 'mobile.css 版本号已升级');
-ok(/html\.is-mobile \.insight-board-frame\{[\s\S]*?width:100%;max-width:none/.test(css), '手机端棋盘满宽且无 max-width 限制');
-ok(/html\.is-mobile \.list-card\.is-collapsed \.insight-move-list \.im-row:not\(:nth-last-child\(-n\+6\)\)\{display:none\}/.test(css), '折叠态只显示末尾 6 手');
-ok(/html:not\(\.is-mobile\) \.ins-list-toggle/.test(css), '桌面端标题按钮还原普通文字');
+// 2. 手机端列顺序与现行滚动窗口样式
+ok(/html\.is-mobile \.insight-layout\{display:flex;flex-direction:column/.test(css), '手机端洞察三列纵向排列');
+ok(/html\.is-mobile \.insight-col-board\{order:1\}/.test(css) &&
+   /html\.is-mobile \.insight-col-info\{order:2\}/.test(css) &&
+   /html\.is-mobile \.insight-col-report\{order:3\}/.test(css), '手机端列顺序：棋盘列(1) → 信息列(2) → 报告列(3)');
+ok(/html\.is-mobile \.list-card \.insight-move-list\{[^}]*max-height:246px;overflow-y:auto/.test(css), '手机端逐手列表为固定高度可滚动窗口');
+ok(css.includes('html.is-mobile .list-card .insight-move-list .im-row.im-pending{display:none}'), '手机端 CSS 隐藏未分析到的占位行（.im-pending）');
+ok(css.includes('html.is-mobile .insight-move-list{max-height:320px') && /html\.is-mobile \.im-row\{grid-template-columns:/.test(css), '手机端行网格样式存在');
 
-// 3. 抠出内联折叠脚本，在 vm 里用 mock DOM 实跑
-const m = html.match(/<script>\s*\/\* 手机端洞察「逐手一览」可收放[\s\S]*?<\/script>/);
-ok(!!m, '折叠脚本存在');
-if (m) {
-  const code = m[0].replace(/^<script>/, '').replace(/<\/script>\s*$/, '');
-  function makeEl(id) {
-    const classes = new Set(id === 'insight-list-card' ? ['ins-card', 'list-card', 'is-collapsed'] : []);
-    return {
-      id,
-      textContent: '',
-      style: {},
-      attrs: {},
-      listeners: {},
-      classList: {
-        toggle(c, on) { if (on) classes.add(c); else classes.delete(c); },
-        contains(c) { return classes.has(c); }
-      },
-      setAttribute(k, v) { this.attrs[k] = v; },
-      getAttribute(k) { return this.attrs[k]; },
-      addEventListener(ev, fn) { this.listeners[ev] = fn; },
-      click() { this.listeners.click && this.listeners.click(); }
-    };
-  }
-  const els = {
-    'insight-list-card': makeEl('insight-list-card'),
-    'insight-list-toggle': makeEl('insight-list-toggle'),
-    'insight-list-more': makeEl('insight-list-more'),
-    'insight-move-list': makeEl('insight-move-list')
-  };
-  let rowCount = 20;
-  let observerCb = null;
-  els['insight-move-list'].querySelectorAll = () => new Array(rowCount).fill({});
-  function MO(cb) { observerCb = cb; this.observe = () => {}; }
-  const sandbox = {
-    document: { getElementById: (id) => els[id] || null },
-    MutationObserver: MO,
-    window: { MutationObserver: MO }
-  };
-  vm.runInNewContext(code, sandbox);
-  const card = els['insight-list-card'], toggle = els['insight-list-toggle'], more = els['insight-list-more'];
-  ok(card.classList.contains('is-collapsed'), '初始折叠');
-  ok(toggle.getAttribute('aria-expanded') === 'false', '初始 aria-expanded=false');
-  ok(/展开全部 20 手/.test(more.textContent) && /最新 6 手/.test(more.textContent), '折叠提示含总手数与最新 6 手');
-  ok(more.style.display === '', '有 20 手时显示展开按钮');
-  toggle.click();
-  ok(!card.classList.contains('is-collapsed'), '点击标题展开');
-  ok(toggle.getAttribute('aria-expanded') === 'true', '展开后 aria-expanded=true');
-  ok(more.style.display === 'none', '展开后隐藏底部展开按钮');
-  more.click();
-  ok(card.classList.contains('is-collapsed'), '点击底部按钮可收起');
-  rowCount = 3;
-  observerCb && observerCb();
-  ok(more.style.display === 'none', '手数 ≤6 时不显示展开按钮');
-  ok(/展开全部 3 手/.test(more.textContent), 'MutationObserver 同步手数');
+// 3. 版本号自洽（动态读取，不写死单次发版版本）
+const cssV = String(ver.resources['mobile.css'] || '');
+const build = ver.build;
+ok(!!cssV && html.includes('./mobile.css?v=' + cssV) && sw.includes('./mobile.css?v=' + cssV), 'index.html 与 sw.js 的 mobile.css?v= 与 version.json 一致');
+ok(html.includes("var BUILD = '" + build + "'") && app.includes("QJ_BUILD = '" + build + "'") && css.startsWith('/* QJ_CSS_BUILD=' + build + ' */'), 'mobile.css 头注释与三处构建号一致');
+
+// 4. 从 app.js 抠出真实 analyzed 判定表达式在 VM 中执行
+const mAn = app.match(/const analyzed = \!\!\(r && \([\s\S]*?\)\);/);
+ok(!!mAn, 'app.js 含 analyzed（已分析判定）表达式');
+if (mAn) {
+  const expr = mAn[0].replace(/^const analyzed = /, '').replace(/;$/, '');
+  const fn = new Function('r', 'opening', 'return (' + expr + ');');
+  ok(fn(null, false) === false && fn({}, false) === false, '无行数据/纯空行判定为未分析（手机端隐藏）');
+  ok(fn({ opening: true }, true) === true, '开局摆子判定为已分析');
+  ok(fn({ blackWin: 0.52 }, false) === true && fn({ blackWin: 0 }, false) === true, '已有胜率（含 0 胜率）判定为已分析');
+  ok(fn({ nodes: 500 }, false) === true, '已有节点数判定为已分析');
+  ok(fn({ terminal: true }, false) === true && fn({ postTerminal: true }, false) === true, '终局/终局后状态判定为已分析');
+  ok(fn({ eval: 'M12' }, false) === true && fn({ blackWin: null, nodes: 0, eval: '' }, false) === false, '仅有 eval 判定已分析；blackWin/nodes/eval 全空仍为未分析');
+  ok(app.includes("(analyzed ? ' im-analyzed' : ' im-pending')"), '渲染按 analyzed 输出 im-analyzed / im-pending 类名');
 }
 
-// 4. 不触碰产品版本链（避免与豆包人机对弈改动冲突）
-ok(/BUILD = '20261227-1230'/.test(html), 'index.html 构建号保持 v322');
-
-// 5. SW 注入补丁：即使旧 HTML 缓存或豆包整份覆盖 index.html，也能穿透修正布局
-const sw = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8');
-ok(/SW_VERSION = 'wzq-cache-20261227-1430m'/.test(sw), 'SW 缓存版本已升级，强制替换旧 SW');
-ok(/mobile\.css\?v=67/.test(sw), 'SW 预缓存同步 mobile.css?v=67');
-ok(!/mobile\.css\?v=65/.test(sw), 'SW 中已无旧 mobile.css?v=65');
-ok(/02b32ac112a781c8f8a4feef21e14feaae1c7533/.test(sw), 'SW 镜像指向包含新布局的提交');
-ok(/function patchedHtmlText/.test(sw) && /MOBILE_INSIGHT_PATCH/.test(sw), 'SW 具备 HTML 动态补丁能力');
-ok(/u\.searchParams\.set\('_sw', SW_VERSION\)/.test(sw), 'SW 激活后自动重载已打开页面且防循环');
-
-const swSandbox = {
-  self: { addEventListener() {}, registration: { scope: 'https://example.test/' }, skipWaiting() {}, clients: {} },
-  caches: {}, Headers: function () {}, Response: function () {},
-  URL, Promise, Object, setTimeout, clearTimeout, AbortController, matchMedia: () => ({ matches: true })
-};
-vm.runInNewContext(sw, swSandbox);
-const oldHtml = html
-  .replace(/<script>\s*\/\* 手机端洞察「逐手一览」可收放[\s\S]*?<\/script>/, '')
-  .replace(/<section class="insight-board-col">[\s\S]*?<\/div>\s*<\/div>\s*<\/section>/, '<section class="insight-board-col"><div class="insight-board-frame"></div></section>')
-  .replace(/id="insight-list-card"/g, 'NO_CARD')
-  .replace(/id="insight-list-toggle"/g, 'NO_TOGGLE')
-  .replace(/id="insight-list-more"/g, 'NO_MORE')
-  .replace(/class="ins-list-toggle"/g, 'class="NO_TOGGLE_CLASS"')
-  .replace(/is-collapsed/g, 'not-collapsed');
-const patched = swSandbox.patchedHtmlText(oldHtml);
-ok(/id="qj-mobile-insight-patch"/.test(patched), '旧 HTML 被注入手机端布局补丁');
-ok(swSandbox.patchedHtmlText(html) === html, '新 HTML 已带原生补丁时不重复注入');
-
-const patchMatch = patched.match(/<style id="qj-mobile-insight-patch">([\s\S]*?)<\/style>\s*<script>([\s\S]*?)<\/script>/);
-ok(!!patchMatch, '补丁含样式与脚本');
-if (patchMatch) {
-  const script = patchMatch[2];
-  const tmp = path.join(require('os').tmpdir(), 'qj_sw_patch_check.js');
-  fs.writeFileSync(tmp, script, 'utf8');
-  const chk = require('child_process').spawnSync(process.execPath, ['--check', tmp], { encoding: 'utf8' });
-  ok(chk.status === 0, 'SW 注入脚本语法正确');
-
-  function fakeEl(tag, cls) {
-    const list = cls ? cls.split(/\s+/) : [];
-    const el = {
-      tag, innerHTML: '', textContent: '', style: {}, attrs: {}, listeners: {}, children: [], parentNode: null,
-      classList: { toggle(c, on) { if (on && !list.includes(c)) list.push(c); if (!on) { const i = list.indexOf(c); if (i >= 0) list.splice(i, 1); } }, contains(c) { return list.includes(c); } },
-      setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k]; },
-      addEventListener(ev, fn) { this.listeners[ev] = fn; },
-      querySelectorAll(sel) { return sel === '.im-row' ? new Array(12).fill({}) : []; },
-      querySelector(sel) { return sel === '.ins-card-title' ? el.title : null; },
-      appendChild(child) { child.parentNode = el; el.children.push(child); return child; },
-      insertBefore(child, ref) {
-        child.parentNode = el;
-        const i = ref ? el.children.indexOf(ref) : -1;
-        if (i >= 0) el.children.splice(i, 0, child); else el.children.push(child);
-        return child;
-      }
-    };
-    return el;
+// 5. 从 app.js 抠出 v335 手机端滚动贴底代码块在 VM 中实跑
+const mScroll = app.match(/const maxTop = Math\.max\(0, list\.scrollHeight - list\.clientHeight\);\s*if \(listWasEmpty \|\| listNearBottom\)[\s\S]*?else list\.scrollTop = Math\.min\(prevScrollTop, maxTop\);/);
+ok(!!mScroll, 'app.js 含 v335 手机端滚动贴底代码块');
+if (mScroll) {
+  function runScroll(listInit, wasEmpty, nearBottom, prevTop) {
+    const list = Object.assign({ scrollHeight: 1000, clientHeight: 246, scrollTop: 0 }, listInit);
+    const sb = { list, listWasEmpty: wasEmpty, listNearBottom: nearBottom, prevScrollTop: prevTop };
+    vm.runInNewContext(mScroll[0], sb);
+    return list.scrollTop;
   }
-  const layout = fakeEl('div', 'insight-layout');
-  const colBoard = fakeEl('div', 'insight-col insight-col-board');
-  const boardCol = fakeEl('section', 'insight-board-col');
-  const colInfo = fakeEl('div', 'insight-col insight-col-info');
-  const side = fakeEl('aside', 'insight-side');
-  const evalCard = fakeEl('div', 'ins-card eval-card');
-  const curveCard = fakeEl('div', 'ins-card curve-card');
-  const listCard = fakeEl('div', 'ins-card list-card');
-  const title = fakeEl('div', 'ins-card-title');
-  title.innerHTML = '逐手一览 <span>行棋方胜率</span>';
-  listCard.title = title;
-  const moveList = fakeEl('div', 'insight-move-list');
-  colBoard.appendChild(boardCol);
-  side.appendChild(evalCard); side.appendChild(curveCard);
-  colInfo.appendChild(side);
-  layout.appendChild(colBoard); layout.appendChild(colInfo);
-  let isMobile = true, mq = true;
-  const byId = { 'insight-move-list': moveList };
-  const doc = {
-    documentElement: { get classList() { return { contains: () => isMobile }; } },
-    querySelector(sel) {
-      return { '.insight-layout': layout, '.insight-board-col': boardCol, '.insight-side': side,
-        '.eval-card': evalCard, '.curve-card': curveCard, '.list-card': listCard }[sel] || null;
-    },
-    getElementById(id) { return byId[id] || null; },
-    createElement(tag) {
-      const e = fakeEl(tag);
-      let _id = '';
-      Object.defineProperty(e, 'id', { get() { return _id; }, set(v) { _id = v; byId[v] = e; } });
-      return e;
-    }
-  };
-  let resizeCb = null;
-  const pSandbox = {
-    document: doc, window: {}, matchMedia: () => ({ matches: mq }),
-    addEventListener(ev, fn) { if (ev === 'resize') resizeCb = fn; },
-    MutationObserver: function () { this.observe = () => {}; }
-  };
-  vm.runInNewContext(script, pSandbox);
-  ok(colBoard.children[0] === boardCol && colBoard.children[1] === evalCard && colBoard.children[2] === curveCard,
-    'SW 补丁在手机端把评估/轨迹搬到棋盘正下方');
-  ok(listCard.classList.contains('is-collapsed'), 'SW 补丁默认折叠逐手一览');
-  ok(byId['insight-list-toggle'] && /展开全部 12 手/.test(byId['insight-list-more'].textContent), 'SW 补丁生成折叠按钮与手数提示');
-  byId['insight-list-toggle'].listeners.click();
-  ok(!listCard.classList.contains('is-collapsed'), 'SW 补丁折叠按钮可展开');
-  isMobile = false; mq = false;
-  resizeCb && resizeCb();
-  ok(side.children[0] === evalCard && side.children[1] === curveCard, 'SW 补丁桌面端还原原布局');
-  fs.unlinkSync(tmp);
+  // maxTop = 1000 - 246 = 754
+  ok(runScroll({ scrollTop: 0 }, true, true, 0) === 754, '首次渲染自动贴到最新一手（maxTop）');
+  ok(runScroll({}, false, true, 730) === 754, '用户贴近底部（距底 ≤28px）时新一手完成后自动跟到最新');
+  ok(runScroll({}, false, false, 120) === 120, '用户向上滑动回看时保持原位置不拽回底部');
+  ok(runScroll({ scrollHeight: 700 }, false, false, 800) === 454, '列表高度收缩时 scrollTop 收敛到新的 maxTop');
 }
 
 console.log('通过 ' + pass + ' 项，失败 ' + fail + ' 项');

@@ -15,7 +15,7 @@ window.__QJ_ENGINE_SRCS__ = {
 
   // ---- 构建号：与 index.html 内联脚本、version.json 三处必须一致 ----
   // 用于识别「浏览器跑的是旧缓存代码」，并在检测到新版本时自动刷新。
-  const QJ_BUILD = '20270101-1652';
+  const QJ_BUILD = '20270101-1807';
   window.QJ_BUILD = QJ_BUILD;
 
   // ---- 版本自动刷新的「忙碌」闸门 ----
@@ -14688,6 +14688,20 @@ window.__QJ_ENGINE_SRCS__ = {
     if (!rep.plies) rep.plies = Math.max(0, (Number(it.ply) || 1) - 1);
     return learnCoachOpen(0, null, { rep: rep, quiz: true, itemId: it.id });
   }
+  function learnErrNextQuizId(curId) {
+    const items = learnErrorsLoad().items.filter(x => x && x.state !== 'dropped');
+    const cur = items.find(x => x.id === curId) || null;
+    const byTs = (a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0);
+    if (cur) {
+      const same = items.filter(x => x.state === cur.state).sort(byTs);
+      if (same.length > 1) {
+        const idx = same.findIndex(x => x.id === cur.id);
+        return same[(idx + 1) % same.length].id;
+      }
+    }
+    const others = items.filter(x => x.id !== curId).sort(byTs);
+    return others.length ? others[0].id : '';
+  }
   function learnCareSnapLoad() {
     try { const o = JSON.parse(localStorage.getItem(LEARN_CARE_KEY) || 'null'); if (o && o.ts) return o; } catch (e) {}
     return null;
@@ -16698,6 +16712,51 @@ window.__QJ_ENGINE_SRCS__ = {
   function vcSceneMoves(course, scene) {
     return (scene && scene.moves && scene.moves.length) ? scene.moves : ((course && course.moves) || []);
   }
+  function vcLineMovePlan(lines, smoves, totalMove) {
+    var nLines = Math.max(1, (lines || []).length);
+    if (!totalMove || !smoves || !smoves.length) return new Array(nLines).fill(0);
+    var posMap = {};
+    for (var i = 0; i < totalMove; i++) {
+      var q = vcParsePoint(smoves[i] && smoves[i].p);
+      if (q) posMap[q.x + ',' + q.y] = i + 1;
+    }
+    var raw = [];
+    for (var li = 0; li < (lines || []).length; li++) {
+      var say = String((lines[li] && lines[li].say) || ''), mx = 0, m;
+      var reC = /([A-Oa-o])(\d{1,2})(?!\d)/g;
+      while ((m = reC.exec(say))) {
+        var qc = vcParsePoint(m[1].toUpperCase() + m[2]);
+        if (qc && posMap[qc.x + ',' + qc.y]) mx = Math.max(mx, posMap[qc.x + ',' + qc.y]);
+      }
+      var reN = /(?:黑|白)\s*(\d{1,2})(?!\d)/g;
+      while ((m = reN.exec(say))) {
+        var num = Number(m[1]);
+        if (num >= 1 && num <= totalMove) mx = Math.max(mx, num);
+      }
+      raw.push(mx);
+    }
+    var hasAny = false;
+    for (var h = 0; h < raw.length; h++) if (raw[h] > 0) hasAny = true;
+    if (!hasAny) return new Array(nLines).fill(totalMove);
+    var out = new Array(nLines), prev = 0, firstPos = 0, lastMentionLi = -1;
+    for (var j = 0; j < raw.length; j++) {
+      if (raw[j] > prev) { prev = raw[j]; lastMentionLi = j; }
+      if (!firstPos && raw[j] > 0) firstPos = raw[j];
+      out[j] = prev;
+    }
+    for (var k = 0; k < out.length; k++) if (out[k] === 0) out[k] = Math.min(totalMove, Math.max(1, firstPos - 1));
+    if (prev < totalMove) {
+      var slots = Math.max(1, nLines - 1 - lastMentionLi);
+      for (var t = lastMentionLi + 1; t < nLines; t++) out[t] = prev + Math.ceil((totalMove - prev) * (t - lastMentionLi) / slots);
+    }
+    for (var u = 0; u < nLines; u++) {
+      if (u > 0 && out[u] < out[u - 1]) out[u] = out[u - 1];
+      if (out[u] < 1) out[u] = 1;
+      if (out[u] > totalMove) out[u] = totalMove;
+    }
+    out[nLines - 1] = totalMove;
+    return out;
+  }
   function vcEventsHTML(course, scene) {
     var smoves = vcSceneMoves(course, scene); var rows = [], until = Math.min(smoves.length, scene.until || smoves.length);
     for (var i = 0; i < until; i++) {
@@ -16908,22 +16967,27 @@ window.__QJ_ENGINE_SRCS__ = {
     var course = vcCurrentCourse(), scene = vcCurrentScene();
     var smoves = vcSceneMoves(course, scene);
     var totalMove = Math.min(smoves.length, scene.until || smoves.length);
-    // v345：讲解播放时棋盘随当前句/场景逐步落子重绘；停止或播完后展示完整局面。
+    // v346：讲解播放时按当前句实际提到的落子推进手数（台词点名的手优先，纯点评句跟完整局面）；
+    // 标记/红叉/箭头跟随对应棋子出现，不再画在尚未落子的空点上。
     var showMove = totalMove;
-    if (vcState.playing && vcState.chunks && vcState.chunks.length) {
+    if (vcState.playing && vcState.chunks && vcState.chunks.length && totalMove > 0) {
       var ck = vcState.chunks[Math.min(vcState.chunkIdx || 0, vcState.chunks.length - 1)];
-      var lineTotal = (scene.lines && scene.lines.length) || 1;
-      if (ck && totalMove > 0) {
-        var frac = Math.min(1, (Number(ck.lineIdx) || 0) + 1) / lineTotal;
-        showMove = Math.max(1, Math.min(totalMove, Math.ceil(totalMove * frac)));
-      }
+      var plan = vcLineMovePlan(scene.lines, smoves, totalMove);
+      var liCur = ck ? (Number(ck.lineIdx) || 0) : 0;
+      showMove = Math.max(1, Math.min(totalMove, plan[Math.min(liCur, plan.length - 1)] || totalMove));
     }
     var moves = smoves.slice(0, showMove);
     var mcEl = document.getElementById('vc-move-count');
     if (mcEl) mcEl.textContent = '局面 ' + showMove + ' / ' + totalMove + ' 手';
+    var moveNoByKey = {};
+    for (var mii = 0; mii < totalMove; mii++) {
+      var mpq = vcParsePoint(smoves[mii] && smoves[mii].p);
+      if (mpq) moveNoByKey[mpq.x + ',' + mpq.y] = mii + 1;
+    }
+    var positionReady = showMove >= totalMove;
     var xy = function (pt) { var q = vcParsePoint(pt); return q ? { x: pad + q.x * cell, y: pad + q.y * cell } : null; };
     // 指示箭头（先画在棋子下面）
-    if (scene.arrow) {
+    if (scene.arrow && positionReady) {
       var a1 = xy(scene.arrow.from), a2 = xy(scene.arrow.to);
       if (a1 && a2) {
         ctx.strokeStyle = scene.arrow.color || '#c0392b'; ctx.fillStyle = scene.arrow.color || '#c0392b'; ctx.lineWidth = Math.max(2, cell * 0.08); ctx.setLineDash([cell * 0.18, cell * 0.12]);
@@ -16956,7 +17020,7 @@ window.__QJ_ENGINE_SRCS__ = {
       if (last) { ctx.strokeStyle = '#d0442f'; ctx.lineWidth = Math.max(2, cell * 0.085); ctx.beginPath(); ctx.arc(last.x, last.y, r * 0.94, 0, Math.PI * 2); ctx.stroke(); }
     }
     // 禁手 / 红叉
-    if (scene.bad && scene.bad.length) {
+    if (positionReady && scene.bad && scene.bad.length) {
       for (var bi = 0; bi < scene.bad.length; bi++) {
         var bp = xy(scene.bad[bi]); if (!bp) continue;
         var br = cell * 0.36; ctx.strokeStyle = '#c0392b'; ctx.lineWidth = Math.max(2.2, cell * 0.09); ctx.lineCap = 'round';
@@ -16968,6 +17032,11 @@ window.__QJ_ENGINE_SRCS__ = {
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       for (var ki = 0; ki < scene.marks.length; ki++) {
         var mk = typeof scene.marks[ki] === 'string' ? { p: scene.marks[ki] } : scene.marks[ki];
+        var mkQ = vcParsePoint(mk.p); if (!mkQ) continue;
+        var mkMove = moveNoByKey[mkQ.x + ',' + mkQ.y] || 0;
+        var mkLabelN = mk.label && String(mk.label).match(/(?:黑|白)\s*(\d{1,2})(?!\d)/);
+        if (mkLabelN) mkMove = Math.max(mkMove, Math.min(totalMove, Number(mkLabelN[1])));
+        if (mkMove > 0 ? showMove < mkMove : !positionReady) continue;
         var mp = xy(mk.p); if (!mp) continue;
         var col = mk.color || '#c0392b';
         ctx.strokeStyle = col; ctx.lineWidth = Math.max(2, cell * 0.075); ctx.setLineDash([cell * 0.16, cell * 0.1]);
@@ -17227,6 +17296,7 @@ window.__QJ_ENGINE_SRCS__ = {
         else if (act === 'confirm') { learnConfirmGame(btn.getAttribute('data-id')); learnCoachRender(); }
         else if (act === 'ignore') { learnIgnoreGame(btn.getAttribute('data-id')); learnCoachRender(); }
         else if (act === 'go-insight') { learnCoachClose(); if (location.hash !== '#/insight') location.hash = '#/insight'; }
+        else if (act === 'err-next') { learnErrOpenQuiz(btn.getAttribute('data-id')); }
         else if (act === 'mode') {
           coachState.mode = btn.getAttribute('data-mode') === 'all' ? 'all' : 'mistakes';
           coachState.filter = 'all'; coachState.pvStep = 0; coachState.showPv = false;
@@ -17443,9 +17513,13 @@ window.__QJ_ENGINE_SRCS__ = {
           '<div class="coach-sum-block"><h3>第 ' + esc(mk0.ply || '—') + ' 手 · ' + em0.label + ' · ' + (mk0.side === 'B' ? '执黑' : '执白') + ' · ' + esc(mk0.phase || '中盘') + '</h3>' +
           '<p>' + esc((les0 && les0.text) || rep.summary || '这道题来自复盘错题本，可以回到错题本继续练习同一道题，或挑下一道错题。') + '</p>' +
           '<p class="coach-muted">当前状态：' + esc(stateTxt || '待审核') + '。回到错题本可以继续「再来一次」，或挑下一道题重做。</p></div>';
-        if (foot) foot.innerHTML =
-          '<span class="coach-foot-mid">单题练习完成</span>' +
-          '<button type="button" class="btn btn-primary" data-coach-act="close">完成</button>';
+        const nextErrId = learnErrNextQuizId(rep._errItemId);
+        if (foot) foot.innerHTML = nextErrId
+          ? '<button type="button" class="ghost-btn" data-coach-act="close">完成</button>' +
+            '<span class="coach-foot-mid">单题练习完成</span>' +
+            '<button type="button" class="btn btn-primary" data-coach-act="err-next" data-id="' + esc(nextErrId) + '">下一道错题 ›</button>'
+          : '<span class="coach-foot-mid">单题练习完成 · 已无其他可练错题</span>' +
+            '<button type="button" class="btn btn-primary" data-coach-act="close">完成</button>';
         return;
       }
       const counts = rep.counts || {};
@@ -18854,7 +18928,8 @@ function labRogueNewChoices() {
   return idx.slice(0, 3).map(i => LAB_RELICS[i]);
 }
 function labRogueStart() {
-  labMem.rogue = { screen: 'relic', floor: 0, hp: 3, score: 0, shield: 0, peekLeft: 0, doubleNext: false, choices: labRogueNewChoices(), msg: '', wrong: null, peekShow: false, cleared: false, lastCorrect: null };
+  labMem.rogue = { screen: 'relic', floor: 0, hp: 3, score: 0, shield: 0, peekLeft: 0, doubleNext: false, choices: [], msg: '', wrong: null, peekShow: false, cleared: false, lastCorrect: null };
+  labMem.rogue.choices = labRogueNewChoices();
   labRenderMain();
 }
 function labRogueHTML() {
@@ -18905,6 +18980,9 @@ function labRogueClick(pt) {
   const st = labMem.rogue;
   if (st.screen !== 'floor' || st.cleared) return;
   const f = LAB_ROGUE_FLOORS[st.floor];
+  const board = labBoardFromPairs(f.bs, f.ws);
+  if (st.lastCorrect) board[labIdx(st.lastCorrect.x, st.lastCorrect.y)] = LAB_B;
+  if (!pt || !labIn(pt.x, pt.y) || board[labIdx(pt.x, pt.y)] !== LAB_E) { toast('这里已经有棋子了'); return; }
   const ok = f.answers.some(a => a[0] === pt.x && a[1] === pt.y);
   if (ok) {
     st.cleared = true; st.wrong = null; st.lastCorrect = pt; st.peekShow = false;

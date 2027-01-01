@@ -16,9 +16,9 @@
      jsDelivr 带 cross-origin-resource-policy:cross-origin，COEP 页面可用；?v= 递增触发回源。 -->
 <style>html,body{margin:0;background:#f5efe4;color:#2b261f}html.theme-night,html.theme-night body{background:#0f1418;color:#e8eef1}</style>
 <!-- CSS 非阻塞加载（media=print+onload），慢网不阻塞后续经典脚本；SW 接管后缓存 20ms 命中 -->
-<link rel="stylesheet" href="./styles.css?v=122" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="./mobile.css?v=87" media="print" onload="this.media='all'">
-<noscript><link rel="stylesheet" href="./styles.css?v=122"><link rel="stylesheet" href="./mobile.css?v=87"></noscript>
+<link rel="stylesheet" href="./styles.css?v=123" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="./mobile.css?v=88" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="./styles.css?v=123"><link rel="stylesheet" href="./mobile.css?v=88"></noscript>
 <script>
 /* 尽早启动 sw.js（约 14KB）下载与注册，缩短 SW 接管与跨源隔离生效时间；隔离刷新/续算逻辑在 app.js。 */
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
@@ -26,16 +26,16 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 }
 </script>
 <script>
-window.QJ_APP_VERSION = '344';
+window.QJ_APP_VERSION = '345';
 (function () {
   // v313：纯预取，不在 <head> 执行任何业务脚本。
   // 1) dep-bundle.js（内含 12 个依赖脚本，与远端 git blob sha 逐一核对一致）与 app.js 各自在 fastly/cdn 双主力 + testingcf 保底源上并发竞速，读满完整正文才胜出；
   // 2) 若 SW 已接管，同源 ./ 缓存路径同时参与竞速（20ms 秒中）；
   // 3) 底部 __QJ_APP_CONSUME 在 DOM 就绪后先按序 eval 12 个依赖，再 eval app.js，绝不提前执行。
   var sha = 'c0f2655f90405c1d2c5e94a04900c4edbed5d5a7';
-  var wantBuild = "QJ_BUILD = '20270101-1652'";
+  var wantBuild = "QJ_BUILD = '20270101-1807'";
   var bundleMark = '__QJ_DEP_BUNDLE_VER__ = "20261227-1000"';
-  var localApp = './app.js?v=344';
+  var localApp = './app.js?v=345';
   var localDep = './dep-bundle.js?v=320';
 
   function httpUrl(u) {
@@ -1146,7 +1146,7 @@ window.QJ_APP_VERSION = '344';
   <!-- ============ 我的（学习中心 + 战绩） ============ -->
   <section class="view hidden" id="view-mine">
     <div class="page-head mine-head">
-      <div><span class="section-kicker">MY QIJIAN</span><h1>我的</h1><p>学习中心、有声课件快捷入口与战绩都收在「我的」：每日一题、错题本、AI 教练、棋力曲线，以及联机 / 本地对局记录；学习中心与战绩可以随时切换，有声课件和玩法实验室也能从顶部导航或快捷入口进入。全部学习数据只保存在本设备。</p></div>
+      <div><span class="section-kicker">MY QIJIAN</span><h1>我的</h1><p>学习中心、有声课件快捷入口与战绩都收在「我的」：每日一题、错题本、AI 教练、棋力曲线，以及联机 / 本地对局记录；学习中心与战绩可以随时切换，有声课件可从顶部导航或下方快捷入口进入，玩法实验室可从下方快捷卡直达。全部学习数据只保存在本设备。</p></div>
       <div class="insight-head-actions mine-head-actions">
         <a class="ghost-btn" href="#/insight">去棋局洞察</a>
         <button class="ghost-btn" id="records-auth-btn" type="button">登录</button>
@@ -1368,7 +1368,7 @@ window.__QJ_APP_CONSUME();
 /* 构建号自检：页面若跑的是旧缓存（HTML/JS 未更新），自动刷新一次拿到新版本。
    三处必须一致：本脚本 BUILD、app.js 的 QJ_BUILD、version.json 的 build。 */
 (function () {
-  var BUILD = '20270101-1652';
+  var BUILD = '20270101-1807';
   var KEY = 'qj_build_reload';
   // 全局强制更新入口：任何页面都能调用。刷新前把已分析好的洞察结果落盘，
   // 结果缓存跨构建号有效（键里只有评级协议+设置+棋谱，不含 BUILD），刷新后秒开恢复。

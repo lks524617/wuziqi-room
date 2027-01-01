@@ -1,7 +1,7 @@
 {
-  "build": "20270101-1652",
+  "build": "20270101-1807",
   "resources": {
-    "app.js": "344",
+    "app.js": "345",
     "peer-cloud.js": "1",
     "peerjs.min.js": "1",
     "local-cloud.js": "1",
@@ -10,14 +10,14 @@
     "renju-forbidden.js": "1",
     "puzzles-data.js": "2",
     "insight-worker.js": "106",
-    "styles.css": "122",
-    "mobile.css": "87",
+    "styles.css": "123",
+    "mobile.css": "88",
     "lizzie-assets.js": "4",
     "sabaki-assets.js": "1",
     "renju-search.js": "3",
     "renju-search-worker.js": "5",
     "renju-main-fallback.js": "3",
-    "note": "v345 (20270101-1652) 修复 v344 夜间主题与体验审计问题：玩法实验室/我的快捷/有声课件补全黑夜配色，修复夜间按钮与 AI 教练/学习卡片撞色；平行宇宙连续试走与 AI 即时回应、棋风分身第4选项字母修复、接盘挑战 3 次提示与绿圈显示、心电图缺数据不再假深坑、每日谜案演示局回落修复、专辑 12 首教学谱走子校正；每日训练处方完成回顾与今日一题打卡统一、错题丢弃可恢复、单题教练回顾不再错位；有声课件棋盘随讲解逐手推进、倍速看门狗、1.0× 与双击循环倍速；底栏 8 项取消洞察凸起大钮、字号图标优化与热区防重叠；实验室高亮我的、规则页高亮首页；首页/课件/我的文案与真实 30 课一致；引擎保持 044 精确内核不改回 464；app v344 / styles v122 / mobile v87 / worker v106（未改）/ sw wzq-cache-20270101-1652a",
+    "note": "v346 (20270101-1807) 收尾 v345 审计小项：残局地牢点已有棋子不再按失误扣血/耗护符，开局遗物三选一按第1层种子生成；有声课件按当前句台词提到的手数推进落子（纯点评句展示完整局面），棋盘标记/红叉/箭头随对应棋子出现后再画；单题错题回顾新增「下一道错题 ›」连刷；修正我的页玩法实验室入口文案；清理未挂接的孤儿文件 learn-site/ 与 learn-data.js；修复 engine-speed-test（分片权重读取、动态版本一致性、异步测试提前退出）与 insight-mobile-list-test（对齐 v335+ 滚动窗口）；引擎保持 044、worker v106 未改；app v345 / styles v123 / mobile v88 / sw wzq-cache-20270101-1807a",
     "library-worker.js": "1",
     "renju-lib-loader.js": "1",
     "library-countries.js": "1"
